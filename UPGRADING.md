@@ -4,44 +4,72 @@
 
 ### Behavior Changes
 
-The default route index is now `Klein\Tree\FilterRefineRouteIndex` (Route FRP Algorithm). Every
-route whose path and method match runs, in registration order, as in upstream klein. Before, only
-the routes of the deepest radix bucket with a path match ran.
+The default route index is now `Klein\Routes\FilterRefineRouteIndex` (Route FRP Algorithm).
+Dispatch runs one route per request: the first one, in registration order, whose path and method
+match. The middleware runs with it. Before, every route of the deepest radix bucket with a path
+match ran.
 
-- With `GET /users/[:name]` and `GET /users/new`, `/users/new` ran only the second route; now it
-  runs both.
-- A guard registered with a shorter literal prefix now runs with the deeper routes: with
-  `GET /api/[*:rest]` and `GET /api/v1/[:what]`, `/api/v1/jobs` ran only the second route; now it
-  runs both.
+A route is middleware when its path is `*` or negated (`!/admin`, `!@^/admin`). A `*` route
+registered inside `with()` runs only for the URIs under the namespace.
+`Klein::middleware($callback, $method = null)` registers it; it is the same as
+`respond($method, '*', $callback)`, and `respond(null, '*', ...)` keeps working. Every middleware whose path and method match runs, in
+registration order with the route: middleware registered before the routes runs before the route,
+and middleware registered after them runs after it. Middleware alone is no match: the request
+answers 404 after the middleware ran. A custom regex route (`@...`) is a route like the others,
+not middleware.
+
+```php
+$klein->middleware(function ($request, $response) {
+    $response->header('X-Frame-Options', 'DENY');
+});
+
+$klein->with('/admin', function ($klein) {
+    $klein->middleware(function ($request, $response, $service, $app, $klein) {
+        // runs for every URI under /admin, before the route
+    });
+    $klein->respond('GET', '/users', $callback);
+});
+```
+
+What to check in an app:
+
+- Two routes with the same path and method: only the first runs. Before, both ran. Merge the two
+  callbacks, or register the shared part as middleware.
+- Registration order decides, the literal prefix does not. With `GET /users/[:name]` registered
+  before `GET /users/new`, `/users/new` ran the second route; now it runs the first. Register the
+  more specific route first.
+- A guard written as a route hides the routes registered after it. With `GET /api/[*:rest]` and
+  `GET /api/v1/[:what]`, `/api/v1/jobs` ran only the second route; now it runs only the first.
+  Write the guard as middleware, as in the `/admin` example above.
 - A 405 can become a 200. With `GET /user/[:key]` and `PUT /user/metadata`, `GET /user/metadata`
   answered 405 with `Allow: PUT`; now the first route runs. Where it stays a 405, `Allow` lists
   the methods of every route whose path matches (`GET, PUT`), and so does an `OPTIONS` answer.
-- A static route no longer shields a param route that matches the same URI. If
-  `GET /files/secret` answers 403 while `GET /files/[:name]` serves files, both now run on
-  `/files/secret`.
+- A static route shields a param route only when it is registered first. If `GET /files/secret`
+  answers 403 while `GET /files/[:name]` serves files, `/files/secret` ran only the static route;
+  now it runs the one registered first. Register `/files/secret` first.
+- A route can hand the request to the next matching route with `$klein->skipThis()`. Before, the
+  other routes of the bucket ran anyway; now the next route whose path and method match runs in
+  its place. `$klein` is the fifth argument of a route callback:
+
+  ```php
+  $klein->respond('GET', '/users/[:name]', function ($request, $response, $service, $app, $klein) {
+      if ($request->param('name') === 'new') {
+          $klein->skipThis();
+      }
+      // ...
+  });
+  ```
+
+  The route that calls `skipThis()` is not counted as a match, so a lone match answers 404.
+  `skipNext()` counts the next routes whose path matches, also one that would not have run.
+  `skipRemaining()` is unchanged: the route that calls it is not counted as a match either.
+
+The new index changes two more things:
+
 - A route whose path does not compile throws at dispatch on the URIs where the filter keeps it as
   a candidate. Before, it threw on the URIs whose bucket walk reached its bucket.
 - `Klein` calls `findPossibleRoutesByPrefix()` on the default index and gets one bucket.
   `findPossibleRoutes()` returns the same candidates, keyed by registration order.
-
-An app that relied on "the most specific route wins" must change the param route, in any
-registration order:
-
-- Make it narrower: a typed param such as `[i:id]`, or a custom regex that leaves out the static
-  segment, such as `@^/users/(?!new$)(?<name>[^/]+)$`.
-- Or let it step aside for the static value. `$klein` is the fifth argument of a route callback:
-
-```php
-$klein->respond('GET', '/users/[:name]', function ($request, $response, $service, $app, $klein) {
-    if ($request->param('name') === 'new') {
-        $klein->skipThis();
-    }
-    // ...
-});
-```
-
-Do not use `skipRemaining()` for this. It stops only the routes registered after the current one,
-and the route that calls it is not counted as a match, so a lone match answers 404.
 
 `Request` builds its headers on the first `headers()` call. The protected `Request::$headers` is
 now `?HeaderDataCollection` and stays `null` until then. A subclass that reads `$this->headers`

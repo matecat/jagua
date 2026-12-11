@@ -72,10 +72,13 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         $this->expectOutputString('okok');
 
         $this->klein_app->respond(path: '/', callback: [TestClass::class, 'get']);
-        $this->klein_app->respond(path: '/', callback: TestClass::class . '::get');
+        $this->klein_app->respond(path: '/string', callback: TestClass::class . '::get');
 
         $this->klein_app->dispatch(
             MockRequestFactory::create()
+        );
+        $this->klein_app->dispatch(
+            MockRequestFactory::create('/string')
         );
     }
 
@@ -138,13 +141,13 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
 
         $klein = new Klein(null, $klein_app_one);
         $klein->respond(
-            path: '/',
+            path: '*',
             callback: function ($request, $response, $service, $app) {
                 $app->state = 'a';
             }
         );
         $klein->respond(
-            path: '/',
+            path: '*',
             callback: function ($request, $response, $service, $app) {
                 $app->state .= 'b';
             }
@@ -376,7 +379,7 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         $expected_append = 'This should be appended?';
 
         $this->klein_app->respond(
-            path: '/',
+            path: '*',
             callback: function ($request, $response) {
                 // Set our response code
                 $response->code(569);
@@ -391,7 +394,7 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
             }
         );
         $this->klein_app->respond(
-            path: '/',
+            path: '*',
             callback: function () use ($expected_append) {
                 return $expected_append;
             }
@@ -1176,8 +1179,9 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
 
         $this->klein_app->respond(
             path: '/[*:cpath]/[:slug].[:format]',
-            callback: function ($rq) {
+            callback: function ($rq, $rs, $service, $app, $klein) {
                 echo 'matchA:slug=' . $rq->param("slug") . '--';
+                $klein->skipThis();
             }
         );
         $this->klein_app->respond(
@@ -1269,7 +1273,7 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         );
         $this->klein_app->respond(
             ['GET', 'POST'],
-            '/endpoint',
+            '/other-endpoint',
             function () {
                 echo 'f';
             }
@@ -1277,6 +1281,9 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
 
         $this->klein_app->dispatch(
             MockRequestFactory::create('/endpoint')
+        );
+        $this->klein_app->dispatch(
+            MockRequestFactory::create('/other-endpoint')
         );
 
         $outputString = $this->getActualOutputForAssertion();

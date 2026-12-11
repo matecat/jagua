@@ -456,6 +456,7 @@ class Klein
 
         // Set up some variables for matching
         $skipRemaining = 0;
+        $routeRan = false;
         $matched = $this->routes->cloneEmpty(); // Get a clone of the route's collection, as it may have been injected
         $matchedMethods = [];
 
@@ -487,7 +488,8 @@ class Klein
                 }
 
                 // The route matched both path (negation already applied) and method in this dispatch.
-                if (isset($matchedParams[$ordinal])) {
+                // Middleware always runs; of the other routes, only the first one runs.
+                if (isset($matchedParams[$ordinal]) && ($route->isMiddleware || !$routeRan)) {
                     // If the pattern captured params, decode per RFC 3986 and merge into request.
                     if (!empty($matchedParams[$ordinal])) {
                         // RFC 3986: decode percent-encoded octets without converting '+' to space.
@@ -526,6 +528,11 @@ class Klein
                                 // Unknown control code: rethrow.
                                 throw $e;
                         }
+                    }
+
+                    // The callback returned without skipThis(): this request has its route.
+                    if (!$route->isMiddleware) {
+                        $routeRan = true;
                     }
 
                     // Record this route as matched unless it's the catch-all '*'.

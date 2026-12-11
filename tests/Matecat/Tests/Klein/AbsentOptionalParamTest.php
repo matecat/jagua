@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Matecat\Tests\Klein;
 
+use Klein\Klein;
 use Klein\Request;
 use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -61,10 +62,12 @@ final class AbsentOptionalParamTest extends AbstractKleinTestCase
     /**
      * @throws Throwable
      */
-    public function testAnAbsentOptionalParamKeepsTheValueOfAnEarlierRoute(): void
+    public function testAnAbsentOptionalParamKeepsTheValueSetByMiddleware(): void
     {
-        $this->klein_app->respond('GET', '@^/m/(?P<x>[0-9]+)$', function (Request $request): void {
-            echo 'first x=' . $request->param('x') . ';';
+        $this->klein_app->with('/m/[i:x]', function (Klein $klein): void {
+            $klein->respond(null, '*', function (Request $request): void {
+                echo 'first x=' . $request->param('x') . ';';
+            });
         });
         $this->klein_app->respond('GET', '/m/[i:x]?/[i:y]', function (Request $request): void {
             echo 'second x=' . $request->param('x') . ' y=' . $request->param('y');
