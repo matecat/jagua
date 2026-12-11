@@ -42,7 +42,7 @@ final class StreamingResponseTest extends TestCase
         self::$port = (int) substr($name, (int) strrpos($name, ':') + 1);
 
         $server = proc_open(
-            [PHP_BINARY, '-S', '127.0.0.1:' . self::$port, self::FIXTURES . '/server.php'],
+            [PHP_BINARY, '-d', 'output_buffering=4096', '-S', '127.0.0.1:' . self::$port, self::FIXTURES . '/server.php'],
             [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
             $pipes
         );
@@ -150,6 +150,16 @@ final class StreamingResponseTest extends TestCase
         $this->assertSame(200, $response['status']);
         $this->assertSame('text/plain; charset=UTF-8', $response['headers']['content-type'] ?? null);
         $this->assertSame('', $response['body']);
+    }
+
+    public function testAStatusSetWithHttpResponseCodeReachesTheClient(): void
+    {
+        // The server buffers 4096 bytes, so Klein sends its headers before PHP sends any
+        $response = $this->request('GET', '/native');
+
+        $this->assertSame(404, $response['status']);
+        $this->assertSame('application/json', $response['headers']['content-type'] ?? null);
+        $this->assertSame('middleware;{"status":"missing"}', $response['body']);
     }
 
     /**

@@ -51,6 +51,16 @@ abstract class AbstractResponse
     protected HttpStatus $status;
 
     /**
+     * Whether the status code was chosen: by code(), or by a constructor code other than 200
+     *
+     * When it was not, sendHeaders() keeps a status the application set with PHP's own
+     * http_response_code() or header('HTTP/1.1 ...').
+     *
+     * @type boolean
+     */
+    protected bool $codeSet = false;
+
+    /**
      * HTTP response headers
      *
      * @type HeaderDataCollection
@@ -106,6 +116,7 @@ abstract class AbstractResponse
         // Set our body and code using our internal methods
         $this->body($body ?? '');
         $this->code($status_code);
+        $this->codeSet = $status_code !== 200;
 
         $this->headers = new HeaderDataCollection($headers);
         $this->cookies = new ResponseCookieDataCollection();
@@ -211,6 +222,7 @@ abstract class AbstractResponse
             $this->requireUnlocked();
 
             $this->status = new HttpStatus($code);
+            $this->codeSet = true;
 
             return $this;
         }
@@ -355,8 +367,14 @@ abstract class AbstractResponse
         }
         // @codeCoverageIgnoreEnd
 
-        // Send our HTTP status line
-        header($this->httpStatusLine());
+        // Send our HTTP status line, unless the code was never chosen here and the application
+        // set another one with PHP's own functions: then adopt that one, so code() reports it
+        $nativeCode = http_response_code();
+        if (!$this->codeSet && is_int($nativeCode) && $nativeCode !== 200) {
+            $this->status = new HttpStatus($nativeCode);
+        } else {
+            header($this->httpStatusLine());
+        }
 
         // Iterate through our Headers data collection and send each header
         foreach ($this->headers as $key => $value) {

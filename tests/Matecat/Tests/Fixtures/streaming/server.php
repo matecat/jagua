@@ -38,6 +38,12 @@ $klein->get('/send', function (Request $rq, Response $rs): void {
     $rs->send();
 });
 
+$klein->get('/native', function (): void {
+    header('Content-Type: application/json');
+    http_response_code(404);
+    echo '{"status":"missing"}';
+});
+
 $klein->onHttpError(function (int $code, Klein $router): void {
     $router->response()->chunk('error ' . $code . ';');
 });

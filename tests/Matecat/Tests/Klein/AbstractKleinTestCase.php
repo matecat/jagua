@@ -46,6 +46,10 @@ abstract class AbstractKleinTestCase extends TestCase
      */
     protected function setUp(): void
     {
+        // A status line sent by an earlier test stays in PHP's status code, and sendHeaders()
+        // keeps a status it did not choose: start every test from 200
+        http_response_code(200);
+
         // Create a new klein app,
         // since we need one pretty much everywhere
         $this->klein_app = new Klein();

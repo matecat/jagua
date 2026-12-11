@@ -166,6 +166,13 @@ $klein->get('/export', function ($request, $response) {
 });
 ```
 
+`sendHeaders()` keeps a status code set with `http_response_code()` or `header('HTTP/1.1 ...')`
+when the application never chose the code on the response: it sends no status line, and
+`code()` reports PHP's status. The application chose the code when it called `code()`, or gave
+the constructor a code other than 200. A route that sets a status with `http_response_code()`
+and does not `exit` now gets that status even when the server buffers the output; before, it
+got 200. Code that relied on Klein resetting such a status to 200 must call `code(200)`.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior

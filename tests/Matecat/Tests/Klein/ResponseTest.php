@@ -268,6 +268,48 @@ class ResponseTest extends AbstractKleinTestCase
     /**
      * @throws LockedResponseException
      */
+    public function testSendHeadersKeepsANativeStatusWhenTheCodeWasNeverSet(): void
+    {
+        http_response_code(404);
+        $response = new Response('missing');
+
+        $response->sendHeaders(true, true);
+
+        $this->assertSame(404, http_response_code());
+        $this->assertSame(404, $response->code());
+    }
+
+    /**
+     * @throws LockedResponseException
+     */
+    public function testSendHeadersSendsACodeSetWithCodeOverANativeStatus(): void
+    {
+        http_response_code(404);
+        $response = new Response('ok');
+        $response->code(200);
+
+        $response->sendHeaders(true, true);
+
+        $this->assertSame(200, http_response_code());
+        $this->assertSame(200, $response->code());
+    }
+
+    /**
+     * @throws LockedResponseException
+     */
+    public function testSendHeadersSendsAConstructorCodeOverANativeStatus(): void
+    {
+        http_response_code(404);
+        $response = new Response('busy', 503);
+
+        $response->sendHeaders(true, true);
+
+        $this->assertSame(503, http_response_code());
+    }
+
+    /**
+     * @throws LockedResponseException
+     */
     public function testSendBody(): void
     {
         $response = new Response('woot!');
