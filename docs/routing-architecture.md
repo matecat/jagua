@@ -170,7 +170,7 @@ These are past measurements, taken before 4.0.0 removed `RadixRouteIndex` (the 3
 - The filter is linear in the number of routes on the first search: it copies and scans every path. The searches after it scan only the prefix groups of the URI (see "Prefix groups").
 - A dispatch that hits a route is up to about 35 us slower than with `RadixRouteIndex` at MateCat size (from 3 us faster to 34 us slower per URI, in the runs above). The request total is lower, because registration is about 150 to 200 us cheaper.
 - The long-key copy costs memory and time, and the URI is chosen by the client. A key near the 1024-byte cap adds about 1.25 KB per filterable route to each request: about 0.45 MB at MateCat (362 routes), about 12.5 MB and 5 ms at 10000 routes. An app with tens of thousands of routes should keep this in mind.
-- MateCat: with the routes of the klein fixture, four URIs change (see `CHANGELOG.md`, "Behavior changes"). They are covered by MateCat route changes already on MateCat `develop`, so the switch changes nothing there; a MateCat branch without those route changes still shows the four changes.
+- MateCat: with the routes of the klein fixture, 34 dispatch lines on 15 URIs change against the 3.x dump (see `CHANGELOG.md`, "Behavior changes"). 19 lines are on four URIs where the status or `Allow` changes; they are covered by MateCat route changes already on MateCat `develop`, so the switch changes nothing there, and a MateCat branch without those route changes still shows them. The other 15 lines are on 11 URIs with twin routes, where only the `fired` list changes.
 
 ---
 

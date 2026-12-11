@@ -47,6 +47,9 @@ What to check in an app:
 - A static route shields a param route only when it is registered first. If `GET /files/secret`
   answers 403 while `GET /files/[:name]` serves files, `/files/secret` ran only the static route;
   now it runs the one registered first. Register `/files/secret` first.
+- A GET route answers HEAD too. With `GET /x` registered before `HEAD /x`, a `HEAD /x` request
+  ran both routes, and the headers of the HEAD route won; now it runs only the GET route. Register
+  the HEAD route first.
 - A route can hand the request to the next matching route with `$klein->skipThis()`. Before, the
   other routes of the bucket ran anyway; now the next route whose path and method match runs in
   its place. `$klein` is the fifth argument of a route callback:

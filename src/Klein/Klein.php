@@ -349,11 +349,12 @@ class Klein
     }
 
     /**
-     * Register middleware: a callback that runs on every request, with the route that answers it
+     * Register middleware: a callback that runs on every request whose method it accepts
      *
      * It is the same as respond($method, '*', $callback). Inside with(), the middleware runs only
-     * for the URIs of that namespace. Middleware runs in registration order with the routes:
-     * register it before the routes to run before them, after the routes to run after them.
+     * for the URIs of that namespace (every request under it). Middleware runs in registration
+     * order with the routes: register it before the routes to run before them, after the routes
+     * to run after them.
      *
      * @param callable $callback Callable callback method to execute
      * @param HttpMethod|string|array<HttpMethod|string>|null $method HTTP Method to match; null for every method
