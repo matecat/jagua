@@ -89,18 +89,19 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 
 `Klein::dispatch()` → `filterMatchingRoutes()`:
 
-1. `findPossibleRoutes($uri)` on the index, `FilterRefineRouteIndex`: every route whose path can match (one `preg_grep()`), so every route whose path and method match runs, in registration order.
+1. `findPossibleRoutes($uri)` on the index, `FilterRefineRouteIndex`: every route whose path can match (one `preg_grep()`), in registration order.
 2. `getCatchAllRoute()` on the index: wildcards, custom regex, negated routes, namespaced `*`; always checked
 3. Static routes use `===`; dynamic routes compile regex lazily via `Route::getCompiledRegex()` and `preg_match`
 4. Method checked only after the path matched (`matchesMethod()`, HEAD inherits GET handlers); a path match with another method gives 405 with `Allow`
+5. Of the routes whose path and method match, every middleware runs (`Route::$isMiddleware`: path `*`, also in a namespace, or negated) and only the first of the other routes; `skipThis()` hands the request to the next one.
 
 ### Key Classes
 
 | Class | Role |
 |---|---|
-| `Klein` | Main router — `respond()` registers routes, `dispatch()` runs them |
+| `Klein` | Main router: `respond()` registers routes, `middleware()` registers `*` routes, `dispatch()` runs them |
 | `FilterRefineRouteIndex` | The route index (4.0.0): stores route paths; one `preg_grep()` per dispatch keeps the candidates |
-| `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`) computed at construction |
+| `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`, `$isMiddleware`) computed at construction |
 | `RouteRegexCompiler` | Static utility — compiles route path syntax to regex |
 | `AbstractRouteFactory` | Factory pattern for `Route` creation; `RouteFactory` adds namespace support |
 | `Request` / `Response` | HTTP primitives wrapping superglobals |

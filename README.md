@@ -270,9 +270,15 @@ Some more complicated examples
     /output.[xml|json:format]? // Matches "/output", "output.xml", "output.json"
     /[:controller]?/[:action]? // Matches the typical /controller/action format
 
-**Note** - *all* routes that match the request URI are called - this
-allows you to incorporate complex conditional logic such as user
-authentication or view layouts. e.g. as a basic example, the following
+**Note** - one route answers a request: the first one, in registration
+order, whose path and method match. Register the more specific route first
+(`/users/new` before `/users/[:name]`). A route can hand the request to the
+next matching route with `$klein->skipThis()`.
+
+Middleware is different: it runs on every request it matches, with that
+route, in registration order. Use it for logic shared by many routes, such
+as user authentication or view layouts. A negated route (the `!` operator,
+described just below) is middleware too. As a basic example, the following
 code will wrap other routes with a header and footer
 
 ```php
@@ -282,6 +288,14 @@ $klein->middleware(function ($request, $response, $service) { $service->render('
 ```
 
 `middleware($callback)` is the same as `respond(path: '*', callback: $callback)`.
+
+```php
+// A guard for every URI under /admin
+$klein->with('/admin', function ($klein) {
+    $klein->middleware(function ($request, $response) { /* check the session */ });
+    $klein->respond('GET', '/users', $callback);
+});
+```
 
 Routes automatically match the entire request URI. If you need to match
 only a part of the request URI or use a custom regular expression, use the `@` operator. If you need to

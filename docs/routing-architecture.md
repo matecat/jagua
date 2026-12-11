@@ -15,7 +15,7 @@ The original `klein/klein.php` is abandoned. Matecat maintains its own fork with
 
 The original Klein (v1/v2) dispatched by **linear scan**: every request iterated through every registered route, compiling regex and testing each one. With ~365 routes in Matecat, that's expensive.
 
-The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `Klein::filterMatchingRoutes()` then tests those candidates. The index is **`FilterRefineRouteIndex`**. One `preg_grep()` keeps the candidates: over every route path on the first search, over the prefix groups of the URI after it (see "Route FRP Algorithm" below). Every route whose path and method match runs, in registration order, as in the original klein.php.
+The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `Klein::filterMatchingRoutes()` then tests those candidates. The index is **`FilterRefineRouteIndex`**. One `preg_grep()` keeps the candidates: over every route path on the first search, over the prefix groups of the URI after it (see "Route FRP Algorithm" below). Dispatch then runs the middleware and the first route whose path and method match, in registration order.
 
 Until 3.x the index was `RadixRouteIndex`, a radix tree by longest literal prefix that ran only the routes of the deepest bucket with a path match. It was deprecated in 3.4.0 and removed in 4.0.0.
 
@@ -46,8 +46,23 @@ Request URI ─┐
                   ├─ Method match? → matchesMethod(): exact, case-sensitive, with HEAD/GET special handling
                   └─ Record params, mark matched
                   
-             Combined: tree_candidates + catch_all_routes → iterate → dispatch callbacks
+             Combined: candidates + catch_all_routes, in registration order → run every middleware and the first matching route
 ```
+
+### Middleware
+
+Terms: a **route** is a `Route` made by `respond()`. **Middleware** is a route whose path is `*` (global, or inside a `with()` namespace) or negated (`!/admin`, `!@^/admin`). A **plain route** is every other route; a custom regex route (`@^/users/\d+$`) is a plain route. `Route::$isMiddleware` flags middleware at construction. `Klein::middleware($callback, $method = null)` is `respond($method, '*', $callback)`.
+
+`filterMatchingRoutes()` finds every route whose path matches. Dispatch then runs every middleware whose path and method match, and only the first plain route whose path and method match, in registration order. Middleware registered before the routes runs before the route; middleware registered after them runs after it. Example with the routes in this order:
+
+```php
+$klein->middleware(function () { echo 'before|'; });
+$klein->respond('GET', '/users/[:name]', function () { echo 'profile|'; });
+$klein->respond('GET', '/users/new', function () { echo 'new-form|'; });
+$klein->middleware(function () { echo 'after'; });
+```
+
+`GET /users/new` prints `before|profile|after`. The later plain route does not run and does not set its named params. `skipThis()` in a plain route means "this route does not answer": the next plain route whose path and method match runs. `skipThis()` in middleware does not use up the one plain route of the request. Middleware with path `*` alone is no match (404); a negated route that runs counts as a match (200).
 
 ### Key Optimizations in v3
 
@@ -68,7 +83,7 @@ Request URI ─┐
 
 1. **Filter**: one `preg_grep()` over the route paths keeps the routes whose path can match the URI. The first search reads every path; the searches after it read only the prefix groups of the URI.
 2. **Refine**: `Klein::filterMatchingRoutes()` tests those candidates with their own regex, as before.
-3. **Pick**: every route whose path and method match runs, in registration order.
+3. **Pick**: the middleware and the first route whose path and method match run, in registration order.
 
 The filter never drops a route whose path matches the URI. It may keep a route that does not match: the refine step drops it.
 
@@ -163,7 +178,7 @@ These are past measurements, taken before 4.0.0 removed `RadixRouteIndex` (the 3
 
 The `Route` class was heavily refactored from v2:
 
-- **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$countMatch`, `$isNegated`, `$isCustomRegex`, `$isNegatedCustomRegex`, `$isDynamic`, `$isNamespaceCatchAll`
+- **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$countMatch`, `$isNegated`, `$isCustomRegex`, `$isNegatedCustomRegex`, `$isDynamic`, `$isNamespaceCatchAll`, `$isMiddleware`
 - **No match state on the route**: `Klein::dispatch()` keeps the captured params per dispatch call, keyed by the ordinal the route index gives every route. 4.0.0 removed `Route::setRouteMatchedAgainstUri()`, `getRegexMatchingParams()`, `routeMatchedAgainstUri()` and `Route::$hash`: the per-URI state they stored was never reset, so it leaked from one dispatch to the next.
 - **Method validation via enum**: `HttpMethod::tryFrom()` validates at construction, not dispatch
 - **Construction-time path analysis**: `$isDynamic`, `$isCustomRegex`, `$isNegated` all computed once, checked cheaply at dispatch
@@ -287,7 +302,7 @@ head(path, callback): Route
 options(path, callback): Route
 
 // Dispatch control
-skipThis(): void        // Skip current route
+skipThis(): void        // This route does not answer: the next matching route runs
 skipNext(num): void     // Skip next N routes
 skipRemaining(): void   // Stop dispatching
 abort(code?): void      // Halt with HTTP error
@@ -375,4 +390,4 @@ register(name, callback): void   // Lazy service registration
 
 ## Summary
 
-Matecat's Klein fork replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Every route whose path and method match then runs, in registration order. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0.
+Matecat's Klein fork replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Dispatch then runs the middleware and the first route whose path and method match, in registration order. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0.
