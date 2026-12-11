@@ -150,6 +150,9 @@ frames the body. To migrate:
 - end the stream with `$response->send()`, or let `dispatch()` end it;
 - read `$response->isChunked()` instead of `$response->chunked`, which is now protected; only
   `chunk()` sets it;
+- in a subclass of `AbstractResponse` that overrides `chunk()`, accept `?string $str = null`:
+  the string argument moved from `Response::chunk()`, which is removed, to
+  `AbstractResponse::chunk()`;
 - check that the web server does not buffer the body: with nginx, send the header
   `X-Accel-Buffering: no`, and turn off `zlib.output_compression`.
 

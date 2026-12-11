@@ -39,8 +39,7 @@ $klein->get('/send', function (Request $rq, Response $rs): void {
 });
 
 $klein->onHttpError(function (int $code, Klein $router): void {
-    $router->response()->body('error ' . $code . ';');
-    $router->response()->chunk();
+    $router->response()->chunk('error ' . $code . ';');
 });
 
 $klein->dispatch();

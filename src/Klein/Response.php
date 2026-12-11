@@ -29,26 +29,6 @@ class Response extends AbstractResponse
      */
 
     /**
-     * Stream the response, then send a piece of it
-     *
-     * See AbstractResponse::chunk(): the first call opens the stream.
-     *
-     * @param string|null $str A piece of the body to send now
-     * @return static
-     */
-    public function chunk(?string $str = null): static
-    {
-        parent::chunk();
-
-        if (null !== $str && $str !== '') {
-            echo $str;
-            flush();
-        }
-
-        return $this;
-    }
-
-    /**
      * Dump a variable
      *
      * @param mixed $obj The variable to dump

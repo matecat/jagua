@@ -468,20 +468,21 @@ abstract class AbstractResponse
     }
 
     /**
-     * Stream the response: send the body now and flush it to the client
+     * Stream the response: send the body and the given piece now and flush them to the client
      *
      * The first call opens the stream. It closes every output buffer and keeps their content,
      * sends the status line and the headers, locks the response, then writes the kept content.
-     * Every call writes the body, empties it and flushes. Later output, `echo` included, goes
-     * straight to the client. The web server frames the body (chunked transfer or a closed
+     * Every call writes the body, empties it, writes $str and flushes. Later output, `echo`
+     * included, goes straight to the client. The web server frames the body (chunked transfer or a closed
      * connection), so this method writes no framing.
      *
      * The stream ends with the request, or earlier with send(), which under PHP-FPM closes the
      * connection. Set the status code and the headers before the first call: they are sent then.
      *
+     * @param string|null $str A piece of the body to send now
      * @return static
      */
-    public function chunk(): static
+    public function chunk(?string $str = null): static
     {
         if (!$this->chunked) {
             $this->chunked = true;
@@ -501,6 +502,10 @@ abstract class AbstractResponse
             $this->sendBody();
             // The response is locked, so body('') would throw: write the property
             $this->body = '';
+        }
+
+        if ($str !== null) {
+            echo $str;
         }
 
         flush();
