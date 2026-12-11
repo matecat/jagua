@@ -74,28 +74,23 @@ Routers are included only if their repository is not archived, has a commit in t
 
 The suites measure only the features they exercise; routers without a feature in the table are compared only on what they support.
 
-| Router | Regex/typed params | Closure handlers | Class/controller handlers | HTTP method matching | Negated routes | Catch-all/wildcard routes | Multiple matching routes run per request | Route compilation/caching |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Laravel | yes | yes | yes | yes | no | yes | no | yes [5] |
-| Symfony Router | yes | partial [2] | partial [2] | yes | no | yes | no | yes [3] |
-| Symfony (compiled) | yes | partial [2] | partial [2] | yes | no | yes | no | yes, used [4] |
-| Klein | yes [1] | yes | yes | yes | yes | yes | yes | no |
-| FastRoute | yes | partial [2] | partial [2] | yes | no | yes | no | yes [3] |
-| FastRoute (cached) | yes | partial [2] | partial [2] | yes | no | yes | no | yes, used [4] |
-| Nette | yes | partial [2] | partial [2] | partial [6] | no | yes | no | no |
-| Laminas Router | yes | partial [2] | partial [2] | partial [6] | no | yes | no | no |
+| Router | Regex/typed params | Closure handlers | Class/controller handlers | HTTP method matching | Negated routes | Catch-all/wildcard routes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Klein | yes [1] | yes | yes | yes | yes | yes |
+| Laravel | yes | yes | yes | yes | **no** | yes |
+| Symfony Router | yes | partial [2] | partial [2] | yes | **no** | yes |
+| Symfony (compiled) | yes | partial [2] | partial [2] | yes | **no** | yes |
+| FastRoute | yes | partial [2] | partial [2] | yes | **no** | yes |
+| FastRoute (cached) | yes | partial [2] | partial [2] | yes | **no** | yes |
+| Nette | yes | partial [2] | partial [2] | partial [3] | **no** | yes |
+| Laminas Router | yes | partial [2] | partial [2] | partial [3] | **no** | yes |
 
-"Multiple matching routes run per request": the router runs every route that matches the request, in order, like
-middleware (Klein); the other routers stop at the first match.
+The "Symfony (compiled)" and "FastRoute (cached)" rows read a compiled matcher from a PHP cache file. The cache is
+written with `var_export`, so it cannot hold closures or objects: the adapter maps a route name to the handler.
 
 1. Fixed types `[i:]`, `[a:]`, `[h:]`, `[s:]`, `[*:]`, `[**:]`, and full custom-regex routes with the `@` prefix.
 2. The router keeps the handler as a route value and returns it with the match; the adapter calls it.
-3. The router ships it (`CompiledUrlMatcherDumper`, `FastRoute\cachedDispatcher()`), but this row runs without it.
-4. The compiled matcher is read from a PHP cache file. The cache is written with `var_export`, so it cannot hold
-   closures or objects: the adapter maps a route name to the handler.
-5. `RouteCollection::compile()` in illuminate/routing; the `route:cache` command is in laravel/framework. The Laravel
-   adapter does not use it.
-6. A route can be restricted to a method (Nette `Route::Method`, Laminas `Method` child route), but a mismatch is a
+3. A route can be restricted to a method (Nette `Route::Method`, Laminas `Method` child route), but a mismatch is a
    plain "no match": no 405 and no list of allowed methods.
 
 
