@@ -29,20 +29,19 @@ class Response extends AbstractResponse
      */
 
     /**
-     * Enable response chunking
+     * Stream the response, then send a piece of it
      *
-     * @link https://github.com/klein/klein.php/wiki/Response-Chunking
-     * @link http://bit.ly/hg3gHb
-     * @param string|null $str An optional string to send as a response "chunk"
+     * See AbstractResponse::chunk(): the first call opens the stream.
+     *
+     * @param string|null $str A piece of the body to send now
      * @return static
      */
     public function chunk(?string $str = null): static
     {
         parent::chunk();
 
-        if (null !== $str) {
-            printf("%x\r\n", strlen($str));
-            echo "$str\r\n";
+        if (null !== $str && $str !== '') {
+            echo $str;
             flush();
         }
 
@@ -110,12 +109,8 @@ class Response extends AbstractResponse
 
         $this->header('Content-Type', $mimetype ?? 'application/octet-stream');
         $this->header('Content-Disposition', $this->contentDisposition($filename));
-
-        // If the response is to be chunked, then the content length must not be sent
-        // see: https://www.w3.org/Protocols/rfc2616/rfc2616-sec4.html#sec4.4
-        if (!$this->chunked) {
-            $this->header('Content-Length', $fileSize);
-        }
+        // A streamed response is locked, so body('') above has thrown: the length is always right here
+        $this->header('Content-Length', $fileSize);
 
         // Send our response data
         $this->sendHeaders();

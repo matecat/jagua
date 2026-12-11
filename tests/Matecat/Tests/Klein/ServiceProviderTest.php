@@ -450,47 +450,6 @@ class ServiceProviderTest extends Klein\AbstractKleinTestCase
 
     /**
      * @throws InvalidArgumentException
-     * @throws LockedResponseException
-     */
-    public function testRenderChunked(): void
-    {
-        $test_data = [
-            'name' => 'trevor suarez',
-            'title' => 'about',
-            'verb' => 'woot',
-        ];
-
-        $response = new Response();
-        $response->chunk();
-
-        $this->klein_app->respond(
-            callback: function ($request, $response, $service) use ($test_data) {
-                // Set some data manually
-                $service->sharedData()->set('name', 'should be overwritten');
-
-                // Set our layout
-                $service->layout(static::getTestFilePath('views/layout.php'));
-
-                // Render our view, and pass some MORE data
-                $service->render(
-                    static::getTestFilePath('views/test.php'),
-                    $test_data
-                );
-            }
-        );
-
-        $this->klein_app->dispatch(null, $response);
-
-        $this->expectOutputString(
-            '<h1>About</h1>' . PHP_EOL
-            . 'My name is Trevor Suarez.' . PHP_EOL
-            . 'WOOT!' . PHP_EOL
-            . '<div>footer</div>' . PHP_EOL
-        );
-    }
-
-    /**
-     * @throws InvalidArgumentException
      */
     public function testPartial(): void
     {

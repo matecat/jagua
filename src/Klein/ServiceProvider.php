@@ -440,7 +440,7 @@ class ServiceProvider
             require $this->layout;
         }
 
-        if (null !== $this->response && false !== $this->response->chunked) {
+        if (null !== $this->response && $this->response->isChunked()) {
             $this->response->chunk();
         }
 

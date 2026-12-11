@@ -137,6 +137,32 @@ such as an `afterDispatch()` callback, can no longer call `body()`, `code()`, `a
 `prepend()` on it: they throw `LockedResponseException`, which goes to the `onError()`
 handlers. `header()` still works. Check `isLocked()` before changing the response.
 
+`Response::chunk()` now streams the response. The first call closes every output buffer and
+keeps its content, sends the status code and the headers, locks the response, then writes the
+kept content. Every call writes the body, or the string it gets, and flushes it to the client.
+It writes no chunk framing and no longer sets `Transfer-Encoding: chunked`: the web server
+frames the body. To migrate:
+
+- set the status code and the headers before the first `chunk()` call; after it, `code()`,
+  `body()`, `append()`, `prepend()` and `file()` throw `LockedResponseException`;
+- send each piece with `$response->chunk($piece)`, or `echo` it and call `$response->chunk()`
+  to flush;
+- end the stream with `$response->send()`, or let `dispatch()` end it;
+- read `$response->isChunked()` instead of `$response->chunked`, which is now protected; only
+  `chunk()` sets it;
+- check that the web server does not buffer the body: with nginx, send the header
+  `X-Accel-Buffering: no`, and turn off `zlib.output_compression`.
+
+```php
+$klein->get('/export', function ($request, $response) {
+    $response->header('Content-Type', 'text/plain; charset=UTF-8');
+    $response->header('X-Accel-Buffering', 'no');
+    foreach (exportRows() as $row) {
+        $response->chunk($row . "\n");
+    }
+});
+```
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior

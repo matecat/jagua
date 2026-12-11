@@ -337,7 +337,7 @@ redirect(url, code?): static      // HTTP redirect
 json(data, ...): static           // Send JSON response
 file(path, ...): static           // Send file
 send(): static                    // Send the response
-chunk(str?): static               // Chunked transfer
+chunk(str?): static               // Stream: send headers, lock, flush each piece
 noCache(): static                 // Set no-cache headers
 append(content): static           // Append to body
 prepend(content): static          // Prepend to body

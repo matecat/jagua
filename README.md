@@ -390,7 +390,7 @@ $response->
     sendBody()                                      // Send the response body's content
     send()                                          // Send the response and lock it
     isSent()                                        // Check if the response has been sent
-    chunk($str = null)                              // Enable response chunking (see the wiki)
+    chunk($str = null)                              // Stream the response: send headers, then $str, now
     header($key, $value = null)                     // Set a response header
     cookie($key, $value = null, $expiry = null)     // Set a cookie
     cookie($key, null)                              // Remove a cookie

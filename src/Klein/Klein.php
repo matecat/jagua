@@ -556,8 +556,8 @@ class Klein
         }
 
         try {
-            // If the response is configured for chunked transfer-encoding, send the next chunk now
-            if ($this->response->chunked) {
+            // A streamed response has no output buffer left to capture: send what is left of its body
+            if ($this->response->isChunked()) {
                 $this->response->chunk();
             } else {
                 // Apply a capture strategy (e.g., capture output to return/replace/append)

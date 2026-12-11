@@ -358,21 +358,6 @@ class MutationCoverageTest extends AbstractKleinTestCase
         $this->assertSame(302, $response->code());
     }
 
-    /**
-     * @throws Throwable
-     */
-    public function testFirstChunkSwitchesResponseToChunkedTransfer(): void
-    {
-        $response = new Response();
-
-        ob_start();
-        $response->chunk();
-        ob_end_clean();
-
-        $this->assertTrue($response->chunked);
-        $this->assertSame('chunked', $response->headers()->get('Transfer-Encoding'));
-    }
-
     // ---------------------------------------------------------------
     // markdown(): XSS hardening
     // ---------------------------------------------------------------

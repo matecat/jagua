@@ -80,11 +80,11 @@ abstract class AbstractResponse
     protected bool $sent = false;
 
     /**
-     * Whether the response has been chunked or not
+     * Whether chunk() has opened the stream: closed the buffers, sent the headers, locked the response
      *
      * @type boolean
      */
-    public bool $chunked = false;
+    protected bool $chunked = false;
 
 
     /**
@@ -458,28 +458,52 @@ abstract class AbstractResponse
     }
 
     /**
-     * Enable response chunking
+     * Check if chunk() has opened the stream
      *
-     * @link https://github.com/klein/klein.php/wiki/Response-Chunking
-     * @link http://bit.ly/hg3gHb
+     * @return boolean
+     */
+    public function isChunked(): bool
+    {
+        return $this->chunked;
+    }
+
+    /**
+     * Stream the response: send the body now and flush it to the client
+     *
+     * The first call opens the stream. It closes every output buffer and keeps their content,
+     * sends the status line and the headers, locks the response, then writes the kept content.
+     * Every call writes the body, empties it and flushes. Later output, `echo` included, goes
+     * straight to the client. The web server frames the body (chunked transfer or a closed
+     * connection), so this method writes no framing.
+     *
+     * The stream ends with the request, or earlier with send(), which under PHP-FPM closes the
+     * connection. Set the status code and the headers before the first call: they are sent then.
+     *
      * @return static
-     * @throws LockedResponseException If the response is locked
      */
     public function chunk(): static
     {
-        if (false === $this->chunked) {
+        if (!$this->chunked) {
             $this->chunked = true;
-            $this->header('Transfer-Encoding', 'chunked');
-            flush();
+
+            $pending = '';
+            while (ob_get_level() > 0 && (ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE) !== 0) {
+                $pending = ob_get_clean() . $pending;
+            }
+
+            $this->sendHeaders();
+            $this->lock();
+
+            echo $pending;
         }
 
-        if (($body_length = strlen($this->body)) > 0) {
-            printf("%x\r\n", $body_length);
+        if ($this->body !== '') {
             $this->sendBody();
-            $this->body('');
-            echo "\r\n";
-            flush();
+            // The response is locked, so body('') would throw: write the property
+            $this->body = '';
         }
+
+        flush();
 
         return $this;
     }
