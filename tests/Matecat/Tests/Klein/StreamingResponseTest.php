@@ -23,15 +23,41 @@ final class StreamingResponseTest extends TestCase
 {
     private const string FIXTURES = __DIR__ . '/../Fixtures/streaming';
 
-    /** @var resource|null */
-    private static $server = null;
+    /**
+     * One `php -S` per output_buffering setting: 4096 is the setting of the MateCat and MyMemory
+     * images, 0 sends the output as soon as it is written
+     *
+     * @var array<int, resource>
+     */
+    private static array $servers = [];
 
-    private static int $port = 0;
+    /** @var array<int, int> output_buffering => port */
+    private static array $ports = [];
 
     /**
      * @throws RuntimeException If php -S cannot start
      */
     public static function setUpBeforeClass(): void
+    {
+        foreach ([4096, 0] as $buffering) {
+            self::startServer($buffering);
+        }
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        foreach (self::$servers as $server) {
+            proc_terminate($server);
+            proc_close($server);
+        }
+        self::$servers = [];
+        self::$ports = [];
+    }
+
+    /**
+     * @throws RuntimeException If php -S cannot start
+     */
+    private static function startServer(int $buffering): void
     {
         $probe = stream_socket_server('tcp://127.0.0.1:0');
         if ($probe === false) {
@@ -39,21 +65,22 @@ final class StreamingResponseTest extends TestCase
         }
         $name = (string) stream_socket_get_name($probe, false);
         fclose($probe);
-        self::$port = (int) substr($name, (int) strrpos($name, ':') + 1);
+        $port = (int) substr($name, (int) strrpos($name, ':') + 1);
 
         $server = proc_open(
-            [PHP_BINARY, '-d', 'output_buffering=4096', '-S', '127.0.0.1:' . self::$port, self::FIXTURES . '/server.php'],
+            [PHP_BINARY, '-d', 'output_buffering=' . $buffering, '-S', '127.0.0.1:' . $port, self::FIXTURES . '/server.php'],
             [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
             $pipes
         );
         if ($server === false) {
             throw new RuntimeException('php -S did not start');
         }
-        self::$server = $server;
+        self::$servers[$buffering] = $server;
+        self::$ports[$buffering] = $port;
 
         $deadline = microtime(true) + 5;
         while (microtime(true) < $deadline) {
-            $socket = @stream_socket_client('tcp://127.0.0.1:' . self::$port, $errno, $error, 0.1);
+            $socket = @stream_socket_client('tcp://127.0.0.1:' . $port, $errno, $error, 0.1);
             if ($socket !== false) {
                 fclose($socket);
 
@@ -63,15 +90,6 @@ final class StreamingResponseTest extends TestCase
         }
 
         throw new RuntimeException('php -S did not accept connections');
-    }
-
-    public static function tearDownAfterClass(): void
-    {
-        if (self::$server !== null) {
-            proc_terminate(self::$server);
-            proc_close(self::$server);
-            self::$server = null;
-        }
     }
 
     /**
@@ -162,14 +180,36 @@ final class StreamingResponseTest extends TestCase
         $this->assertSame('middleware;{"status":"missing"}', $response['body']);
     }
 
+    public function testTheDefaultCaptureSendsTheEchoedOutputWithTheStatusAndTheHeaders(): void
+    {
+        // Without a server buffer, PHP would send its own headers at the first echo
+        $response = $this->request('GET', '/echo', 0);
+
+        $this->assertSame(201, $response['status']);
+        $this->assertSame('kept', $response['headers']['x-route'] ?? null);
+        $this->assertSame('ran', $response['headers']['x-middleware'] ?? null);
+        $this->assertSame('middleware;echoed;body;', $response['body']);
+    }
+
+    public function testAStatusSetWithHttpResponseCodeReachesTheClientWithoutAServerBuffer(): void
+    {
+        $response = $this->request('GET', '/native', 0);
+
+        $this->assertSame(404, $response['status']);
+        $this->assertSame('application/json', $response['headers']['content-type'] ?? null);
+        $this->assertSame('middleware;{"status":"missing"}', $response['body']);
+    }
+
     /**
      * Sends an HTTP/1.0 request, so the server ends the body by closing the connection.
      *
+     * @param int $buffering The output_buffering setting of the server to ask
+     *
      * @return array{status: int, headers: array<string, string>, body: string, arrivals: array<string, float>}
      */
-    private function request(string $method, string $path): array
+    private function request(string $method, string $path, int $buffering = 4096): array
     {
-        $socket = stream_socket_client('tcp://127.0.0.1:' . self::$port, $errno, $error, 5);
+        $socket = stream_socket_client('tcp://127.0.0.1:' . self::$ports[$buffering], $errno, $error, 5);
         $this->assertNotFalse($socket, (string) $error);
         fwrite($socket, "$method $path HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n");
 

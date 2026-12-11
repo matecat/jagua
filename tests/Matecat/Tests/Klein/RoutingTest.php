@@ -27,6 +27,7 @@ use Klein\Routes\Route;
 use Klein\ServiceProvider;
 use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use Matecat\Tests\Klein\Mocks\TestClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Throwable;
 use Klein\Exceptions\LockedResponseException;
 use Error;
@@ -365,6 +366,104 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
             $expected_output['returned'] . $expected_output['echoed'] . $expected_output['echoed2'],
             $this->klein_app->response()->body()
         );
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testDispatchWithoutACaptureModePrependsTheOutputToTheBody(): void
+    {
+        $this->klein_app->respond(callback: function () {
+            echo 'echoed;';
+        });
+        $this->klein_app->respond(callback: function () {
+            return 'body;';
+        });
+
+        $this->klein_app->dispatch(null, null, false);
+
+        $this->expectOutputString('');
+        $this->assertSame('echoed;body;', $this->klein_app->response()->body());
+    }
+
+    /**
+     * @return array<string, array{int, string, ?string}> capture mode, body, value returned by dispatch()
+     */
+    public static function captureModesProvider(): array
+    {
+        return [
+            'no capture' => [Klein::DISPATCH_NO_CAPTURE, 'outer;inner;body;', null],
+            'return' => [Klein::DISPATCH_CAPTURE_AND_RETURN, 'body;', 'outer;inner;'],
+            'replace' => [Klein::DISPATCH_CAPTURE_AND_REPLACE, 'outer;inner;', null],
+            'prepend' => [Klein::DISPATCH_CAPTURE_AND_PREPEND, 'outer;inner;body;', null],
+            'append' => [Klein::DISPATCH_CAPTURE_AND_APPEND, 'body;outer;inner;', null],
+            'unknown' => [99, 'outer;inner;body;', null],
+        ];
+    }
+
+    /**
+     * A route that leaves its own output buffer open: every capture mode keeps the output of
+     * both buffers, in the order it was written
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('captureModesProvider')]
+    public function testEveryCaptureModeKeepsTheOutputOfNestedBuffersInOrder(
+        int $capture,
+        string $body,
+        ?string $returned
+    ): void {
+        $this->klein_app->respond(callback: function () {
+            echo 'outer;';
+            ob_start();
+            echo 'inner;';
+
+            return 'body;';
+        });
+
+        $output = $this->klein_app->dispatch(null, null, false, $capture);
+
+        $this->expectOutputString('');
+        $this->assertSame($returned, $output);
+        $this->assertSame($body, $this->klein_app->response()->body());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testALockedResponseGetsTheOutputAfterItsBody(): void
+    {
+        $this->klein_app->respond(callback: function (Request $request, Response $response) {
+            $response->body('body;');
+            echo 'echoed;';
+            $response->lock();
+        });
+
+        $this->klein_app->dispatch();
+
+        // The output can no longer join the body: it is written after the response is sent
+        $this->expectOutputString('body;echoed;');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testCaptureAndReturnRunsTheAfterDispatchCallbacksAndSendsNothing(): void
+    {
+        $this->klein_app->respond(callback: function () {
+            echo 'echoed;';
+        });
+        $afterDispatchRan = false;
+        $this->klein_app->afterDispatch(function () use (&$afterDispatchRan): void {
+            $afterDispatchRan = true;
+        });
+
+        $output = $this->klein_app->dispatch(null, null, true, Klein::DISPATCH_CAPTURE_AND_RETURN);
+
+        $this->expectOutputString('');
+        $this->assertSame('echoed;', $output);
+        $this->assertTrue($afterDispatchRan);
+        $this->assertFalse($this->klein_app->response()->isSent());
     }
 
     /**

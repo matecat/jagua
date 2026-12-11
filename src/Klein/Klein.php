@@ -49,7 +49,8 @@ class Klein
     /**
      * Dispatch route output handling
      *
-     * Don't capture anything. Behave as normal.
+     * The default: same as DISPATCH_CAPTURE_AND_PREPEND. The output goes before the response body,
+     * so it leaves with the status code and the headers of the response.
      *
      * @type int
      */
@@ -58,7 +59,8 @@ class Klein
     /**
      * Dispatch route output handling
      *
-     * Capture all output and return it from dispatch
+     * Capture all output and return it from dispatch. The after dispatch callbacks run, and the
+     * response is not sent.
      *
      * @type int
      */
@@ -555,157 +557,73 @@ class Klein
             $this->error($e);
         }
 
+        // What the route wrote with echo, still in the buffers opened above
+        $output = '';
         try {
-            // A streamed response has no output buffer left to capture: send what is left of its body
             if ($this->response->isChunked()) {
+                // A streamed response has no output buffer left to capture: send what is left of its body
                 $this->response->chunk();
             } else {
-                // Apply a capture strategy (e.g., capture output to return/replace/append)
-                // If the strategy decides to return content immediately, short-circuit here
-                $captured = $this->handleCaptureStrategy($capture);
-                if ($captured !== null) {
-                    // A HEAD response has no body: return no output and clear the body, as the
-                    // HEAD block below does for the other modes. A locked response (the route
-                    // or an error handler locked it) keeps its body, but still returns no output.
-                    if ($requestMethod == HttpMethod::HEAD->name) {
-                        if (!$this->response->isLocked()) {
-                            $this->response->body('');
-                        }
-
-                        return '';
+                $output = $this->drainBuffers();
+                if ($requestMethod == HttpMethod::HEAD->name) {
+                    // A HEAD response has no body. A locked response (the route or an error handler
+                    // locked it) keeps its body, and its output is dropped all the same.
+                    $output = '';
+                    if (!$this->response->isLocked()) {
+                        $this->response->body('');
                     }
-
-                    return $captured;
-                }
-                // Normalize unknown capture modes to "no capture"
-                if (
-                    !in_array($capture, [
-                        self::DISPATCH_CAPTURE_AND_RETURN,
-                        self::DISPATCH_CAPTURE_AND_REPLACE,
-                        self::DISPATCH_CAPTURE_AND_PREPEND,
-                        self::DISPATCH_CAPTURE_AND_APPEND,
-                    ], true)
-                ) {
-                    $capture = self::DISPATCH_NO_CAPTURE;
+                } elseif ($capture === self::DISPATCH_CAPTURE_AND_REPLACE) {
+                    $this->response->body($output);
+                    $output = '';
+                } elseif ($capture === self::DISPATCH_CAPTURE_AND_APPEND) {
+                    $this->response->append($output);
+                    $output = '';
+                } elseif ($capture !== self::DISPATCH_CAPTURE_AND_RETURN) {
+                    // DISPATCH_NO_CAPTURE, DISPATCH_CAPTURE_AND_PREPEND and any unknown mode: the
+                    // output goes before the body, so it leaves with the status code and the headers
+                    $this->response->prepend($output);
+                    $output = '';
                 }
             }
-
-            // Special handling for HEAD requests: send headers only, no body content
-            if ($requestMethod == HttpMethod::HEAD->name) {
-                // Discard any buffered output so nothing is sent. This comes first: a locked
-                // response must not stop it, or the buffer stays open and is sent at shutdown.
-                $this->endBuffersToLevel($this->outputBufferLevel, 'ob_end_clean');
-                // Ensure an empty body for HEAD. A locked response keeps its body, as in the
-                // capture branch above.
-                if (!$this->response->isLocked()) {
-                    $this->response->body('');
-                }
-            } elseif ($capture === self::DISPATCH_NO_CAPTURE) {
-                // If not capturing output, flush any buffered output to the client
-                $this->endBuffersToLevel($this->outputBufferLevel, 'ob_end_flush');
-            }
-            // @codeCoverageIgnoreStart
         } catch (LockedResponseException) {
-            // Do nothing, since this is an automated behavior
+            // A locked response keeps its body: its output is written after the response, below
         }
-        // @codeCoverageIgnoreEnd
 
         // Run our after dispatch callbacks
         $this->callAfterDispatchCallbacks();
 
+        if ($capture === self::DISPATCH_CAPTURE_AND_RETURN) {
+            return $output;
+        }
+
         if ($send_response && !$this->response->isSent()) {
             $this->response->send();
         }
+
+        echo $output;
     }
 
     /**
-     * Handle the capture strategy based on the provided mode.
+     * Closes the output buffers opened since dispatch() started, and returns their content
+     * in the order it was written
      *
-     * This method processes output buffers according to the specified capture mode.
-     * Depending on the mode, it can return the last drained output chunk, replace the response body,
-     * prepend to the response body, or append to the response body. If the mode is unknown, no action is performed.
-     *
-     * @param int $captureMode The mode that determines how the captured output is handled.
-     *                          Must match one of the defined constants such as
-     *                              DISPATCH_CAPTURE_AND_RETURN,
-     *                              DISPATCH_CAPTURE_AND_REPLACE,
-     *                              DISPATCH_CAPTURE_AND_PREPEND, or
-     *                              DISPATCH_CAPTURE_AND_APPEND.
-     *
-     * @return ?string Returns the last drained chunk if the mode is DISPATCH_CAPTURE_AND_RETURN.
-     *                 Otherwise, returns null.
+     * @return string
      */
-    private function handleCaptureStrategy(int $captureMode): ?string
+    private function drainBuffers(): string
     {
-        // Handle different strategies for dealing with any content currently sitting in PHP's output buffers.
-        // All cases use drainBuffersToLevel($this->output_buffer_level, $callback)
-        // to consume buffered chunks up to a target level
-        // and then decide what to do with each chunk (return it, replace, prepend, or append to the response).
-
-        switch ($captureMode) {
-            case self::DISPATCH_CAPTURE_AND_RETURN:
-                // Collect the last drained chunk and return it to the caller.
-                // Note: if multiple chunks are drained, only the most recent (last) one is returned.
-                // If no output exists, null is returned.
-                $lastCaptured = null;
-                $this->drainBuffersToLevel(
-                    $this->outputBufferLevel,
-                    function (string $chunk) use (&$lastCaptured): void {
-                        // Overwrite on each chunk so the final value is the last drained piece.
-                        $lastCaptured = $chunk;
-                    }
-                );
-                return $lastCaptured;
-
-            case self::DISPATCH_CAPTURE_AND_REPLACE:
-                // Replace the entire response body with the drained output.
-                // If multiple chunks are drained, the response body is set for each chunk in order,
-                // resulting in the final chunk becoming the response body.
-                $this->drainBuffersToLevel($this->outputBufferLevel, function (string $chunk): void {
-                    $this->response->body($chunk);
-                });
-                return null;
-
-            case self::DISPATCH_CAPTURE_AND_PREPEND:
-                // Prepend drained output to the beginning of the existing response body.
-                // If multiple chunks are drained, each is prepended in the order they are drained,
-                // which can affect final ordering depending on a drain sequence.
-                $this->drainBuffersToLevel($this->outputBufferLevel, function (string $chunk): void {
-                    $this->response->prepend($chunk);
-                });
-                return null;
-
-            case self::DISPATCH_CAPTURE_AND_APPEND:
-                // Append drained output to the end of the existing response body.
-                // Multiple chunks will be appended sequentially in the order they are drained.
-                $this->drainBuffersToLevel($this->outputBufferLevel, function (string $chunk): void {
-                    $this->response->append($chunk);
-                });
-                return null;
-
-            default:
-                // Unknown capture mode: do nothing and return null.
-                return null;
-        }
-    }
-
-    /**
-     * Drain output buffers down to a specific level, applying a handler to each drained chunk.
-     *
-     * @param int $targetLevel
-     * @param callable(string):void $onChunk
-     */
-    private function drainBuffersToLevel(int $targetLevel, callable $onChunk): void
-    {
-        while (ob_get_level() >= $targetLevel) {
+        $output = '';
+        while (ob_get_level() >= $this->outputBufferLevel) {
             $content = ob_get_clean();
             if ($content === false) {
                 // @codeCoverageIgnoreStart
                 break; // ob_get_clean() returns false if the output buffer is not active. In a normal operation, this should never happen.
                 // @codeCoverageIgnoreEnd
             }
-            $onChunk($content);
+            // The innermost buffer comes out first, and it holds the latest output
+            $output = $content . $output;
         }
+
+        return $output;
     }
 
     /**

@@ -415,7 +415,7 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
     }
 
     /**
-     * A locked response cannot take a new body; dispatch() must still return no output and skip
+     * A locked response cannot take a new body; dispatch() must still return no output and run
      * the after-dispatch callbacks.
      *
      * @throws Throwable
@@ -432,7 +432,7 @@ class SecurityAuditHardeningTest extends AbstractKleinTestCase
         });
 
         $this->assertSame('', $this->dispatchAndReturnOutput(MockRequestFactory::create('/page', 'HEAD')));
-        $this->assertFalse($afterDispatchRan);
+        $this->assertTrue($afterDispatchRan);
     }
 
     /**

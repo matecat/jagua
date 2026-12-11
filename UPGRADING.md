@@ -173,6 +173,19 @@ the constructor a code other than 200. A route that sets a status with `http_res
 and does not `exit` now gets that status even when the server buffers the output; before, it
 got 200. Code that relied on Klein resetting such a status to 200 must call `code(200)`.
 
+`dispatch()` without a capture mode (`DISPATCH_NO_CAPTURE`) now puts the output written with
+`echo` before the response body, as `DISPATCH_CAPTURE_AND_PREPEND` does, so the status code and
+the headers set on the response reach the client. Before, the output left first, and PHP sent
+its own headers with it. To migrate:
+
+- a route that echoes and also sets the body gets the output first, then the body, as before;
+- code that read the output from its own buffer around `dispatch()`, with `send_response`
+  false, now finds it in `$klein->response()->body()`;
+- when the response is locked, the output is written after the response is sent;
+- `DISPATCH_CAPTURE_AND_RETURN` now runs the `afterDispatch()` callbacks, and returns the
+  output of every buffer the route left open, outermost first; `DISPATCH_CAPTURE_AND_REPLACE`
+  and `DISPATCH_CAPTURE_AND_APPEND` keep it all too.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior

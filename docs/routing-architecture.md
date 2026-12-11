@@ -285,7 +285,7 @@ Central error handling in `router.php`:
 respond(method, path, callback): Route   // Register a route; method: HttpMethod case(s) or uppercase name(s), e.g. HttpMethod::GET
 middleware(callback, method?): Route     // Register a "*" route: runs on every request it matches
 with(namespace, routes): void            // Group routes under a prefix
-dispatch(request?, response?, send?, capture?): void|string
+dispatch(request?, response?, send?, capture?): void|string  // capture: DISPATCH_*; the default puts echo output before the body
 onError(callback): void                  // Register error handler
 onHttpError(callback): void              // Register HTTP error handler
 afterDispatch(callback): void            // Register post-dispatch callback

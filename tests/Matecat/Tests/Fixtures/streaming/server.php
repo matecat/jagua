@@ -38,6 +38,13 @@ $klein->get('/send', function (Request $rq, Response $rs): void {
     $rs->send();
 });
 
+$klein->get('/echo', function (Request $rq, Response $rs): void {
+    echo 'echoed;';
+    $rs->code(201);
+    $rs->header('X-Route', 'kept');
+    $rs->append('body;');
+});
+
 $klein->get('/native', function (): void {
     header('Content-Type: application/json');
     http_response_code(404);
