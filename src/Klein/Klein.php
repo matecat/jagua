@@ -456,7 +456,6 @@ class Klein
         $requestMethod = $this->request->httpMethod();
 
         // Set up some variables for matching
-        $skipRemaining = 0;
         $routeRan = false;
         $matched = $this->routes->cloneEmpty(); // Get a clone of the route's collection, as it may have been injected
         $matchedMethods = [];
@@ -482,12 +481,6 @@ class Klein
             $routes = $this->filterMatchingRoutes($uri, $requestMethod, $matchedParams);
 
             foreach ($routes as $ordinal => $route) {
-                // Are we skipping any matches?
-                if ($skipRemaining > 0) {
-                    $skipRemaining--;
-                    continue;
-                }
-
                 // The route matched both path (negation already applied) and method in this dispatch.
                 // Middleware always runs; of the other routes, only the first one runs.
                 if (isset($matchedParams[$ordinal]) && ($route->isMiddleware || !$routeRan)) {
@@ -518,10 +511,6 @@ class Klein
                             case DispatchHaltedException::SKIP_THIS:
                                 // Skip this route and continue with the next one.
                                 continue 2;
-                            case DispatchHaltedException::SKIP_NEXT:
-                                // Skip a number of further routes.
-                                $skipRemaining = $e->getNumberOfSkips();
-                                break;
                             case DispatchHaltedException::SKIP_REMAINING:
                                 // Stop processing any more routes.
                                 break 2;
@@ -1166,22 +1155,6 @@ class Klein
     public function skipThis(): void
     {
         throw new DispatchHaltedException('', DispatchHaltedException::SKIP_THIS);
-    }
-
-    /**
-     * Quick alias to skip the next callback/route method from executing
-     *
-     * @param int $num The number of next matches to skip
-     *
-     * @return void
-     * @throws DispatchHaltedException To halt/skip the current dispatch loop
-     */
-    public function skipNext(int $num = 1): void
-    {
-        $skip = new DispatchHaltedException('', DispatchHaltedException::SKIP_NEXT);
-        $skip->setNumberOfSkips($num);
-
-        throw $skip;
     }
 
     /**

@@ -1996,7 +1996,7 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
      */
     public function testDispatchHalt(): void
     {
-        $this->expectOutputString('2,4,7,8,');
+        $this->expectOutputString('2,3,');
 
         $this->klein_app->respond(
             callback: function ($a, $b, $c, $d, $klein_app) {
@@ -2007,49 +2007,17 @@ class RoutingTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         $this->klein_app->respond(
             callback: function ($a, $b, $c, $d, $klein_app) {
                 echo '2,';
-                $klein_app->skipNext();
             }
         );
         $this->klein_app->respond(
             callback: function ($a, $b, $c, $d, $klein_app) {
                 echo '3,';
-            }
-        );
-        $this->klein_app->respond(
-            callback: function ($a, $b, $c, $d, $klein_app) {
-                echo '4,';
-                $klein_app->skipNext(2);
-            }
-        );
-        $this->klein_app->respond(
-            callback: function ($a, $b, $c, $d, $klein_app) {
-                echo '5,';
-            }
-        );
-        $this->klein_app->respond(
-            callback: function ($a, $b, $c, $d, $klein_app) {
-                echo '6,';
-            }
-        );
-        $this->klein_app->respond(
-            callback: function ($a, $b, $c, $d, $klein_app) {
-                echo '7,';
-            }
-        );
-        $this->klein_app->respond(
-            callback: function ($a, $b, $c, $d, $klein_app) {
-                echo '8,';
                 $klein_app->skipRemaining();
             }
         );
         $this->klein_app->respond(
             callback: function ($a, $b, $c, $d, $klein_app) {
-                echo '9,';
-            }
-        );
-        $this->klein_app->respond(
-            callback: function ($a, $b, $c, $d, $klein_app) {
-                echo '10,';
+                echo '4,';
             }
         );
 

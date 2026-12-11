@@ -64,7 +64,6 @@ What to check in an app:
   ```
 
   The route that calls `skipThis()` is not counted as a match, so a lone match answers 404.
-  `skipNext()` counts the next routes whose path matches, also one that would not have run.
   `skipRemaining()` is unchanged: the route that calls it is not counted as a match either.
 
 The new index changes two more things:
@@ -121,6 +120,16 @@ are case-sensitive)"). Before, Klein uppercased them. Write `respond('GET', '/po
 
 `Route::NULL_PATH_VALUE` is renamed `Route::STAR_PATH`, with no alias. The value is still `'*'`.
 Replace `Route::NULL_PATH_VALUE` with `Route::STAR_PATH`.
+
+`Klein::skipNext()` is removed, with `DispatchHaltedException::SKIP_NEXT`, `getNumberOfSkips()` and
+`setNumberOfSkips()`. Only the first matching route runs, so it could skip only middleware, by
+position, or the route that should answer. Replace it:
+
+- to let the next matching route answer, call `skipThis()`;
+- to stop the routes and middleware registered after, call `skipRemaining()`;
+- to answer an error, call `abort($code)`;
+- to skip one later middleware, set a flag the middleware reads, for example
+  `$request->paramsNamed()->set('skip_layout', true)`.
 
 ### Deprecations
 

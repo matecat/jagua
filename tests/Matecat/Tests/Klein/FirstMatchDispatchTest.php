@@ -7,7 +7,6 @@ namespace Matecat\Tests\Klein;
 use Klein\Klein;
 use Klein\Request;
 use Klein\Response;
-use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use Throwable;
 
 /**
@@ -297,50 +296,6 @@ class FirstMatchDispatchTest extends AbstractKleinTestCase
     }
 
     /**
-     * skipNext() counts the next routes whose path matches, in registration order. From
-     * middleware it skips the first matching route, and the one after it becomes the first match.
-     *
-     * @throws Throwable
-     */
-    public function testSkipNextFromMiddlewareSkipsTheFirstMatchingRoute(): void
-    {
-        $this->klein_app->respond(null, '*', function ($rq, $rs, $service, $app, Klein $klein): void {
-            echo 'mw|';
-            $klein->skipNext();
-        });
-        $this->klein_app->respond('GET', '/x', function (): void {
-            echo 'first|';
-        });
-        $this->klein_app->respond('GET', '/[:any]', function (): void {
-            echo 'second|';
-        });
-
-        $this->assertDispatch('mw|second|', 200, '/x');
-    }
-
-    /**
-     * skipNext() counts a route that would not have run: here the skip is used on the second
-     * route, so the middleware registered after it still runs.
-     *
-     * @throws Throwable
-     */
-    public function testSkipNextFromTheRouteCountsALaterRouteThatWouldNotRun(): void
-    {
-        $this->klein_app->respond('GET', '/x', function ($rq, $rs, $service, $app, Klein $klein): void {
-            echo 'first|';
-            $klein->skipNext();
-        });
-        $this->klein_app->respond('GET', '/[:any]', function (): void {
-            echo 'second|';
-        });
-        $this->klein_app->respond(null, '*', function (): void {
-            echo 'after';
-        });
-
-        $this->assertDispatch('first|after', 200, '/x');
-    }
-
-    /**
      * Only the route that runs sets its named params on the request.
      *
      * @throws Throwable
@@ -412,24 +367,5 @@ class FirstMatchDispatchTest extends AbstractKleinTestCase
         $this->registerHttpErrorEcho();
 
         $this->assertDispatch('first|after404', 404, '/x');
-    }
-
-    /**
-     * skipNext() from middleware can skip the only plain route, which leaves a 404.
-     *
-     * @throws Throwable
-     */
-    public function testSkipNextFromMiddlewareCanSkipTheOnlyRoute(): void
-    {
-        $this->klein_app->respond(null, '*', function ($rq, $rs, $service, $app, Klein $klein): void {
-            echo 'mw|';
-            $klein->skipNext();
-        });
-        $this->klein_app->respond('GET', '/x', function (): void {
-            echo 'route';
-        });
-        $this->registerHttpErrorEcho();
-
-        $this->assertDispatch('mw|404', 404, '/x');
     }
 }

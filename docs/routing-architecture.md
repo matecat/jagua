@@ -303,7 +303,6 @@ options(path, callback): Route
 
 // Dispatch control
 skipThis(): void        // This route does not answer: the next matching route runs
-skipNext(num): void     // Skip next N routes
 skipRemaining(): void   // Stop dispatching
 abort(code?): void      // Halt with HTTP error
 ```

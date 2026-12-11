@@ -631,20 +631,6 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         } catch (Exception $e) {
             $this->assertInstanceOf(DispatchHaltedException::class, $e);
             $this->assertSame(DispatchHaltedException::SKIP_THIS, $e->getCode());
-            $this->assertSame(1, $e->getNumberOfSkips());
-        }
-    }
-
-    public function testSkipNext(): void
-    {
-        $number_of_skips = 3;
-
-        try {
-            $this->klein_app->skipNext($number_of_skips);
-        } catch (Exception $e) {
-            $this->assertInstanceOf(DispatchHaltedException::class, $e);
-            $this->assertSame(DispatchHaltedException::SKIP_NEXT, $e->getCode());
-            $this->assertSame($number_of_skips, $e->getNumberOfSkips());
         }
     }
 
