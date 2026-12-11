@@ -27,6 +27,7 @@ use Klein\Request;
 use Klein\Response;
 use Klein\Routes\Route;
 use Klein\ServiceProvider;
+use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use OutOfBoundsException;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Throwable;
@@ -661,6 +662,41 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
         $this->klein_app->dispatch();
 
         $this->assertSame($test_code, $this->klein_app->response()->code());
+        $this->assertTrue($this->klein_app->response()->isLocked());
+    }
+
+    /**
+     * An HTTP error does not lock the response by itself: until it is sent, it stays open.
+     *
+     * @throws Throwable
+     */
+    public function testHttpErrorLeavesTheResponseUnlocked(): void
+    {
+        $this->klein_app->onHttpError(function (): void {
+        });
+
+        $this->klein_app->dispatch(MockRequestFactory::create('/missing'), null, false);
+
+        $this->assertSame(404, $this->klein_app->response()->code());
+        $this->assertFalse($this->klein_app->response()->isLocked());
+    }
+
+    /**
+     * A lock set by an HTTP error handler stays: redirect() locks the response, and dispatch
+     * no longer unlocks it afterwards.
+     *
+     * @throws Throwable
+     */
+    public function testHttpErrorHandlerLockStays(): void
+    {
+        $this->klein_app->onHttpError(function (int $code, Klein $klein): void {
+            $klein->response()->redirect('/login');
+        });
+
+        $this->klein_app->dispatch(MockRequestFactory::create('/missing'), null, false);
+
+        $this->assertSame(302, $this->klein_app->response()->code());
+        $this->assertSame('/login', $this->klein_app->response()->headers()->get('Location'));
         $this->assertTrue($this->klein_app->response()->isLocked());
     }
 

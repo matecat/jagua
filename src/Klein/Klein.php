@@ -549,16 +549,8 @@ class Klein
                 throw HttpException::createFromCode(404);
             }
         } catch (HttpExceptionInterface $e) {
-            // Grab our original response lock state
-            $locked = $this->response->isLocked();
-
             // Call our http error handlers
             $this->httpError($e, $matched, $matchedMethods);
-
-            // Make sure we return our response to its original lock state
-            if (!$locked) {
-                $this->response->unlock();
-            }
         } catch (Throwable $e) {
             $this->error($e);
         }
@@ -1103,10 +1095,6 @@ class Klein
                 }
             }
         }
-
-        // Lock our response, since we probably don't want
-        // anything else messing with our error code/body
-        $this->response->lock();
     }
 
     /**

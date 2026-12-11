@@ -131,6 +131,12 @@ position, or the route that should answer. Replace it:
 - to skip one later middleware, set a flag the middleware reads, for example
   `$request->paramsNamed()->set('skip_layout', true)`.
 
+An `onHttpError()` handler that calls `redirect()`, `send()` or `lock()` now leaves the
+response locked. Before, `dispatch()` unlocked it after the handlers. Code that runs later,
+such as an `afterDispatch()` callback, can no longer call `body()`, `code()`, `append()` or
+`prepend()` on it: they throw `LockedResponseException`, which goes to the `onError()`
+handlers. `header()` still works. Check `isLocked()` before changing the response.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior
