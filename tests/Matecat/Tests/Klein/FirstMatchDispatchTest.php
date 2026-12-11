@@ -6,6 +6,7 @@ namespace Matecat\Tests\Klein;
 
 use Klein\Klein;
 use Klein\Request;
+use Klein\Response;
 use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use Throwable;
 
@@ -354,5 +355,81 @@ class FirstMatchDispatchTest extends AbstractKleinTestCase
         });
 
         $this->assertDispatch('x=1 y=NULL', 200, '/a/1');
+    }
+
+    /**
+     * A GET route answers HEAD too, so a HEAD route registered after it for the same path does not run.
+     *
+     * @throws Throwable
+     */
+    public function testAGetRouteAnswersHeadBeforeALaterHeadRoute(): void
+    {
+        $this->klein_app->respond('GET', '/x', function ($rq, Response $response): void {
+            $response->header('X-Which', 'get');
+        });
+        $this->klein_app->respond('HEAD', '/x', function ($rq, Response $response): void {
+            $response->header('X-Which', 'head');
+        });
+
+        $this->assertDispatch('', 200, '/x', 'HEAD');
+        $this->assertSame('get', $this->klein_app->response()->headers()->get('X-Which'));
+    }
+
+    /**
+     * Registered first, the HEAD route answers HEAD and the GET route still answers GET.
+     *
+     * @throws Throwable
+     */
+    public function testAHeadRouteRegisteredFirstAnswersHead(): void
+    {
+        $this->klein_app->respond('HEAD', '/x', function ($rq, Response $response): void {
+            $response->header('X-Which', 'head');
+        });
+        $this->klein_app->respond('GET', '/x', function ($rq, Response $response): void {
+            $response->header('X-Which', 'get');
+        });
+
+        $this->assertDispatch('', 200, '/x', 'HEAD');
+        $this->assertSame('head', $this->klein_app->response()->headers()->get('X-Which'));
+        $this->assertDispatch('', 200, '/x', 'GET');
+        $this->assertSame('get', $this->klein_app->response()->headers()->get('X-Which'));
+    }
+
+    /**
+     * skipThis() in the last plain route still lets the middleware registered after it run.
+     *
+     * @throws Throwable
+     */
+    public function testSkipThisInTheLastRouteStillRunsTheLaterMiddleware(): void
+    {
+        $this->klein_app->respond('GET', '/x', function ($rq, $rs, $service, $app, Klein $klein): void {
+            echo 'first|';
+            $klein->skipThis();
+        });
+        $this->klein_app->respond(null, '*', function (): void {
+            echo 'after';
+        });
+        $this->registerHttpErrorEcho();
+
+        $this->assertDispatch('first|after404', 404, '/x');
+    }
+
+    /**
+     * skipNext() from middleware can skip the only plain route, which leaves a 404.
+     *
+     * @throws Throwable
+     */
+    public function testSkipNextFromMiddlewareCanSkipTheOnlyRoute(): void
+    {
+        $this->klein_app->respond(null, '*', function ($rq, $rs, $service, $app, Klein $klein): void {
+            echo 'mw|';
+            $klein->skipNext();
+        });
+        $this->klein_app->respond('GET', '/x', function (): void {
+            echo 'route';
+        });
+        $this->registerHttpErrorEcho();
+
+        $this->assertDispatch('mw|404', 404, '/x');
     }
 }
