@@ -14,9 +14,9 @@ registered inside `with()` runs only for the URIs under the namespace.
 `Klein::middleware($callback, $method = null)` registers it; it is the same as
 `respond($method, '*', $callback)`, and `respond(null, '*', ...)` keeps working. Every middleware whose path and method match runs, in
 registration order with the route: middleware registered before the routes runs before the route,
-and middleware registered after them runs after it. Middleware alone is no match: the request
-answers 404 after the middleware ran. A custom regex route (`@...`) is a route like the others,
-not middleware.
+and middleware registered after them runs after it. Middleware with path `*` alone is no match:
+the request answers 404 after it ran. A negated route that runs counts as a match. A custom regex
+route (`@...`) is a route like the others, not middleware.
 
 ```php
 $klein->middleware(function ($request, $response) {

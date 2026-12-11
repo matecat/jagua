@@ -180,7 +180,7 @@ class FirstMatchDispatchTest extends AbstractKleinTestCase
     }
 
     /**
-     * Middleware alone is no match: the request answers 404, after the middleware ran.
+     * Middleware with path "*" alone is no match: the request answers 404, after the middleware ran.
      *
      * @throws Throwable
      */
