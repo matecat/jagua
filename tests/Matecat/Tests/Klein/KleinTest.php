@@ -425,7 +425,7 @@ class KleinTest extends \Matecat\Tests\Klein\AbstractKleinTestCase
                     $expected_arguments['klein'] = $klein;
                     $expected_arguments['matched'] = $matched;
                     $expected_arguments['methods_matched'] = $methods_matched;
-                    $klein->response()->body($expected_arguments['code'] . ' error'); // @phpstan-ignore binaryOp.invalid
+                    $klein->response()->body($expected_arguments['code'] . ' error');
                 }
             )
         );

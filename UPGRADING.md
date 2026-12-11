@@ -186,6 +186,13 @@ its own headers with it. To migrate:
   output of every buffer the route left open, outermost first; `DISPATCH_CAPTURE_AND_REPLACE`
   and `DISPATCH_CAPTURE_AND_APPEND` keep it all too.
 
+`AbstractResponse::body()`, `code()` and `protocolVersion()` now declare `string|static`,
+`int|static` and `string|static`, without `AbstractResponse`. A subclass that overrides one of
+them must declare the same type, or a narrower one: PHP refuses the old
+`AbstractResponse|string|static` with a fatal error. Callers need no change. Code that worked
+around the old type for static analysis, with a cast or a `@phpstan-ignore` on `body()` or
+`code()`, can drop it.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior

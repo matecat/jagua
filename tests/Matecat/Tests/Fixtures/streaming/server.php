@@ -40,8 +40,7 @@ $klein->get('/send', function (Request $rq, Response $rs): void {
 
 $klein->get('/echo', function (Request $rq, Response $rs): void {
     echo 'echoed;';
-    $rs->code(201);
-    $rs->header('X-Route', 'kept');
+    $rs->code(201)->header('X-Route', 'kept');
     $rs->append('body;');
 });
 

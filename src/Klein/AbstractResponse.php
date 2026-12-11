@@ -131,10 +131,10 @@ abstract class AbstractResponse
      *
      * @param string|null $protocol_version
      *
-     * @return string|AbstractResponse
+     * @return ($protocol_version is null ? string : static)
      * @throws LockedResponseException If the response is locked
      */
-    public function protocolVersion(?string $protocol_version = null): AbstractResponse|string|static
+    public function protocolVersion(?string $protocol_version = null): string|static
     {
         if (null !== $protocol_version) {
             // Require that the response be unlocked before changing it
@@ -156,10 +156,10 @@ abstract class AbstractResponse
      *
      * @param string|null $body The body content string
      *
-     * @return string|AbstractResponse
+     * @return ($body is null ? string : static)
      * @throws LockedResponseException If the response is locked
      */
-    public function body(?string $body = null): AbstractResponse|string|static
+    public function body(?string $body = null): string|static
     {
         if (null !== $body) {
             // Require that the response be unlocked before changing it
@@ -212,10 +212,10 @@ abstract class AbstractResponse
      *
      * @param int|null $code The HTTP status code to send
      *
-     * @return int|AbstractResponse
+     * @return ($code is null ? int : static)
      * @throws LockedResponseException If the response is locked
      */
-    public function code(?int $code = null): AbstractResponse|int|static
+    public function code(?int $code = null): int|static
     {
         if (null !== $code) {
             // Require that the response be unlocked before changing it

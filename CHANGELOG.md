@@ -111,6 +111,7 @@
   - `DISPATCH_CAPTURE_AND_RETURN` runs the `afterDispatch()` callbacks before it returns the output. It still sends nothing.
 
   MateCat and MyMemory call `dispatch()` with no arguments, so they get the new default. Their routes that end with `exit` never reach the end of `dispatch()` and are unchanged; MyMemory routes that echo without `exit` now get Klein's headers too.
+- **Breaking: `AbstractResponse::body()`, `code()` and `protocolVersion()` declare narrower return types.** They return `string|static`, `int|static` and `string|static`; before, each union also held `AbstractResponse`, which `static` already covers. Each method also declares a conditional return type for static analysis, such as `@return ($body is null ? string : static)`: called with no argument it returns the value, with an argument it returns the response. PHPStan now accepts `$response->code(201)->header(...)`, and reads `$response->body()` as a `string`. A subclass that overrides one of the three methods with the old union no longer compiles: PHP refuses a return type wider than the parent's. MateCat and MyMemory do not extend a response class.
 
 ### Deprecations
 
