@@ -268,6 +268,7 @@ Central error handling in `router.php`:
 
 ```php
 respond(method, path, callback): Route   // Register a route; method: HttpMethod case(s) or uppercase name(s), e.g. HttpMethod::GET
+middleware(callback, method?): Route     // Register a "*" route: runs on every request it matches
 with(namespace, routes): void            // Group routes under a prefix
 dispatch(request?, response?, send?, capture?): void|string
 onError(callback): void                  // Register error handler

@@ -349,6 +349,25 @@ class Klein
     }
 
     /**
+     * Register middleware: a callback that runs on every request, with the route that answers it
+     *
+     * It is the same as respond($method, '*', $callback). Inside with(), the middleware runs only
+     * for the URIs of that namespace. Middleware runs in registration order with the routes:
+     * register it before the routes to run before them, after the routes to run after them.
+     *
+     * @param callable $callback Callable callback method to execute
+     * @param HttpMethod|string|array<HttpMethod|string>|null $method HTTP Method to match; null for every method
+     *
+     * @return Route
+     * @throws InvalidCallableException
+     * @throws InvalidArgumentException
+     */
+    public function middleware(callable $callback, HttpMethod|string|array|null $method = null): Route
+    {
+        return $this->respond($method, Route::NULL_PATH_VALUE, $callback);
+    }
+
+    /**
      * Collect a set of routes under a common namespace
      *
      * The routes may be passed in as either a callable (which holds the route definitions),

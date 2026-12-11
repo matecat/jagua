@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Matecat\Tests\Klein;
 
 use Klein\Request;
-use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use Throwable;
 
 /**
@@ -80,16 +79,5 @@ class MultiMatchDispatchTest extends AbstractKleinTestCase
         $this->assertDispatch('guard||what:jobs', 200, '/api/v1/jobs');
         $this->assertDispatch('guard|', 200, '/api/v2');
         $this->assertDispatch('404', 404, '/other');
-    }
-
-    /**
-     * Dispatches the URI and checks the output and the status code.
-     *
-     * @throws Throwable
-     */
-    private function assertDispatch(string $body, int $code, string $uri, string $method = 'GET'): void
-    {
-        $this->assertSame($body, $this->dispatchAndReturnOutput(MockRequestFactory::create($uri, $method)));
-        $this->assertSame($code, $this->klein_app->response()->code());
     }
 }

@@ -276,10 +276,12 @@ authentication or view layouts. e.g. as a basic example, the following
 code will wrap other routes with a header and footer
 
 ```php
-$klein->respond(path: '*', callback: function ($request, $response, $service) { $service->render('header.phtml'); });
+$klein->middleware(function ($request, $response, $service) { $service->render('header.phtml'); });
 //other routes
-$klein->respond(path: '*', callback: function ($request, $response, $service) { $service->render('footer.phtml'); });
+$klein->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
 ```
+
+`middleware($callback)` is the same as `respond(path: '*', callback: $callback)`.
 
 Routes automatically match the entire request URI. If you need to match
 only a part of the request URI or use a custom regular expression, use the `@` operator. If you need to

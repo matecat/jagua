@@ -15,6 +15,7 @@ use Klein\Exceptions\ValidationException;
 use Klein\Klein;
 use Klein\Request;
 use Klein\Response;
+use Matecat\Tests\Klein\Mocks\MockRequestFactory;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 use InvalidArgumentException;
@@ -181,5 +182,16 @@ abstract class AbstractKleinTestCase extends TestCase
         }
 
         return $route_namespaces;
+    }
+
+    /**
+     * Dispatches the URI on the shared Klein instance and checks the output and the status code.
+     *
+     * @throws Throwable
+     */
+    protected function assertDispatch(string $body, int $code, string $uri, string $method = 'GET'): void
+    {
+        $this->assertSame($body, $this->dispatchAndReturnOutput(MockRequestFactory::create($uri, $method)));
+        $this->assertSame($code, $this->klein_app->response()->code());
     }
 }
