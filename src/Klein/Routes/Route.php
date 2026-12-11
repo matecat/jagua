@@ -133,11 +133,12 @@ class Route
     public readonly bool $isNegated;
 
     /**
-     * The value given to paths when they are entered as null values
+     * The star path: it matches every request, or the namespace root in a namespace.
+     * A null path is read as this value.
      *
      * @type string
      */
-    public const string NULL_PATH_VALUE = '*';
+    public const string STAR_PATH = '*';
     /**
      * Indicates whether a custom regular expression is used
      *
@@ -188,7 +189,7 @@ class Route
      */
     public function __construct(
         callable $callback,
-        ?string $path = '*',
+        ?string $path = self::STAR_PATH,
         string|array|null $method = null,
         ?string $namespace = '',
         ?bool $count_match = true,
@@ -202,9 +203,9 @@ class Route
 
         // Determine whether there is a "countable" match condition for this route.
         // Prefer an explicitly provided $count_match flag if set;
-        // otherwise, consider the given $path (or a NULL_PATH_VALUE fallback) and
-        // set countMatch to true only when it is not the sentinel NULL_PATH_VALUE.
-        $this->countMatch = $count_match ?? ($path ?? self::NULL_PATH_VALUE) !== static::NULL_PATH_VALUE;
+        // otherwise, consider the given $path (or a STAR_PATH fallback) and
+        // set countMatch to true only when it is not the STAR_PATH.
+        $this->countMatch = $count_match ?? ($path ?? self::STAR_PATH) !== static::STAR_PATH;
 
         // Validate the method (a string such as 'POST', or an array of them) against the HttpMethod enum.
         // Names are case-sensitive: 'get' throws InvalidArgumentException, like any invalid method.
@@ -229,7 +230,7 @@ class Route
 
         // "!*" would mean "no URI": after the "!" the "*" is a literal asterisk that no URI
         // equals, so the negation made the route run on every request. Refuse it.
-        if ($path === '!' . self::NULL_PATH_VALUE) {
+        if ($path === '!' . self::STAR_PATH) {
             throw new InvalidArgumentException('The route path "!*" never matches a URI; it is not allowed.');
         }
 
@@ -244,11 +245,11 @@ class Route
         // A namespaced "*" route matches the namespace root and everything below it.
         // It is indexed as a catch-all and always checked with its compiled regex.
         $this->isNamespaceCatchAll = $this->namespace !== ''
-            && ($path ?? self::NULL_PATH_VALUE) === self::NULL_PATH_VALUE;
+            && ($path ?? self::STAR_PATH) === self::STAR_PATH;
 
         // Middleware: a "*" route (global or namespaced) or a negated route. Dispatch runs every
         // middleware that matches, and only the first of the other routes.
-        $this->isMiddleware = $this->isNegated || ($path ?? self::NULL_PATH_VALUE) === self::NULL_PATH_VALUE;
+        $this->isMiddleware = $this->isNegated || ($path ?? self::STAR_PATH) === self::STAR_PATH;
 
         $this->isDynamic =
             !$this->isCustomRegex &&
@@ -260,18 +261,18 @@ class Route
             );
 
         // Normalize/compile the incoming path into a fully qualified path or regex,
-        // based on the current namespace and special syntaxes (e.g., "@regex", "!@negated-regex", or NULL_PATH_VALUE).
+        // based on the current namespace and special syntaxes (e.g., "@regex", "!@negated-regex", or STAR_PATH).
         // A plain route (not negated, no custom regex, not a namespaced "*") is the namespace
         // followed by the path: build it here, since the call per route costs more than the join.
         $this->processedPath = ($this->isNegated || $this->isCustomRegex || $this->isNamespaceCatchAll)
             ? RouteRegexCompiler::processPathString(
                 $this->namespace,
-                $path ?? self::NULL_PATH_VALUE,
+                $path ?? self::STAR_PATH,
                 $this->isNegated,
                 $this->isCustomRegex,
                 $this->isNegatedCustomRegex
             )
-            : $this->namespace . ($path ?? self::NULL_PATH_VALUE);
+            : $this->namespace . ($path ?? self::STAR_PATH);
 
         $this->path = ltrim($this->processedPath, '^/');
     }

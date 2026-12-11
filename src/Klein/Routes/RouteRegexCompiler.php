@@ -172,7 +172,7 @@ class RouteRegexCompiler
         // - Regex-prefixed paths starting with "@...".
         // - Negated regex with "!@...".
         // - Optional "^" at the start of the user-supplied pattern to avoid automatic ".*" prefixing.
-        // - A special NULL_PATH_VALUE ("*") meaning "namespace root only".
+        // - A special STAR_PATH ("*") meaning "namespace root only".
         // The return value is either a regex string (starting with "@^") or a plain concatenated path.
         if ($namespace != '' && isset($path[0]) && ($isCustomRegex || $isNegatedCustomRegex)) {
             // Strip leading "@", or "!@" for negation.
@@ -191,7 +191,7 @@ class RouteRegexCompiler
             // the URIs it is meant to exclude.
             // Example: "^api/.*users" (fires on matches for "@", on non-matches for "!@")
             $path = '^' . $namespace . $path;
-        } elseif ($namespace != '' && $path == Route::NULL_PATH_VALUE) {
+        } elseif ($namespace != '' && $path == Route::STAR_PATH) {
             // Special case: "*" means match only the namespace root (exact or with trailing slash).
             // Example: namespace "api" => "^api(/|$)"
             $path = '^' . $namespace . '(/|$)';

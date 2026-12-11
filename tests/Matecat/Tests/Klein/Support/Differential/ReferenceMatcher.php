@@ -65,7 +65,7 @@ final class ReferenceMatcher
     {
         $special = $route->isCustomRegex || $route->isNegated || $route->isNamespaceCatchAll;
 
-        if (!$special && $route->originalPath === Route::NULL_PATH_VALUE) {
+        if (!$special && $route->originalPath === Route::STAR_PATH) {
             // A plain "*" route: always a path match, no params. Klein never runs its regex.
             return [];
         }

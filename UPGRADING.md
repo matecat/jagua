@@ -119,6 +119,9 @@ Route methods are case-sensitive, like the request method since 3.2.0. `respond(
 `respond(['GET', 'post'], ...)` throw `InvalidArgumentException` ("Invalid HTTP method: get (methods
 are case-sensitive)"). Before, Klein uppercased them. Write `respond('GET', '/posts', $cb)`.
 
+`Route::NULL_PATH_VALUE` is renamed `Route::STAR_PATH`, with no alias. The value is still `'*'`.
+Replace `Route::NULL_PATH_VALUE` with `Route::STAR_PATH`.
+
 ### Deprecations
 
 - `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior

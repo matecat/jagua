@@ -41,7 +41,7 @@ class RouteFactory extends AbstractRouteFactory
      */
     public function build(
         callable $callback,
-        ?string $path = '*',
+        ?string $path = Route::STAR_PATH,
         string|array|null $method = null,
         bool $count_match = true,
         ?string $name = null

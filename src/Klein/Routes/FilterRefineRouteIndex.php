@@ -121,7 +121,7 @@ final class FilterRefineRouteIndex
         // The routes the filter does not cover: the path "*", a custom regex, a "*" inside a
         // namespace and a negated route. Klein::filterMatchingRoutes() tests them on every dispatch.
         if (
-            $route->path === Route::NULL_PATH_VALUE
+            $route->path === Route::STAR_PATH
             || $route->isCustomRegex
             || $route->isNamespaceCatchAll
             || $route->isNegated

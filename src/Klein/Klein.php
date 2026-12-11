@@ -321,7 +321,7 @@ class Klein
      */
     public function respond(
         HttpMethod|string|array|null $method = null,
-        ?string $path = '*',
+        ?string $path = Route::STAR_PATH,
         ?callable $callback = null
     ): Route {
         if (!is_callable($callback)) {
@@ -340,7 +340,7 @@ class Klein
             $method = $names;
         }
 
-        $route = $this->routeFactory->build($callback, $path ?? '*', $method);
+        $route = $this->routeFactory->build($callback, $path ?? Route::STAR_PATH, $method);
         $this->pendingRoutes[] = $route;
 
         $this->routeIndex->addRoute($route);
@@ -365,7 +365,7 @@ class Klein
      */
     public function middleware(callable $callback, HttpMethod|string|array|null $method = null): Route
     {
-        return $this->respond($method, Route::NULL_PATH_VALUE, $callback);
+        return $this->respond($method, Route::STAR_PATH, $callback);
     }
 
     /**
@@ -1224,7 +1224,7 @@ class Klein
      * @throws InvalidArgumentException
      * @see Klein::respond()
      */
-    public function options(string $path = '*', ?callable $callback = null): Route
+    public function options(string $path = Route::STAR_PATH, ?callable $callback = null): Route
     {
         if (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
@@ -1244,7 +1244,7 @@ class Klein
      * @throws InvalidArgumentException
      * @see Klein::respond()
      */
-    public function head(string $path = '*', ?callable $callback = null): Route
+    public function head(string $path = Route::STAR_PATH, ?callable $callback = null): Route
     {
         if (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
@@ -1264,7 +1264,7 @@ class Klein
      * @throws InvalidArgumentException
      * @see Klein::respond()
      */
-    public function get(string $path = '*', ?callable $callback = null): Route
+    public function get(string $path = Route::STAR_PATH, ?callable $callback = null): Route
     {
         if (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
@@ -1284,7 +1284,7 @@ class Klein
      * @throws InvalidArgumentException
      * @see Klein::respond()
      */
-    public function post(string $path = '*', ?callable $callback = null): Route
+    public function post(string $path = Route::STAR_PATH, ?callable $callback = null): Route
     {
         if (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
@@ -1304,7 +1304,7 @@ class Klein
      * @throws InvalidArgumentException
      * @see Klein::respond()
      */
-    public function put(string $path = '*', ?callable $callback = null): Route
+    public function put(string $path = Route::STAR_PATH, ?callable $callback = null): Route
     {
         if (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
@@ -1324,7 +1324,7 @@ class Klein
      * @throws InvalidArgumentException
      * @see Klein::respond()
      */
-    public function delete(string $path = '*', ?callable $callback = null): Route
+    public function delete(string $path = Route::STAR_PATH, ?callable $callback = null): Route
     {
         if (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
@@ -1348,7 +1348,7 @@ class Klein
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      */
-    public function patch(string $path = '*', ?callable $callback = null): Route
+    public function patch(string $path = Route::STAR_PATH, ?callable $callback = null): Route
     {
         if (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
