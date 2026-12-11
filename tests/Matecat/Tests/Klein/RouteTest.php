@@ -15,6 +15,7 @@ use Closure;
 use InvalidArgumentException;
 use Klein\Routes\Route;
 use Matecat\Tests\Klein\Mocks\TestClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use TypeError;
 
 /**
@@ -248,5 +249,37 @@ class RouteTest extends AbstractKleinTestCase
     {
         $this->expectException(InvalidArgumentException::class);
         new Route($this->getTestCallable(), "", $this->value(["GET", ["HEAD", "POST"]]));
+    }
+
+    /**
+     * @return array<string, array{?string, string, bool}>
+     */
+    public static function middlewareProvider(): array
+    {
+        return [
+            'catch-all' => ['*', '', true],
+            'null path' => [null, '', true],
+            'namespaced catch-all' => ['*', '/api', true],
+            'negated' => ['!/admin', '', true],
+            'negated custom regex' => ['!@^/admin', '', true],
+            'namespaced negated' => ['!/admin', '/api', true],
+            'static' => ['/users', '', false],
+            'namespaced param' => ['/users/[:id]', '/api', false],
+            'custom regex' => ['@^/users/\\d+$', '', false],
+            'greedy param' => ['/[*:rest]', '', false],
+            'empty path' => ['', '', false],
+            'namespace root' => ['/', '/api', false],
+        ];
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    #[DataProvider('middlewareProvider')]
+    public function testIsMiddleware(?string $path, string $namespace, bool $expected): void
+    {
+        $route = new Route($this->getTestCallable(), $path, null, $namespace);
+
+        $this->assertSame($expected, $route->isMiddleware);
     }
 }

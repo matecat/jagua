@@ -167,6 +167,15 @@ class Route
     public readonly bool $isNamespaceCatchAll;
 
     /**
+     * True when the route is middleware: its path is "*" (global or inside a namespace) or
+     * negated ("!..."). Middleware runs on every request it matches; of the other routes,
+     * dispatch runs only the first one whose path and method match.
+     *
+     * @var bool
+     */
+    public readonly bool $isMiddleware;
+
+    /**
      * Constructor
      *
      * @param callable $callback
@@ -236,6 +245,10 @@ class Route
         // It is indexed as a catch-all and always checked with its compiled regex.
         $this->isNamespaceCatchAll = $this->namespace !== ''
             && ($path ?? self::NULL_PATH_VALUE) === self::NULL_PATH_VALUE;
+
+        // Middleware: a "*" route (global or namespaced) or a negated route. Dispatch runs every
+        // middleware that matches, and only the first of the other routes.
+        $this->isMiddleware = $this->isNegated || ($path ?? self::NULL_PATH_VALUE) === self::NULL_PATH_VALUE;
 
         $this->isDynamic =
             !$this->isCustomRegex &&
