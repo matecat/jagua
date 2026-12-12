@@ -15,11 +15,12 @@ use InvalidArgumentException;
 use Matecat\Velo\Exceptions\LockedResponseException;
 use Matecat\Velo\Response;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use ValueError;
 
 /**
  * Response::chunk() in the test process, so the coverage report counts it.
  *
- * chunk() closes every output buffer, PHPUnit's own included. Each test runs in its own process,
+ * chunk() closes every removable output buffer, PHPUnit's own included. Each test runs in its own process,
  * and tearDown() opens the closed buffers again, so PHPUnit finds the level it left. What a client
  * receives is checked by StreamingResponseTest, through a CLI script and `php -S`.
  */
@@ -65,6 +66,37 @@ final class StreamingInProcessTest extends AbstractVeloTestCase
         $response->chunk();
         $this->assertSame(0, ob_get_level());
         $this->assertSame('', $response->body());
+    }
+
+    /**
+     * @throws LockedResponseException
+     */
+    #[RunInSeparateProcess]
+    public function testChunkKeepsTheBuffersWhenTheHeadersThrow(): void
+    {
+        ob_start();
+        echo 'pending;';
+        $level = ob_get_level();
+        $response = new Response('body;');
+        $response->cookie('bad name', 'value');
+
+        try {
+            $response->chunk('first;');
+            $this->fail('An invalid cookie name must make chunk() throw.');
+        } catch (ValueError) {
+            // setcookie() refuses the name
+        }
+
+        $this->assertFalse($response->isChunked());
+        $this->assertFalse($response->isLocked());
+        $this->assertSame($level, ob_get_level());
+        $this->assertSame('pending;', ob_get_contents());
+
+        // Without the bad cookie, a second call opens the stream
+        $response->cookies()->remove('bad name');
+        $response->chunk('first;');
+        $this->assertTrue($response->isChunked());
+        $this->assertSame(0, ob_get_level());
     }
 
     /**

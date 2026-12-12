@@ -62,5 +62,9 @@ $target = dirname(__DIR__) . '/tests/fixtures/matecat/routes.json';
 if (!is_dir(dirname($target))) {
     mkdir(dirname($target), 0777, true);
 }
-file_put_contents($target, json_encode($routes, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+$json = json_encode($routes, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+if (file_put_contents($target, $json) === false) {
+    fwrite(STDERR, "Cannot write $target\n");
+    exit(1);
+}
 fwrite(STDOUT, count($routes) . " routes written to $target\n");

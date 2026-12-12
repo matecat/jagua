@@ -282,6 +282,22 @@ class ResponseTest extends AbstractVeloTestCase
     /**
      * @throws LockedResponseException
      */
+    public function testSendHeadersFollowsANativeStatusResetTo200(): void
+    {
+        http_response_code(404);
+        $response = new Response('found after all');
+        $response->sendHeaders(false, true);
+
+        http_response_code(200);
+        $response->sendHeaders(false, true);
+
+        $this->assertSame(200, http_response_code());
+        $this->assertSame(200, $response->code());
+    }
+
+    /**
+     * @throws LockedResponseException
+     */
     public function testSendHeadersSendsACodeSetWithCodeOverANativeStatus(): void
     {
         http_response_code(404);

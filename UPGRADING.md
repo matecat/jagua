@@ -150,9 +150,12 @@ collection, given to the constructor or returned by an earlier `routes()` call, 
 directly must call `$router->routes()` first. Code that adds routes to a kept collection reference
 and relies on their order in `routes()` must call `$router->routes()->addRoute()` instead, so the
 `respond()` routes registered before are merged first. A `RouteCollection` subclass that overrides
-`add()` to see every route no longer sees the `respond()` routes: override `merge()` instead, or
-read the routes through `routes()`. An `addRoute()` override sees them only when `merge()` adds
-them one by one, which it does once the name keys are built.
+`add()` to see every route no longer sees the `respond()` routes: override `merge()` to see them
+when `routes()` runs, or read the routes through `routes()`. An `addRoute()` override sees them
+only when `merge()` adds them one by one, which it does once the name keys are built. The
+collection cannot refuse a route: `respond()` gives it to the route index first, and dispatch
+reads the index. To check or change each route as it is registered, give the `Router` an
+`AbstractRouteFactory` whose `build()` does it.
 
 Route methods are case-sensitive, like the request method since 3.2.0. `respond()` and
 `new Route()` accept only the uppercase names: `respond('get', '/posts', $cb)` and
@@ -183,9 +186,8 @@ such as an `afterDispatch()` callback, can no longer call `body()`, `code()`, `a
 `prepend()` on it: they throw `LockedResponseException`, which goes to the `onError()`
 handlers. `header()` still works. Check `isLocked()` before changing the response.
 
-`Response::chunk()` now streams the response. The first call closes every output buffer and
-keeps its content, sends the status code and the headers, locks the response, then writes the
-kept content. Every call writes what is left of the body, then the string it gets, and flushes.
+`Response::chunk()` now streams the response. The first call sends the status code and the
+headers, locks the response, closes every removable output buffer, then writes their content. Every call writes what is left of the body, then the string it gets, and flushes.
 It writes no chunk framing and no longer sets `Transfer-Encoding: chunked`: the web server
 frames the body. To migrate:
 
@@ -200,7 +202,15 @@ frames the body. To migrate:
   the string argument moved from `Response::chunk()`, which is removed, to
   `AbstractResponse::chunk()`;
 - check that the web server does not buffer the body: with nginx, send the header
-  `X-Accel-Buffering: no`, and turn off `zlib.output_compression`.
+  `X-Accel-Buffering: no`, and turn off `zlib.output_compression`;
+- do not stream from inside an output handler: `chunk()` closes the buffers without running
+  their handlers, so `ob_start('ob_gzhandler')` compresses nothing; a buffer opened without
+  `PHP_OUTPUT_HANDLER_REMOVABLE` stays open and holds the pieces until it is flushed;
+- if the first call throws while it sends the headers (a cookie with an invalid name, for
+  example), the stream stays closed and the buffers keep their content: fix the cause and call
+  `chunk()` again;
+- a middleware that calls `chunk()` opens the stream for the whole request: the routes that run
+  after it can no longer change the status code, the headers or the body.
 
 ```php
 $router->get('/export', function ($request, $response) {
@@ -217,7 +227,9 @@ when the application never chose the code on the response: it sends no status li
 then on `code()` reports PHP's status. The application chose the code when it called `code()`, or
 gave the constructor a code other than 200. A route that sets a status with `http_response_code()`
 and does not `exit` now gets that status even when the server buffers the output; before, it
-got 200. Code that relied on Velo resetting such a status to 200 must call `code(200)`.
+got 200. `sendHeaders()` reads PHP's status each time it runs, so a status set back to 200 with
+`http_response_code(200)` is sent as 200. Code that relied on Velo resetting such a status to 200
+must call `code(200)`.
 
 `dispatch()` without a capture mode (`DISPATCH_NO_CAPTURE`) now puts the output written with
 `echo` before the response body, as `DISPATCH_CAPTURE_AND_PREPEND` does, so the status code and
@@ -231,7 +243,12 @@ its own headers with it. To migrate:
   (`DISPATCH_CAPTURE_AND_RETURN` returns it);
 - `DISPATCH_CAPTURE_AND_RETURN` now runs the `afterDispatch()` callbacks, and returns the
   output of every buffer the route left open, outermost first; `DISPATCH_CAPTURE_AND_REPLACE`
-  and `DISPATCH_CAPTURE_AND_APPEND` keep it all too.
+  and `DISPATCH_CAPTURE_AND_APPEND` keep it all too;
+- a buffer the route left open closes through its handler, as PHP closes it at the end of the
+  request: the output of `ob_start('strtoupper')` stays upper case in every capture mode;
+- the `afterDispatch()` callbacks run before the output is captured, so their output follows the
+  route's output and goes where it goes: before the body by default, into the returned string
+  with `DISPATCH_CAPTURE_AND_RETURN`, nowhere for a HEAD request. Before, it left first.
 
 `AbstractResponse::body()`, `code()` and `protocolVersion()` now declare `string|static`,
 `int|static` and `string|static`, without `AbstractResponse`. A subclass that overrides one of
@@ -275,6 +292,7 @@ constructor is now `?FilterRefineRouteIndex $routeIndex`; it was
 `?RadixRouteIndex $radixRouteIndex`. Replace
 `new Router(radixRouteIndex: new \Matecat\Velo\Tree\FilterRefineRouteIndex())` with `new Router()`: the
 named argument `radixRouteIndex:` fails with `Error: Unknown named parameter $radixRouteIndex`.
+Give each `Router` its own index: two routers that share one also share their routes.
 
 ## 3.1.0 to 3.2.0
 

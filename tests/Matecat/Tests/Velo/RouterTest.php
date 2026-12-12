@@ -606,6 +606,57 @@ class RouterTest extends \Matecat\Velo\Tests\AbstractVeloTestCase
 
     /**
      * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testAfterDispatchOutputFollowsTheRouteOutput(): void
+    {
+        $this->router->respond(callback: function (): void {
+            echo 'route;';
+        });
+        $this->router->afterDispatch(function (): void {
+            echo 'after;';
+        });
+
+        $this->expectOutputString('route;after;');
+        $this->router->dispatch();
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testAfterDispatchOutputIsReturnedWithTheRouteOutput(): void
+    {
+        $this->router->respond(callback: function (): void {
+            echo 'route;';
+        });
+        $this->router->afterDispatch(function (): void {
+            echo 'after;';
+        });
+
+        $this->expectOutputString('');
+        $output = $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
+
+        $this->assertSame('route;after;', $output);
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testDispatchKeepsTheResultOfAnOutputHandlerTheRouteLeftOpen(): void
+    {
+        $this->router->respond(callback: function (): void {
+            ob_start(static fn(string $buffer): string => strtoupper($buffer));
+            echo 'hello';
+        });
+
+        $this->expectOutputString('HELLO');
+        $this->router->dispatch();
+    }
+
+    /**
+     * @throws InvalidArgumentException
      * @throws LockedResponseException
      */
     public function testErrorsWithNoCallbacks(): void

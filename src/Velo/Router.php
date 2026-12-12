@@ -200,7 +200,9 @@ class Router
      * @param App|null $app An object passed to each route callback, defaults to an App instance
      * @param RouteCollection|null $routes Collection object responsible for containing all route instances
      * @param AbstractRouteFactory|null $routeFactory A factory class responsible for creating Route instances
-     * @param FilterRefineRouteIndex|null $routeIndex The route index, a new FilterRefineRouteIndex by default
+     * @param FilterRefineRouteIndex|null $routeIndex The route index, a new FilterRefineRouteIndex by default.
+     *                                              Give each Router its own: two routers that share one
+     *                                              also share their routes
      * @throws InvalidArgumentException
      */
     public function __construct(
@@ -563,7 +565,12 @@ class Router
             if ($this->response->isChunked()) {
                 // A streamed response has no output buffer left to capture: send what is left of its body
                 $this->response->chunk();
+                // Then the after dispatch callbacks, whose output goes on the stream after the body
+                $this->callAfterDispatchCallbacks();
             } else {
+                // The after dispatch callbacks run while the buffers are open, so their output follows
+                // the route's output and every capture mode treats both the same way
+                $this->callAfterDispatchCallbacks();
                 $output = $this->drainBuffers();
                 if ($requestMethod == HttpMethod::HEAD->name) {
                     // A HEAD response has no body. A locked response (the route or an error handler
@@ -589,9 +596,6 @@ class Router
             // A locked response keeps its body: its output is written after the response, below
         }
 
-        // Run our after dispatch callbacks
-        $this->callAfterDispatchCallbacks();
-
         if ($capture === self::DISPATCH_CAPTURE_AND_RETURN) {
             return $output;
         }
@@ -611,6 +615,13 @@ class Router
      */
     private function drainBuffers(): string
     {
+        // A buffer the route opened and left open closes into the one below it through its handler,
+        // as PHP closes it at the end of a request: ob_start('strtoupper') keeps its upper case
+        while (ob_get_level() > $this->outputBufferLevel
+            && (ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE) !== 0) {
+            ob_end_flush();
+        }
+
         $output = '';
         while (ob_get_level() >= $this->outputBufferLevel) {
             $content = ob_get_clean();

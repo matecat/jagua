@@ -368,11 +368,14 @@ abstract class AbstractResponse
         // @codeCoverageIgnoreEnd
 
         // Send our HTTP status line, unless the code was never chosen here and the application
-        // set another one with PHP's own functions: then adopt that one, so code() reports it
+        // set another one with PHP's own functions: then adopt that one, so code() reports it.
+        // The adoption follows PHP's current code, so a reset to 200 also drops an earlier one.
         $nativeCode = http_response_code();
-        if (!$this->codeSet && is_int($nativeCode) && $nativeCode !== 200) {
+        $adopted = !$this->codeSet && is_int($nativeCode);
+        if ($adopted) {
             $this->status = new HttpStatus($nativeCode);
-        } else {
+        }
+        if (!$adopted || $nativeCode === 200) {
             header($this->httpStatusLine());
         }
 
@@ -488,11 +491,20 @@ abstract class AbstractResponse
     /**
      * Stream the response: send the body and the given piece now and flush them to the client
      *
-     * The first call opens the stream. It closes every output buffer and keeps their content,
-     * sends the status line and the headers, locks the response, then writes the kept content.
+     * The first call opens the stream. It sends the status line and the headers, locks the
+     * response, closes every removable output buffer, then writes their raw content.
      * Every call writes the body, empties it, writes $str and flushes. Later output, `echo`
      * included, goes straight to the client. The web server frames the body (chunked transfer or a closed
      * connection), so this method writes no framing.
+     *
+     * The stream skips output handlers: a buffer opened with a handler (ob_gzhandler, for example)
+     * is closed without running it on the content, so no part of the stream is transformed. A
+     * compressor that ran on the first part only would send a body the client cannot decode.
+     * A buffer opened without PHP_OUTPUT_HANDLER_REMOVABLE stays open and holds the pieces
+     * written into it until it is flushed.
+     *
+     * If sending the headers throws (a cookie with an invalid name, for example), the stream stays
+     * closed and the buffers keep their content, so a later call can try again.
      *
      * The stream ends with the request, or earlier with send(), which under PHP-FPM closes the
      * connection. Set the status code and the headers before the first call: they are sent then.
@@ -503,15 +515,16 @@ abstract class AbstractResponse
     public function chunk(?string $str = null): static
     {
         if (!$this->chunked) {
-            $this->chunked = true;
+            // Headers first: if they throw, nothing is lost and the stream is not marked open
+            $this->sendHeaders();
+            $this->lock();
 
             $pending = '';
             while (ob_get_level() > 0 && (ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE) !== 0) {
                 $pending = ob_get_clean() . $pending;
             }
 
-            $this->sendHeaders();
-            $this->lock();
+            $this->chunked = true;
 
             echo $pending;
         }

@@ -17,7 +17,7 @@ use PHPUnit\Framework\TestCase;
  *
  * After an intended change, regenerate the expected file and review its diff:
  *
- *     UPDATE_MATECAT_DUMP=1 ./vendor/bin/phpunit tests/Matecat/Tests/Router/MateCatRouteTableTest.php
+ *     UPDATE_MATECAT_DUMP=1 ./vendor/bin/phpunit tests/Matecat/Tests/Velo/MateCatRouteTableTest.php
  */
 class MateCatRouteTableTest extends TestCase
 {
