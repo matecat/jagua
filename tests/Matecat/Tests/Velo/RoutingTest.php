@@ -12,6 +12,7 @@
 
 namespace Matecat\Velo\Tests;
 
+use ArrayObject;
 use Exception;
 use Matecat\Velo\App;
 use Matecat\Velo\DataCollection\RouteCollection;
@@ -2842,19 +2843,21 @@ class RoutingTest extends \Matecat\Velo\Tests\AbstractVeloTestCase
      */
     public function testRequestMethodIsMatchedCaseSensitively(): void
     {
-        $ran = [];
-        $this->router->respond('GET', '/', function () use (&$ran): void {
+        // An object, so PHPStan does not treat the second check as already known.
+        /** @var ArrayObject<int, string> $ran */
+        $ran = new ArrayObject();
+        $this->router->respond('GET', '/', function () use ($ran): void {
             $ran[] = 'get';
         });
-        $this->router->respond(['POST'], '/', function () use (&$ran): void {
+        $this->router->respond(['POST'], '/', function () use ($ran): void {
             $ran[] = 'post';
         });
 
         $this->router->dispatch(new Request([], [], [], ['REQUEST_URI' => '/', 'REQUEST_METHOD' => 'GET']));
-        $this->assertSame(['get'], $ran);
+        $this->assertSame(['get'], $ran->getArrayCopy());
 
         $this->router->dispatch(new Request([], [], [], ['REQUEST_URI' => '/', 'REQUEST_METHOD' => 'get']));
-        $this->assertSame(['get'], $ran);
+        $this->assertCount(1, $ran, 'The "get" request ran no route.');
         $this->assertSame('405 Method Not Allowed', $this->router->response()->status()->getFormattedString());
         $this->assertSame('GET, POST', $this->router->response()->headers()->get('Allow'));
     }
