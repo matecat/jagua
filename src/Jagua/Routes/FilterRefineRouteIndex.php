@@ -118,14 +118,10 @@ final class FilterRefineRouteIndex
     {
         $ordinal = $this->nextOrdinal++;
 
-        // The routes the filter does not cover: the path "*", a custom regex, a "*" inside a
-        // namespace and a negated route. Router::filterMatchingRoutes() tests them on every dispatch.
-        if (
-            $route->path === Route::STAR_PATH
-            || $route->isCustomRegex
-            || $route->isNamespaceCatchAll
-            || $route->isNegated
-        ) {
+        // The routes the filter does not cover: the path "*" (a middleware, as a negated route is),
+        // a custom regex and a "*" inside a namespace. Router::filterMatchingRoutes() tests them on
+        // every dispatch. A declared "/*" is a plain path: it matches only the URI "/*".
+        if ($route->isMiddleware || $route->isCustomRegex || $route->isNamespaceCatchAll) {
             $this->catchAllRoute[$ordinal] = $route;
 
             return;

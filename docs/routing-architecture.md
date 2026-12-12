@@ -62,7 +62,7 @@ $router->respond('GET', '/users/new', function () { echo 'new-form|'; });
 $router->middleware(function () { echo 'after'; });
 ```
 
-`GET /users/new` prints `before|profile|after`. The later plain route does not run and does not set its named params. `skipThis()` in a plain route means "this route does not answer": the next plain route whose path and method match runs. `skipThis()` in middleware does not use up the one plain route of the request. Middleware with path `*` alone is no match (404); a negated route that runs counts as a match (200).
+`GET /users/new` prints `before|profile|after`. The later plain route does not run and does not set its named params. `skipThis()` in a plain route means "this route does not answer": the next plain route whose path and method match runs. `skipThis()` in middleware does not use up the one plain route of the request. Middleware with path `*` alone is no match (404); a negated route that runs counts as a match (200). A route built with `count_match` false (custom route factory) runs like middleware.
 
 ### Key Optimizations in v3
 
@@ -91,7 +91,7 @@ The filter never drops a route whose path matches the URI. It may keep a route t
 
 `addRoute(Route $route)`:
 
-- Catch-all routes are tested on every dispatch: the path `*`, a custom regex, a namespaced `*`, and a negated route. `getCatchAllRoute()` returns them.
+- Catch-all routes are tested on every dispatch: the path `*` as declared, a custom regex, a namespaced `*`, and a negated route. A declared `/*` is a plain path, which matches only the URI `/*`. `getCatchAllRoute()` returns them.
 - Every other route: `$route->namespace . $route->originalPath` goes into the list `$paths`, and the `Route` into the list `$filterable`. The two lists share their integer keys, in registration order.
 
 Registration does no other work: no tree, no regex. Once the paths are grouped by prefix (see "Prefix groups"), a new route also goes to its group.

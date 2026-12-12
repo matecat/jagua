@@ -29,6 +29,7 @@ use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\ServiceProvider;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use OutOfBoundsException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Throwable;
 use TypeError;
@@ -923,18 +924,169 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
+     * @return array<string, array{int, bool}>
+     */
+    public static function bodyCaptureProvider(): array
+    {
+        return [
+            'replace, sent' => [Router::DISPATCH_CAPTURE_AND_REPLACE, true],
+            'replace, not sent' => [Router::DISPATCH_CAPTURE_AND_REPLACE, false],
+            'append, sent' => [Router::DISPATCH_CAPTURE_AND_APPEND, true],
+            'append, not sent' => [Router::DISPATCH_CAPTURE_AND_APPEND, false],
+        ];
+    }
+
+    /**
      * @throws InvalidArgumentException
      * @throws Throwable
      */
-    public function testChunkUnderCaptureAndReplaceWritesEveryPieceAfterTheResponse(): void
+    #[DataProvider('bodyCaptureProvider')]
+    public function testChunkUnderABodyCaptureModePutsEveryPieceInTheBody(int $capture, bool $send): void
     {
         $this->respondWithAStream();
 
-        $this->expectOutputString('echo;body;first;between;second;');
-        $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_REPLACE);
+        $this->expectOutputString($send ? 'echo;body;first;between;second;' : '');
+        $this->router->dispatch(null, null, $send, $capture);
 
-        $this->assertTrue($this->router->response()->isSent());
-        $this->assertSame('', $this->router->response()->body());
+        $this->assertSame($send, $this->router->response()->isSent());
+        $this->assertSame('echo;body;first;between;second;', $this->router->response()->body());
+        $this->assertTrue($this->router->response()->isLocked());
+    }
+
+    /**
+     * An error handler that unlocks a chunked response writes its body after the pieces, as a stream would
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testChunkUnderCaptureAndReplaceKeepsTheBodyAnErrorHandlerWritesAfterThePieces(): void
+    {
+        $this->router->respond(callback: function ($request, Response $response): void {
+            $response->chunk('piece;');
+            throw new RuntimeException('failed');
+        });
+        $this->router->onError(function (Router $router): void {
+            $router->response()->unlock()->body('error;');
+        });
+
+        $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_REPLACE);
+
+        $this->assertSame('piece;error;', $this->router->response()->body());
+        $this->assertTrue($this->router->response()->isLocked());
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function sentCaptureProvider(): array
+    {
+        return [
+            'no capture' => [Router::DISPATCH_NO_CAPTURE],
+            'prepend' => [Router::DISPATCH_CAPTURE_AND_PREPEND],
+            'replace' => [Router::DISPATCH_CAPTURE_AND_REPLACE],
+            'append' => [Router::DISPATCH_CAPTURE_AND_APPEND],
+        ];
+    }
+
+    /**
+     * A locked response keeps its body, and its output goes after it: under PHP-FPM send() ends the
+     * request, so the output must leave with send()
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    #[DataProvider('sentCaptureProvider')]
+    public function testTheOutputOfALockedResponseGoesAfterItsBodyBeforeSendEndsTheRequest(int $capture): void
+    {
+        $response = new class extends Response {
+            public function send(bool $override = false): static
+            {
+                parent::send($override);
+                // Where fastcgi_finish_request() ends the request
+                echo '|ended';
+
+                return $this;
+            }
+        };
+        $this->router->respond(callback: function ($request, Response $response): void {
+            echo 'echo;';
+            $response->body('body;')->lock();
+        });
+
+        $this->expectOutputString('body;echo;|ended');
+        $this->router->dispatch(null, $response, true, $capture);
+
+        $this->assertSame('body;echo;', $response->body());
+        $this->assertTrue($response->isLocked());
+    }
+
+    /**
+     * When the route closed the dispatch buffer, there is no output to capture: the body stays
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testCaptureAndReplaceKeepsTheBodyWhenTheOutputCannotBeCaptured(): void
+    {
+        $this->router->respond(callback: function ($request, Response $response): void {
+            $response->body('body;');
+            ob_end_clean();
+        });
+
+        $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_REPLACE);
+
+        $this->assertSame('body;', $this->router->response()->body());
+    }
+
+    /**
+     * A response the route creates cannot stream either when dispatch() does not stream: its
+     * pieces stay in the buffers, even if it calls chunk() before the route returns it.
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testAResponseTheRouteCreatesDoesNotStreamWhenDispatchDoesNot(): void
+    {
+        $created = null;
+        $this->router->respond(callback: function () use (&$created): Response {
+            $created = new Response('fresh;');
+            $created->chunk('piece;');
+
+            return $created;
+        });
+        $level = ob_get_level();
+
+        $this->expectOutputString('');
+        $returned = $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_RETURN);
+
+        $this->assertSame('fresh;piece;', $returned);
+        $this->assertSame($level, ob_get_level());
+        $this->assertInstanceOf(Response::class, $created);
+        $this->assertFalse($created->isStreamingAllowed());
+        $this->assertSame($created, $this->router->response());
+        // After dispatch(), a new response streams again
+        $this->assertTrue((new Response())->isStreamingAllowed());
+    }
+
+    /**
+     * dispatch() restores the streaming rule of new responses when a route throws
+     *
+     * @throws InvalidArgumentException
+     * @throws LockedResponseException
+     */
+    public function testANewResponseStreamsAgainAfterADispatchThatThrows(): void
+    {
+        $this->router->respond(callback: function (): void {
+            throw new RuntimeException('failed');
+        });
+
+        try {
+            $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
+            $this->fail('dispatch() did not throw');
+        } catch (Throwable) {
+        }
+
+        $this->assertTrue((new Response())->isStreamingAllowed());
     }
 
     /**

@@ -124,8 +124,14 @@ class RouteCollection extends DataCollection
         // The next prepareNamed() must build the keys again
         $this->isNamePrepared = false;
 
-        // The object hash keeps a route added twice from being stored twice
-        parent::set(spl_object_hash($route), $route);
+        // The object hash keeps a route added twice from being stored twice. Another route can hold
+        // that key only by a name equal to the hash: keep both under distinct keys, and the next
+        // prepareNamed() reports them.
+        $key = spl_object_hash($route);
+        while (($this->attributes[$key] ?? $route) !== $route) {
+            $key .= '#';
+        }
+        parent::set($key, $route);
 
         return $this;
     }

@@ -40,12 +40,14 @@ final class FilterRefineRouteIndexTest extends TestCase
         });
 
         $catchAll = $index->getCatchAllRoute();
-        $this->assertSame(['*', '/*', '@^/re/\d+$', '!/login', '/ns*'], self::fullPaths($catchAll));
-        // One registration ordinal keys both sets: "/plain" is 4, "/ns/in" is 6.
-        $this->assertSame([0, 1, 2, 3, 5], array_keys($catchAll));
+        // A declared "/*" is a plain path, filtered like "/plain"
+        $this->assertSame(['*', '@^/re/\d+$', '!/login', '/ns*'], self::fullPaths($catchAll));
+        // One registration ordinal keys both sets: "/*" is 1, "/plain" is 4, "/ns/in" is 6.
+        $this->assertSame([0, 2, 3, 5], array_keys($catchAll));
+        // The filter cannot read "/*" segment by segment, so it keeps it for the refine step
         $candidates = self::search($index, '/ns/in');
-        $this->assertSame(['/ns/in'], self::fullPaths($candidates));
-        $this->assertSame([6], array_keys($candidates));
+        $this->assertSame(['/*', '/ns/in'], self::fullPaths($candidates));
+        $this->assertSame([1, 6], array_keys($candidates));
     }
 
     public function testAnEmptyIndexHasNoCandidates(): void

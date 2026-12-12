@@ -110,7 +110,7 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 
 ### Route FRP Internals (`Routes/FilterRefineRouteIndex.php`)
 
-- **Registration**: the path `*`, custom-regex, negated (`!...`) and namespaced `*` routes go to the catch-all set (always checked); every other route appends `namespace . originalPath` to `$paths` and the `Route` to `$filterable` (same keys)
+- **Registration**: the path `*` (as declared: `/*` is a plain path), custom-regex, negated (`!...`) and namespaced `*` routes go to the catch-all set (always checked); every other route appends `namespace . originalPath` to `$paths` and the `Route` to `$filterable` (same keys)
 - **Dispatch**: key = first 12 URI segments + `/`, prepended to every path; one `preg_grep()` with the pattern for that depth (13 patterns, static cache) keeps routes whose segments equal the URI segment or are a plain param; routes it cannot read segment by segment are kept for the refine step
 - **Prefix groups**: from the second search on, `preg_grep()` reads only the paths whose literal prefix (leading whole literal segments, `api/v3/`) is a prefix of the URI segments; the second search builds the groups, so a single dispatch per request pays nothing
 - **Fallbacks**: a PCRE error or a key over 1024 bytes returns every filterable route

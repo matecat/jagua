@@ -296,6 +296,53 @@ final class StreamingResponseTest extends TestCase
         $this->assertSame('middleware;route;after;body;', $response['body']);
     }
 
+    #[DataProvider('bufferingProvider')]
+    public function testABufferThatCannotBeRemovedInPlaceOfTheDispatchBufferLeavesTheOutputToPhp(int $buffering): void
+    {
+        $response = $this->request('GET', '/same-level-unremovable', $buffering);
+
+        $this->assertSame(200, $response['status']);
+        $this->assertSame('route;body;', $response['body']);
+    }
+
+    /**
+     * A HEAD request runs the output handlers as GET does, so it gets the same headers
+     */
+    #[DataProvider('bufferingProvider')]
+    public function testAHeadRequestGetsTheHeadersOfACompressionBufferTheRouteLeftOpen(int $buffering): void
+    {
+        $get = $this->request('GET', '/gzip-capture', $buffering, "Accept-Encoding: gzip\r\n");
+        $head = $this->request('HEAD', '/gzip-capture', $buffering, "Accept-Encoding: gzip\r\n");
+
+        $this->assertSame('gzip', $get['headers']['content-encoding'] ?? null);
+        $this->assertSame(201, $head['status']);
+        $this->assertSame('gzip', $head['headers']['content-encoding'] ?? null);
+        $this->assertSame('kept', $head['headers']['x-route'] ?? null);
+        $this->assertSame('', $head['body']);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function getAndHeadProvider(): array
+    {
+        return ['GET, streamed' => ['GET'], 'HEAD, not streamed' => ['HEAD']];
+    }
+
+    /**
+     * A chunked response sends the headers and the cookies it had at its first chunk, whether it streams or not
+     */
+    #[DataProvider('getAndHeadProvider')]
+    public function testAChunkedResponseSendsTheHeadersItHadAtTheFirstChunk(string $method): void
+    {
+        $response = $this->request($method, '/late-headers');
+
+        $this->assertSame(200, $response['status']);
+        $this->assertSame('first', $response['headers']['x-before'] ?? null);
+        $this->assertNull($response['headers']['x-after'] ?? null);
+        $this->assertNull($response['headers']['set-cookie'] ?? null);
+    }
+
     /**
      * Sends an HTTP/1.0 request, so the server ends the body by closing the connection.
      *

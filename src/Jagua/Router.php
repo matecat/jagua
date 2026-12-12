@@ -466,168 +466,195 @@ class Router
         // See AbstractResponse::allowStreaming()
         $streams = $send_response && !$isHead && !$copiesOutput;
         $this->response->allowStreaming($streams);
-
-        // Set up some variables for matching
-        $routeRan = false;
-        $matched = $this->routes->cloneEmpty(); // Get a clone of the route's collection, as it may have been injected
-        $matchedMethods = [];
-
-        // Start output buffering
-        ob_start();
-        $this->outputBufferLevel = ob_get_level();
-
-        // Per-dispatch match state: route ordinal (the key the route index gives every route)
-        // => captured regex params.
-        // Kept local to this call so that no match result can survive into a later
-        // dispatch (long-running workers reuse the same Router instance).
-        $matchedParams = [];
-
+        // A response a route creates follows the same rule
+        $previousDefault = AbstractResponse::allowStreamingByDefault($streams);
         try {
-            // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
-            // it can truncate the value in C-based sinks (file system, some DB drivers).
-            // Reject the request before any route runs.
-            if (str_contains($uri, "\0") || str_contains($uri, '%00')) {
-                throw HttpException::createFromCode(400);
-            }
 
-            $routes = $this->filterMatchingRoutes($uri, $requestMethod, $matchedParams);
+            // Set up some variables for matching
+            $routeRan = false;
+            $matched = $this->routes->cloneEmpty(); // Get a clone of the route's collection, as it may have been injected
+            $matchedMethods = [];
 
-            foreach ($routes as $ordinal => $route) {
-                // The route matched both path (negation already applied) and method in this dispatch.
-                // Middleware always runs; of the other routes, only the first one runs.
-                if (isset($matchedParams[$ordinal]) && ($route->isMiddleware || !$routeRan)) {
-                    // If the pattern captured params, decode per RFC 3986 and merge into request.
-                    if (!empty($matchedParams[$ordinal])) {
-                        // RFC 3986: decode percent-encoded octets without converting '+' to space.
-                        // Only merge string-keyed (named) captures; numeric keys are positional
-                        // regex groups (full match, unnamed groups) and not meaningful named params.
-                        // A null value is an optional param absent from the URI: it sets no key, so
-                        // a GET or POST param with the same name, or the value set by an earlier
-                        // route, stays visible.
-                        $paramsNamed = $this->request->paramsNamed()->all();
-                        foreach ($matchedParams[$ordinal] as $key => $value) {
-                            if (is_numeric($key) || $value === null) {
-                                continue;
+            // Start output buffering
+            ob_start();
+            $this->outputBufferLevel = ob_get_level();
+
+            // Per-dispatch match state: route ordinal (the key the route index gives every route)
+            // => captured regex params.
+            // Kept local to this call so that no match result can survive into a later
+            // dispatch (long-running workers reuse the same Router instance).
+            $matchedParams = [];
+
+            try {
+                // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
+                // it can truncate the value in C-based sinks (file system, some DB drivers).
+                // Reject the request before any route runs.
+                if (str_contains($uri, "\0") || str_contains($uri, '%00')) {
+                    throw HttpException::createFromCode(400);
+                }
+
+                $routes = $this->filterMatchingRoutes($uri, $requestMethod, $matchedParams);
+
+                foreach ($routes as $ordinal => $route) {
+                    // The route matched both path (negation already applied) and method in this dispatch.
+                    // Middleware, and a route that does not count as a match, always runs; of the other
+                    // routes, only the first one runs.
+                    $runsAlways = $route->isMiddleware || !$route->countMatch;
+                    if (isset($matchedParams[$ordinal]) && ($runsAlways || !$routeRan)) {
+                        // If the pattern captured params, decode per RFC 3986 and merge into request.
+                        if (!empty($matchedParams[$ordinal])) {
+                            // RFC 3986: decode percent-encoded octets without converting '+' to space.
+                            // Only merge string-keyed (named) captures; numeric keys are positional
+                            // regex groups (full match, unnamed groups) and not meaningful named params.
+                            // A null value is an optional param absent from the URI: it sets no key, so
+                            // a GET or POST param with the same name, or the value set by an earlier
+                            // route, stays visible.
+                            $paramsNamed = $this->request->paramsNamed()->all();
+                            foreach ($matchedParams[$ordinal] as $key => $value) {
+                                if (is_numeric($key) || $value === null) {
+                                    continue;
+                                }
+                                $paramsNamed[$key] = rawurldecode($value);
                             }
-                            $paramsNamed[$key] = rawurldecode($value);
+                            $this->request->paramsNamed()->replace($paramsNamed);
                         }
-                        $this->request->paramsNamed()->replace($paramsNamed);
-                    }
 
-                    try {
-                        // Execute the route callback/middleware chain.
-                        $this->handleRouteCallback($route, $matched, $matchedMethods);
-                    } catch (DispatchHaltedException $e) {
-                        // Control-flow exceptions to alter dispatch:
-                        switch ($e->getCode()) {
-                            case DispatchHaltedException::SKIP_THIS:
-                                // Skip this route and continue with the next one.
-                                continue 2;
-                            case DispatchHaltedException::SKIP_REMAINING:
-                                // Stop processing any more routes.
-                                break 2;
-                            default:
-                                // Unknown control code: rethrow.
-                                throw $e;
+                        try {
+                            // Execute the route callback/middleware chain.
+                            $this->handleRouteCallback($route, $matched, $matchedMethods);
+                        } catch (DispatchHaltedException $e) {
+                            // Control-flow exceptions to alter dispatch:
+                            switch ($e->getCode()) {
+                                case DispatchHaltedException::SKIP_THIS:
+                                    // Skip this route and continue with the next one.
+                                    continue 2;
+                                case DispatchHaltedException::SKIP_REMAINING:
+                                    // Stop processing any more routes.
+                                    break 2;
+                                default:
+                                    // Unknown control code: rethrow.
+                                    throw $e;
+                            }
                         }
+
+                        // The callback returned without skipThis(): this request has its route.
+                        if (!$runsAlways) {
+                            $routeRan = true;
+                        }
+
+                        // Record this route as matched unless it's the catch-all '*'.
+                        $route->countMatch && $matched->addRoute($route);
                     }
 
-                    // The callback returned without skipThis(): this request has its route.
-                    if (!$route->isMiddleware) {
-                        $routeRan = true;
+                    if ($route->countMatch ^ $route->isNegated) {
+                        // Aggregate all methods from regex-matching routes into $matchedMethods.
+                        // This is useful for reporting which methods are allowed when no exact method match is found.
+                        $merged = array_merge($matchedMethods, (array)$route->method);
+                        $matchedMethods = array_values(array_unique(array_filter($merged)));
                     }
-
-                    // Record this route as matched unless it's the catch-all '*'.
-                    $route->countMatch && $matched->addRoute($route);
                 }
 
-                if ($route->countMatch ^ $route->isNegated) {
-                    // Aggregate all methods from regex-matching routes into $matchedMethods.
-                    // This is useful for reporting which methods are allowed when no exact method match is found.
-                    $merged = array_merge($matchedMethods, (array)$route->method);
-                    $matchedMethods = array_values(array_unique(array_filter($merged)));
+                // Handle our 404/405 conditions. A chunked response has answered the request already
+                // (its status line may be on the wire, and it is locked), so it gets neither.
+                if ($matched->isEmpty() && !$this->response->isChunked()) {
+                    if (count($matchedMethods) > 0) {
+                        // Add our methods to our allowed headers
+                        $this->response->header('Allow', implode(', ', $matchedMethods));
+
+                        if ($requestMethod != HttpMethod::OPTIONS->name) {
+                            throw HttpException::createFromCode(405);
+                        }
+                    } else {
+                        throw HttpException::createFromCode(404);
+                    }
                 }
+            } catch (HttpExceptionInterface $e) {
+                // Call our http error handlers
+                $this->httpError($e, $matched, $matchedMethods);
+            } catch (Throwable $e) {
+                $this->error($e);
             }
 
-            // Handle our 404/405 conditions. A chunked response has answered the request already
-            // (its status line may be on the wire, and it is locked), so it gets neither.
-            if ($matched->isEmpty() && !$this->response->isChunked()) {
-                if (count($matchedMethods) > 0) {
-                    // Add our methods to our allowed headers
-                    $this->response->header('Allow', implode(', ', $matchedMethods));
-
-                    if ($requestMethod != HttpMethod::OPTIONS->name) {
-                        throw HttpException::createFromCode(405);
-                    }
+            // What the route wrote with echo, still in the buffers opened above: the content of the closed
+            // buffers, or null when they cannot be closed
+            $captured = null;
+            // The output dispatch() returns or writes after the response
+            $output = '';
+            try {
+                if ($this->response->isChunked() && $streams) {
+                    // A streamed response has no output buffer left to capture: send what is left of its body
+                    $this->response->chunk();
+                    // Then the after dispatch callbacks, whose output goes on the stream after the body
+                    $this->callAfterDispatchCallbacks();
                 } else {
-                    throw HttpException::createFromCode(404);
-                }
-            }
-        } catch (HttpExceptionInterface $e) {
-            // Call our http error handlers
-            $this->httpError($e, $matched, $matchedMethods);
-        } catch (Throwable $e) {
-            $this->error($e);
-        }
-
-        // What the route wrote with echo, still in the buffers opened above
-        $output = '';
-        try {
-            if ($this->response->isChunked() && $streams) {
-                // A streamed response has no output buffer left to capture: send what is left of its body
-                $this->response->chunk();
-                // Then the after dispatch callbacks, whose output goes on the stream after the body
-                $this->callAfterDispatchCallbacks();
-            } else {
-                // The after dispatch callbacks run while the buffers are open, so their output follows
-                // the route's output and every capture mode treats both the same way
-                $this->callAfterDispatchCallbacks();
-                if (!$isHead && !$copiesOutput && !$this->response->isLocked()) {
-                    // DISPATCH_NO_CAPTURE, DISPATCH_CAPTURE_AND_PREPEND and any unknown mode: the output goes
-                    // before the body, so it leaves with the status code and the headers
-                    $this->prependOutputToBody();
-                } else {
-                    // The output is the whole body only with DISPATCH_CAPTURE_AND_REPLACE on an unlocked
-                    // response, and a HEAD response sends no body. Anywhere else it lands next to other
-                    // bytes or goes back to the caller, so a compression handler must not encode it.
-                    // When a buffer above the dispatch one cannot be removed, every buffer stays open and
-                    // PHP writes their content at the end of the request
-                    $skipUnstartedCompression = !$isHead
-                        && ($capture !== self::DISPATCH_CAPTURE_AND_REPLACE || $this->response->isLocked());
-                    $output = $this->dispatchBuffersClosable()
-                        ? $this->closeDispatchBuffers($skipUnstartedCompression)
-                        : '';
-                    if ($isHead) {
-                        // A HEAD response has no body. A locked response (the route or an error handler
-                        // locked it) keeps its body, and its output is dropped all the same.
-                        $output = '';
-                        if (!$this->response->isLocked()) {
-                            $this->response->body('');
+                    // The after dispatch callbacks run while the buffers are open, so their output follows
+                    // the route's output and every capture mode treats both the same way
+                    $this->callAfterDispatchCallbacks();
+                    if (!$isHead && !$copiesOutput && !$this->response->isLocked()) {
+                        // DISPATCH_NO_CAPTURE, DISPATCH_CAPTURE_AND_PREPEND and any unknown mode: the output goes
+                        // before the body, so it leaves with the status code and the headers
+                        $this->prependOutputToBody();
+                    } else {
+                        // The output is the whole body only with DISPATCH_CAPTURE_AND_REPLACE on an unlocked
+                        // response, and a HEAD response sends no body. Anywhere else it lands next to other
+                        // bytes or goes back to the caller, so a compression handler must not encode it.
+                        // When a buffer above the dispatch one cannot be removed, every buffer stays open and
+                        // PHP writes their content at the end of the request
+                        $skipUnstartedCompression = !$isHead
+                            && ($capture !== self::DISPATCH_CAPTURE_AND_REPLACE || $this->response->isLocked());
+                        $captured = $this->dispatchBuffersClosable()
+                            ? $this->closeDispatchBuffers($skipUnstartedCompression)
+                            : null;
+                        if ($isHead) {
+                            // A HEAD response has no body. A locked response (the route or an error handler
+                            // locked it) keeps its body, and its output is dropped all the same.
+                            if (!$this->response->isLocked()) {
+                                $this->response->body('');
+                            }
+                        } elseif ($captured !== null
+                            && ($capture === self::DISPATCH_CAPTURE_AND_REPLACE || $capture === self::DISPATCH_CAPTURE_AND_APPEND)
+                        ) {
+                            if ($this->response->isChunked()) {
+                                // A chunk() that could not stream wrote the body and its pieces into the buffers,
+                                // in the order the stream would have sent them: the output comes first, then what
+                                // a handler that unlocked the response wrote after it. The response stays locked.
+                                $this->response->unlock()->prepend($captured)->lock();
+                            } elseif ($capture === self::DISPATCH_CAPTURE_AND_REPLACE) {
+                                $this->response->body($captured);
+                            } else {
+                                $this->response->append($captured);
+                            }
+                        } else {
+                            // Null: the output stays in the buffers, so there is nothing to capture, and the body stays
+                            $output = $captured ?? '';
                         }
-                    } elseif ($capture === self::DISPATCH_CAPTURE_AND_REPLACE) {
-                        $this->response->body($output);
-                        $output = '';
-                    } elseif ($capture === self::DISPATCH_CAPTURE_AND_APPEND) {
-                        $this->response->append($output);
-                        $output = '';
+                        // DISPATCH_CAPTURE_AND_RETURN returns the output below. Any other mode reaches here only
+                        // with a locked response, whose output goes after its body.
                     }
-                    // DISPATCH_CAPTURE_AND_RETURN returns the output below. Any other mode reaches here only
-                    // with a locked response, whose output is written after it.
                 }
+            } catch (LockedResponseException) {
+                // A locked response keeps its body: its output goes after the body, below
+                $output = $captured ?? '';
             }
-        } catch (LockedResponseException) {
-            // A locked response keeps its body: its output is written after the response, below
-        }
 
-        if ($capture === self::DISPATCH_CAPTURE_AND_RETURN) {
-            return $output;
-        }
+            if ($capture === self::DISPATCH_CAPTURE_AND_RETURN) {
+                return $output;
+            }
 
-        if ($send_response && !$this->response->isSent()) {
-            $this->response->send();
-        }
+            if ($send_response && !$this->response->isSent()) {
+                // Only a locked response leaves output here. It goes after the body, because under PHP-FPM
+                // send() ends the request and nothing written after it reaches the client.
+                if ($output !== '') {
+                    $this->response->unlock()->append($output)->lock();
+                    $output = '';
+                }
+                $this->response->send();
+            }
 
-        echo $output;
+            echo $output;
+        } finally {
+            AbstractResponse::allowStreamingByDefault($previousDefault);
+        }
     }
 
     /**
@@ -652,18 +679,20 @@ class Router
     }
 
     /**
-     * Check that the dispatch buffer is still open and every buffer above it can be removed
+     * Check that the dispatch buffer is still open, and that it and every buffer above it can be removed
      *
      * @return bool
      */
     private function dispatchBuffersClosable(): bool
     {
+        // From the dispatch buffer up: a route can close it and open one that cannot be removed in its place
         $level = ob_get_level();
         if ($level <= $this->outputBufferLevel) {
-            return $level === $this->outputBufferLevel;
+            return $level === $this->outputBufferLevel
+                && (ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE) !== 0;
         }
         $flags = PHP_OUTPUT_HANDLER_REMOVABLE;
-        foreach (array_slice(ob_get_status(true), $this->outputBufferLevel) as $status) {
+        foreach (array_slice(ob_get_status(true), $this->outputBufferLevel - 1) as $status) {
             $flags &= $status['flags'];
         }
 

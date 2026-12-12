@@ -7,6 +7,8 @@ namespace Matecat\Jagua\Tests;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
+use Matecat\Jagua\Routes\Route;
+use Matecat\Jagua\Routes\RouteFactory;
 use Throwable;
 
 /**
@@ -367,5 +369,59 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
         $this->registerHttpErrorEcho();
 
         $this->assertDispatch('first|after404', 404, '/x');
+    }
+    /**
+     * A declared "/*" is a plain path, as in klein.php: it matches only the URI "/*", and never
+     * takes the place of a later route.
+     *
+     * @throws Throwable
+     */
+    public function testADeclaredSlashStarRouteMatchesOnlyItsOwnPath(): void
+    {
+        $this->router->respond('GET', '/*', function (): void {
+            echo 'slash-star';
+        });
+        $this->router->respond('GET', '/health', function (): void {
+            echo 'health';
+        });
+        $this->registerHttpErrorEcho();
+
+        $this->assertDispatch('health', 200, '/health');
+        $this->assertDispatch('slash-star', 200, '/*');
+        $this->assertDispatch('404', 404, '/other');
+    }
+
+    /**
+     * A route that does not count as a match (count_match false, from a custom route factory)
+     * runs like middleware: it does not take the place of the route that answers.
+     *
+     * @throws Throwable
+     */
+    public function testARouteThatDoesNotCountRunsWithoutTakingThePlaceOfTheRouteThatAnswers(): void
+    {
+        $factory = new class extends RouteFactory {
+            public function build(
+                callable $callback,
+                ?string $path = Route::STAR_PATH,
+                string|array|null $method = null,
+                bool $count_match = true,
+                ?string $name = null
+            ): Route {
+                return new Route($callback, $path, $method, $this->namespace, $path !== '/[:page]', $name);
+            }
+        };
+        $this->router = new Router(routeFactory: $factory);
+        $this->router->respond('GET', '/[:page]', function (): void {
+            echo 'log;';
+        });
+        $this->router->respond('GET', '/log', function (): void {
+            echo 'answer;';
+        });
+        $this->router->respond('GET', '/log', function (): void {
+            echo 'second;';
+        });
+        $this->registerHttpErrorEcho();
+
+        $this->assertDispatch('log;answer;', 200, '/log');
     }
 }

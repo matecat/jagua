@@ -15,8 +15,10 @@ use ArrayObject;
 use InvalidArgumentException;
 use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\UnstreamableOutputException;
+use Matecat\Jagua\AbstractResponse;
 use Matecat\Jagua\Response;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use ReflectionProperty;
 
 /**
  * Response::chunk() in the test process, so the coverage report counts it.
@@ -126,6 +128,8 @@ final class StreamingInProcessTest extends AbstractJaguaTestCase
         $this->assertSame('body;', $response->body());
         $this->assertSame($level, ob_get_level());
         $this->assertSame('upper;', ob_get_contents());
+        // No header snapshot either: sendHeaders() still sends the headers set from now on
+        $this->assertNull((new ReflectionProperty(AbstractResponse::class, 'chunkedHeaders'))->getValue($response));
 
         // Once the application closes that buffer, the stream opens
         ob_end_flush();

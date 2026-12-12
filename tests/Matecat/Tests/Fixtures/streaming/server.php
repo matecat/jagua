@@ -102,6 +102,24 @@ $router->get('/after-unremovable', function (Request $rq, Response $rs, $service
     $rs->body('body;');
 });
 
+// The headers and the cookies a chunked response sends are the ones it had at its first chunk,
+// whether it streams (GET) or not (HEAD)
+$router->get('/late-headers', function (Request $rq, Response $rs): void {
+    $rs->header('X-Before', 'first');
+    $rs->chunk('piece;');
+    $rs->header('X-Before', 'second');
+    $rs->header('X-After', 'late');
+    $rs->cookie('late', '1');
+});
+
+// The route closes the dispatch buffer and opens one that cannot be removed at the same level
+$router->get('/same-level-unremovable', function (Request $rq, Response $rs): void {
+    ob_end_clean();
+    ob_start(null, 0, PHP_OUTPUT_HANDLER_CLEANABLE | PHP_OUTPUT_HANDLER_FLUSHABLE);
+    echo 'route;';
+    $rs->body('body;');
+});
+
 $router->onHttpError(function (int $code, Router $router): void {
     $router->response()->chunk('error ' . $code . ';');
 });

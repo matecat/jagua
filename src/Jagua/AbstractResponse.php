@@ -122,7 +122,28 @@ abstract class AbstractResponse
      *
      * @type boolean
      */
-    private bool $streamingAllowed = true;
+    private bool $streamingAllowed;
+
+    /**
+     * The $streamingAllowed of a new response; see allowStreamingByDefault()
+     *
+     * @type boolean
+     */
+    private static bool $streamingAllowedByDefault = true;
+
+    /**
+     * The headers at the first chunk() call, which are the ones the response sends; null before
+     *
+     * @var array<string, mixed>|null
+     */
+    private ?array $chunkedHeaders = null;
+
+    /**
+     * The cookies at the first chunk() call, which are the ones the response sends; null before
+     *
+     * @var list<ResponseCookie>|null
+     */
+    private ?array $chunkedCookies = null;
 
     /**
      * Whether chunk() kept the bottom output buffer open, and flushes it after every piece
@@ -156,6 +177,7 @@ abstract class AbstractResponse
 
         $this->headers = new HeaderDataCollection($headers);
         $this->cookies = new ResponseCookieDataCollection();
+        $this->streamingAllowed = self::$streamingAllowedByDefault;
     }
 
     /**
@@ -417,8 +439,9 @@ abstract class AbstractResponse
             header($this->httpStatusLine());
         }
 
-        // Iterate through our Headers data collection and send each header
-        foreach ($this->headers as $key => $value) {
+        // Iterate through our Headers data collection and send each header. A chunked response sends
+        // the ones it had at its first chunk, whether it streamed then or not.
+        foreach ($this->chunkedHeaders ?? $this->headers as $key => $value) {
             header($this->headerLine($key, $value), false);
         }
 
@@ -446,7 +469,7 @@ abstract class AbstractResponse
 
         // Iterate through our Cookies data collection and set each cookie natively
         /* @var $cookie ResponseCookie */
-        foreach ($this->cookies as $cookie) {
+        foreach ($this->chunkedCookies ?? $this->cookies as $cookie) {
             // Use the built-in PHP "setcookie" function. The options form is the only one that
             // can send SameSite; an empty path, domain or SameSite sends no attribute.
             setcookie($cookie->getName(), $cookie->getValue(), [
@@ -534,7 +557,8 @@ abstract class AbstractResponse
      * DISPATCH_CAPTURE_AND_PREPEND, and the request is not HEAD. When streaming is not allowed,
      * chunk() locks the response and writes its pieces into the output buffers, where dispatch()
      * handles them like any other output: it sends nothing and flushes nothing.
-     * A response used outside a router streams.
+     * A response created while dispatch() runs follows the same rule (see allowStreamingByDefault());
+     * one created outside it streams.
      *
      * @internal
      * @param bool $allowed
@@ -545,6 +569,24 @@ abstract class AbstractResponse
         $this->streamingAllowed = $allowed;
 
         return $this;
+    }
+
+    /**
+     * Set whether chunk() may stream on the responses created from now on
+     *
+     * Router::dispatch() sets it while it runs, so a response a route creates follows the rule of its
+     * response, and keeps it after dispatch() ends.
+     *
+     * @internal
+     * @param bool $allowed
+     * @return bool The previous setting
+     */
+    public static function allowStreamingByDefault(bool $allowed): bool
+    {
+        $previous = self::$streamingAllowedByDefault;
+        self::$streamingAllowedByDefault = $allowed;
+
+        return $previous;
     }
 
     /**
@@ -582,7 +624,9 @@ abstract class AbstractResponse
      * Router::dispatch() decides whether the response may stream: see allowStreaming().
      *
      * The stream ends with the request, or earlier with send(), which under PHP-FPM closes the
-     * connection. Set the status code and the headers before the first call: they are sent then.
+     * connection. Set the status code, the headers and the cookies before the first call: they are
+     * sent then. code() throws after it, and later changes to the headers and the cookies are not
+     * sent, also when the response does not stream.
      *
      * @param string|null $str A piece of the body to send now
      * @return static
@@ -591,10 +635,16 @@ abstract class AbstractResponse
     public function chunk(?string $str = null): static
     {
         if (!$this->chunked) {
-            if ($this->streamingAllowed) {
-                // Check every buffer before changing anything: a stack the stream cannot pass throws here
-                $keepBottom = self::streamKeepsBottomBuffer();
+            // Check every buffer before changing anything: a stack the stream cannot pass throws here
+            $keepBottom = $this->streamingAllowed && self::streamKeepsBottomBuffer();
 
+            // A streamed response sends its headers now. One that cannot stream keeps these, so it
+            // sends the same ones later.
+            $this->chunkedHeaders = $this->headers->all();
+            $this->chunkedCookies = array_values(
+                array_map(static fn(ResponseCookie $cookie) => clone $cookie, $this->cookies->all())
+            );
+            if ($this->streamingAllowed) {
                 $this->sendHeaders();
 
                 $pending = '';

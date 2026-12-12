@@ -384,6 +384,47 @@ class RouteCollectionTest extends AbstractJaguaTestCase
     }
 
     /**
+     * addRoute() keeps a route named with the object hash of an unnamed route it adds later:
+     * both stay, and prepareNamed() reports them.
+     *
+     * @throws DuplicateRouteNameException
+     * @throws InvalidArgumentException
+     */
+    public function testAddRouteKeepsARouteNamedWithTheObjectHashOfTheAddedRoute(): void
+    {
+        $unnamed = new Route(fn() => null, '/unnamed');
+        $hash = spl_object_hash($unnamed);
+        $held = new Route(fn() => null, '/held', name: $hash);
+        $routes = new RouteCollection();
+        $routes->addRoute($held);
+        $routes->prepareNamed();
+
+        $routes->addRoute($unnamed);
+
+        $this->assertSame([$hash => $held, $hash . '#' => $unnamed], $routes->all());
+        $this->expectException(DuplicateRouteNameException::class);
+        $routes->prepareNamed();
+    }
+
+    /**
+     * Without built name keys, addRoute() keeps a route named with the object hash of the route it adds.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testAddRouteWithoutNameKeysKeepsARouteNamedWithTheObjectHash(): void
+    {
+        $unnamed = new Route(fn() => null, '/unnamed');
+        $hash = spl_object_hash($unnamed);
+        $held = new Route(fn() => null, '/held', name: $hash);
+        $routes = new RouteCollection();
+        $routes->set($hash, $held);
+
+        $routes->addRoute($unnamed);
+
+        $this->assertSame([$hash => $held, $hash . '#' => $unnamed], $routes->all());
+    }
+
+    /**
      * A key set() gives holds until the next prepareNamed(), which keys the route by its name.
      *
      * @throws InvalidArgumentException

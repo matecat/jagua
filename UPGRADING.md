@@ -25,12 +25,13 @@ To migrate:
    ```
 
 2. Rename the main class first, then the namespace prefix. The order matters: `Klein\Klein` must
-   become `Matecat\Jagua\Router` before the generic `Klein\` rule runs. Run this from the project root,
-   and adapt the directories to your layout:
+   become `Matecat\Jagua\Router` before the generic `Klein\` rule runs. The rules rewrite `Klein\`
+   only where it starts a name (`use Klein\Request`, `\Klein\Request`), so `Acme\Klein\Foo` stays.
+   Run this from the project root, and adapt the directories to your layout:
 
    ```bash
    find src tests -name '*.php' -print0 | xargs -0 perl -pi -e \
-     's/\bKlein\\Klein\b/Matecat\\Jagua\\Router/g; s/\bKlein\\/Matecat\\Jagua\\/g; s/KleinExceptionInterface/JaguaExceptionInterface/g'
+     's/(?<!\w)(?<!\w\\)Klein\\Klein\b/Matecat\\Jagua\\Router/g; s/(?<!\w)(?<!\w\\)Klein\\/Matecat\\Jagua\\/g; s/\bKleinExceptionInterface\b/JaguaExceptionInterface/g'
    ```
 
 3. Update the bare class uses that have no namespace prefix, such as `new Klein(`, `Klein::DISPATCH_NO_CAPTURE`,
@@ -57,7 +58,9 @@ registered inside `with()` runs only for the URIs under the namespace.
 registration order with the route: middleware registered before the routes runs before the route,
 and middleware registered after them runs after it. Middleware with path `*` alone is no match:
 the request answers 404 after it ran. A negated route that runs counts as a match. A custom regex
-route (`@...`) is a route like the others, not middleware.
+route (`@...`) is a route like the others, not middleware, and so is `/*`: as in klein.php, it
+matches only the URI `/*`. A route built with `count_match` false by a custom route factory runs
+like middleware: it does not take the place of the route that answers.
 
 ```php
 $router->middleware(function ($request, $response) {
@@ -216,7 +219,12 @@ frames the body. To migrate:
 - `chunk()` streams only when `dispatch()` sends the response, the capture mode is
   `DISPATCH_NO_CAPTURE` or `DISPATCH_CAPTURE_AND_PREPEND`, and the request is not HEAD;
   otherwise it locks the response and its pieces are output like any `echo`:
-  `DISPATCH_CAPTURE_AND_RETURN` returns them, and a HEAD request drops them;
+  `DISPATCH_CAPTURE_AND_RETURN` returns them, `DISPATCH_CAPTURE_AND_REPLACE` and
+  `DISPATCH_CAPTURE_AND_APPEND` make them the body, which stays locked, and a HEAD request drops
+  them; a response a route creates follows the same rule, even if it calls `chunk()` before the
+  route returns it;
+- the headers and the cookies sent are the ones the response has at the first `chunk()` call,
+  also when it does not stream: later changes are not sent (`code()` throws after it);
 - a middleware that calls `chunk()` opens the stream for the whole request: the routes that run
   after it can no longer change the status code, the headers or the body, a request that no
   route matches gets no 404 or 405, and a route that returns another response gets a
@@ -251,8 +259,9 @@ its own headers with it. To migrate:
 - a route that echoes and also sets the body gets the output first, then the body, as before;
 - code that read the output from its own buffer around `dispatch()`, with `send_response`
   false, now finds it in `$router->response()->body()`;
-- when the response is locked, the output is written after the response is sent
-  (`DISPATCH_CAPTURE_AND_RETURN` returns it);
+- when the response is locked, it keeps its body and the output goes after it, in the body
+  `send()` writes before it ends the request under PHP-FPM (`DISPATCH_CAPTURE_AND_RETURN`
+  returns it);
 - `DISPATCH_CAPTURE_AND_RETURN` now runs the `afterDispatch()` callbacks, and returns the
   output of every buffer the route left open, outermost first; `DISPATCH_CAPTURE_AND_REPLACE`
   and `DISPATCH_CAPTURE_AND_APPEND` keep it all too;
