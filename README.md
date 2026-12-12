@@ -12,7 +12,7 @@ Jagua is the maintained successor of [klein/klein](https://github.com/klein/klei
 
 **Jagua** is a fast & flexible router for PHP
 
-* Flexible regular expression routing (inspired by [Sinatra](http://www.sinatrarb.com/))
+* Flexible regular expression routing (inspired by [Sinatra](https://sinatra.run/))
 * A set of [boilerplate methods](#api) for rapidly building web apps
 * Almost no overhead => [Benchmarks](BENCHMARKS.md)
   * Benchmark framework: https://github.com/follestad/php-router-benchmark
