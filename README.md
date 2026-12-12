@@ -71,7 +71,7 @@ $router->respond(path: '/[:name]', callback: function ($request) {
 });
 ```
 
-*Example 3* - [So RESTful](http://bit.ly/g93B1s)
+*Example 3* - So RESTful!
 
 HTTP methods are case-sensitive (RFC 9110, section 9.1). A route accepts only the uppercase
 names: `respond('get', ...)` throws `InvalidArgumentException`, and a request sent with the
