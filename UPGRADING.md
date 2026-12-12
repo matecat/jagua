@@ -4,10 +4,11 @@
 
 ### Behavior Changes
 
-The default route index is now `Klein\Routes\FilterRefineRouteIndex` (Route FRP Algorithm).
+The route index is now `Klein\Routes\FilterRefineRouteIndex` (Route FRP Algorithm), the only one.
 Dispatch runs one route per request: the first one, in registration order, whose path and method
-match. The middleware runs with it. Before, every route of the deepest radix bucket with a path
-match ran.
+match. The middleware runs with it. Before, with `RadixRouteIndex`, every route of the selected
+radix bucket with a path match ran; with the 3.4.0 opt-in `FilterRefineRouteIndex`, every route
+whose path and method match ran.
 
 A route is middleware when its path is `*` or negated (`!/admin`, `!@^/admin`). A `*` route
 registered inside `with()` runs only for the URIs under the namespace.
@@ -70,8 +71,8 @@ The new index changes two more things:
 
 - A route whose path does not compile throws at dispatch on the URIs where the filter keeps it as
   a candidate. Before, it threw on the URIs whose bucket walk reached its bucket.
-- `Klein` calls `findPossibleRoutesByPrefix()` on the default index and gets one bucket.
-  `findPossibleRoutes()` returns the same candidates, keyed by registration order.
+- `FilterRefineRouteIndex` is `final` and implements no interface. `Klein` calls its
+  `findPossibleRoutes()` and `getCatchAllRoute()`, both keyed by registration ordinal.
 
 `Request` builds its headers on the first `headers()` call. The protected `Request::$headers` is
 now `?HeaderDataCollection` and stays `null` until then. A subclass that reads `$this->headers`
@@ -118,6 +119,11 @@ Route methods are case-sensitive, like the request method since 3.2.0. `respond(
 `respond(['GET', 'post'], ...)` throw `InvalidArgumentException` ("Invalid HTTP method: get (methods
 are case-sensitive)"). Before, Klein uppercased them. Write `respond('GET', '/posts', $cb)`.
 
+A `Klein` subclass that overrides `respond()` must declare `HttpMethod|string|array|null $method`:
+the old `string|array|null` is a fatal error. A subclass that defines its own `middleware()` method
+must rename it or match
+`middleware(callable $callback, HttpMethod|string|array|null $method = null): Route`.
+
 `Route::NULL_PATH_VALUE` is renamed `Route::STAR_PATH`, with no alias. The value is still `'*'`.
 Replace `Route::NULL_PATH_VALUE` with `Route::STAR_PATH`.
 
@@ -139,7 +145,7 @@ handlers. `header()` still works. Check `isLocked()` before changing the respons
 
 `Response::chunk()` now streams the response. The first call closes every output buffer and
 keeps its content, sends the status code and the headers, locks the response, then writes the
-kept content. Every call writes the body, or the string it gets, and flushes it to the client.
+kept content. Every call writes what is left of the body, then the string it gets, and flushes.
 It writes no chunk framing and no longer sets `Transfer-Encoding: chunked`: the web server
 frames the body. To migrate:
 
@@ -167,9 +173,9 @@ $klein->get('/export', function ($request, $response) {
 ```
 
 `sendHeaders()` keeps a status code set with `http_response_code()` or `header('HTTP/1.1 ...')`
-when the application never chose the code on the response: it sends no status line, and
-`code()` reports PHP's status. The application chose the code when it called `code()`, or gave
-the constructor a code other than 200. A route that sets a status with `http_response_code()`
+when the application never chose the code on the response: it sends no status line, and from
+then on `code()` reports PHP's status. The application chose the code when it called `code()`, or
+gave the constructor a code other than 200. A route that sets a status with `http_response_code()`
 and does not `exit` now gets that status even when the server buffers the output; before, it
 got 200. Code that relied on Klein resetting such a status to 200 must call `code(200)`.
 
@@ -181,7 +187,8 @@ its own headers with it. To migrate:
 - a route that echoes and also sets the body gets the output first, then the body, as before;
 - code that read the output from its own buffer around `dispatch()`, with `send_response`
   false, now finds it in `$klein->response()->body()`;
-- when the response is locked, the output is written after the response is sent;
+- when the response is locked, the output is written after the response is sent
+  (`DISPATCH_CAPTURE_AND_RETURN` returns it);
 - `DISPATCH_CAPTURE_AND_RETURN` now runs the `afterDispatch()` callbacks, and returns the
   output of every buffer the route left open, outermost first; `DISPATCH_CAPTURE_AND_REPLACE`
   and `DISPATCH_CAPTURE_AND_APPEND` keep it all too.
@@ -193,19 +200,41 @@ them must declare the same type, or a narrower one: PHP refuses the old
 around the old type for static analysis, with a cast or a `@phpstan-ignore` on `body()` or
 `code()`, can drop it.
 
-### Deprecations
+Some audit fixes change valid behavior; `CHANGELOG.md` gives the details:
 
-- `Klein\Tree\RadixRouteIndex` is deprecated and kept for one release. To get the old behavior
-  back:
+- `Request::httpMethod()` overrides a POST only from the `X-HTTP-Method-Override` header or a POST
+  or GET `_method` param, and only with a known method (M14).
+- `params()` and `param()` give a GET or POST value priority over a cookie of the same name (M15).
+- `markdown()` substitutes each `%` specifier on its own; with args, write a literal `%` as `%%`
+  (M17).
+- Two different routes with the same name throw `DuplicateRouteNameException` at the first
+  `routes()` or `getPathFor()` call (L21).
+- When an `onError()` handler throws, the response code is 500 unless the response is locked (L22).
+- The route path `"!*"` throws `InvalidArgumentException` at registration; use `"*"` (L26).
+- Cookies are sent with `SameSite=Lax`; pass `samesite: 'None'` (with `secure: true`) or
+  `samesite: ''` (L28).
+- `Validator::isLen()` counts UTF-8 characters (L29).
+- `ServiceProvider::startSession()` returns the ID of a session already active (L31).
+- `$` in a route matches only at the end of the URI: a URI ending with `"\n"` no longer matches a
+  route that ends there.
+- An optional param absent from the URI sets no named-param key: `param('x')` returns the GET or
+  POST value, or the default, instead of `''`.
 
-```php
-$klein = new Klein(radixRouteIndex: new \Klein\Tree\RadixRouteIndex());
-```
+Coming from 3.3.x, also check: `Response::json()` throws for a JSON-P prefix that is not an
+identifier path (H3); a `*` route inside `with()` now runs on the namespace and below it (H5);
+`with()` loads a route file with `require`, so a file mounted twice that declares a function or a
+class fails with "Cannot redeclare" (M8); an invalid custom regex route makes every dispatch throw
+`RoutePathCompilationException` (M10); a negated route such as `!/login` is checked on every URI.
 
-  It runs only the routes of the deepest bucket with a path match: a guard registered with a
-  shorter literal prefix (`/admin/[*:rest]`) does not run when a deeper route (`/admin/users`)
-  matches. An app that relies on such guards must not switch back, or must move the guard into a
-  check that runs for every request.
+### Removals
+
+`Klein\Tree\RadixRouteIndex`, deprecated in 3.4.0, and `Klein\Tree\IndexInterface` are removed, with
+no way back to the radix dispatch. The index is `Klein\Routes\FilterRefineRouteIndex` (it was
+`Klein\Tree\FilterRefineRouteIndex` in 3.4.0) and it is `final`. The fifth argument of the `Klein`
+constructor is now `?FilterRefineRouteIndex $routeIndex`; it was
+`?RadixRouteIndex $radixRouteIndex`. Replace
+`new Klein(radixRouteIndex: new \Klein\Tree\FilterRefineRouteIndex())` with `new Klein()`: the
+named argument `radixRouteIndex:` fails with `Error: Unknown named parameter $radixRouteIndex`.
 
 ## 3.1.0 to 3.2.0
 
