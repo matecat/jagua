@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## 4.0.0 (2026-12-12)
 
 Changes since 3.3.1. Part of them shipped in 3.4.0 (branch `release/3.x`), where `RadixRouteIndex` was still the default index.
 
