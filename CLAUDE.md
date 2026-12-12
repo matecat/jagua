@@ -65,10 +65,10 @@ composer install
 ./vendor/bin/phpunit -d memory_limit=-1 --colors=always
 
 # Run single test file
-./vendor/bin/phpunit tests/Matecat/Tests/Klein/RoutingTest.php
+./vendor/bin/phpunit tests/Matecat/Tests/Jagua/RoutingTest.php
 
 # Run single test method
-./vendor/bin/phpunit --filter testMethodName tests/Matecat/Tests/Klein/RoutingTest.php
+./vendor/bin/phpunit --filter testMethodName tests/Matecat/Tests/Jagua/RoutingTest.php
 
 # Static analysis (PHPStan level 8)
 ./vendor/bin/phpstan analyse --no-progress
@@ -79,39 +79,44 @@ XDEBUG_MODE=coverage ./vendor/bin/phpunit -d memory_limit=-1 --coverage-clover=c
 
 ## Architecture
 
-**Namespace**: `Klein\` → `src/Klein/`  
-**Tests namespace**: `Matecat\Tests\Klein\` → `tests/Matecat/Tests/Klein/`  
+**Namespace**: `Matecat\Jagua\` → `src/Jagua/`  
+**Tests namespace**: `Matecat\Jagua\Tests\` → `tests/Matecat/Tests/Jagua/`  
 **PHP**: ≥8.3, requires `ext-ctype` and `ext-fileinfo`
 
 Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatch engine rewritten.
 
 ### Core Dispatch Pipeline
 
-`Klein::dispatch()` → `filterMatchingRoutes()`:
+`Router::dispatch()` → `filterMatchingRoutes()`:
 
-1. `RadixRouteIndex::findPossibleRoutesByPrefix($uri)`: yields the radix buckets, longest literal prefix first. The dispatcher keeps the **first bucket that holds a route whose path matches** ("path first, then method"); a bucket with no path match falls back to the shorter ones. `findPossibleRoutes()` (first bucket, no path check) is kept for `IndexInterface` but not used by dispatch.
-2. `RadixRouteIndex::getCatchAllRoute()`: routes with no indexable prefix (wildcards, custom regex, negated routes, namespaced `*`), always checked
+1. `findPossibleRoutes($uri)` on the index, `FilterRefineRouteIndex`: every route whose path can match (one `preg_grep()`), in registration order.
+2. `getCatchAllRoute()` on the index: wildcards, custom regex, negated routes, namespaced `*`; always checked
 3. Static routes use `===`; dynamic routes compile regex lazily via `Route::getCompiledRegex()` and `preg_match`
 4. Method checked only after the path matched (`matchesMethod()`, HEAD inherits GET handlers); a path match with another method gives 405 with `Allow`
+5. Of the routes whose path and method match, every middleware runs (`Route::$isMiddleware`: path `*`, also in a namespace, or negated), as does every route a custom factory built with `count_match` false, and only the first of the other routes; `skipThis()` hands the request to the next one.
 
 ### Key Classes
 
 | Class | Role |
 |---|---|
-| `Klein` | Main router — `respond()` registers routes, `dispatch()` runs them |
-| `RadixRouteIndex` | Radix tree: indexes routes by longest literal prefix; DFS traversal at dispatch |
-| `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`) computed at construction |
+| `Router` | Main router: `respond()` registers routes, `middleware()` registers `*` routes, `dispatch()` runs them |
+| `FilterRefineRouteIndex` | The route index (4.0.0): stores route paths; one `preg_grep()` per dispatch keeps the candidates |
+| `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`, `$isMiddleware`) computed at construction |
 | `RouteRegexCompiler` | Static utility — compiles route path syntax to regex |
 | `AbstractRouteFactory` | Factory pattern for `Route` creation; `RouteFactory` adds namespace support |
 | `Request` / `Response` | HTTP primitives wrapping superglobals |
 | `ServiceProvider` | DI container passed to route callbacks |
 | `Validator` | Chainable input validation |
 
-### Radix Tree Internals (`Tree/RadixRouteIndex.php`)
+### Route FRP Internals (`Routes/FilterRefineRouteIndex.php`)
 
-- **Registration**: extracts longest literal prefix before first dynamic token (`[`, `(`, `.`, `?`, `+`, `*`, `{`); pure-wildcard, custom-regex, negated (`!...`) and namespaced `*` routes go to catch-all bucket (always checked)
-- **Parent links**: routes stored under their prefix AND all ancestor prefixes (PHP array references), so `/api/v3/` routes reachable when URI matches `/api/v3/projects/42`
-- **Dispatch**: tokenizes URI, yields every non-empty bucket from the longest prefix down to `/`, collects via DFS (≤130K routes) or `array_walk_recursive` (larger sets); `Klein::filterMatchingRoutes()` stops at the first bucket with a path match
+- **Registration**: the path `*` (as declared: `/*` is a plain path), custom-regex, negated (`!...`) and namespaced `*` routes go to the catch-all set (always checked); every other route appends `namespace . originalPath` to `$paths` and the `Route` to `$filterable` (same keys)
+- **Dispatch**: key = first 12 URI segments + `/`, prepended to every path; one `preg_grep()` with the pattern for that depth (13 patterns, static cache) keeps routes whose segments equal the URI segment or are a plain param; routes it cannot read segment by segment are kept for the refine step
+- **Prefix groups**: from the second search on, `preg_grep()` reads only the paths whose literal prefix (leading whole literal segments, `api/v3/`) is a prefix of the URI segments; the second search builds the groups, so a single dispatch per request pays nothing
+- **Fallbacks**: a PCRE error or a key over 1024 bytes returns every filterable route
+- **Guard**: `PIECES` mirrors the `RouteRegexCompiler` syntax; `FilterRefineRouteIndexTest` witnesses and `DifferentialMatcherTest` must pass after any syntax change. Details: `docs/routing-architecture.md`, "Route FRP Algorithm"
+
+`RadixRouteIndex` (radix tree by longest literal prefix) was the index until 3.x; it was removed in 4.0.0.
 
 ### Route Syntax
 
@@ -127,4 +132,4 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 
 ### PHPStan
 
-Level 8. Config in `phpstan.neon`. Scans `src/` only. Strict exception checking enabled (`missingCheckedExceptionInThrows`, `tooWideThrowType`). `tests/functions-bootstrap.php` scanned for stubs, excluded from analysis.
+Level 8. Config in `phpstan.neon`. Analyses `src/` and `tests/`. Strict exception checking enabled (`missingCheckedExceptionInThrows`, `tooWideThrowType`). `tests/functions-bootstrap.php` scanned for stubs, excluded from analysis.

@@ -1,15 +1,16 @@
-# Klein.php
+# Jagua
 
-[![Tests](https://github.com/matecat/klein.php/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/klein.php/actions/workflows/tests.yml)
-[![license](https://img.shields.io/github/license/matecat/klein.php.svg)]()
-[![Packagist](https://img.shields.io/packagist/v/matecat/klein.svg)]()
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=matecat_klein.php&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=matecat_klein.php)
-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=matecat_klein.php&metric=coverage)](https://sonarcloud.io/summary/new_code?id=matecat_klein.php)
-[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_klein.php&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_klein.php)
-[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_klein.php&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_klein.php)
+Jagua is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP 8.3+, formerly published as `matecat/klein`.
 
-**klein.php** is a fast & flexible router for PHP
-**klein.php** is a fast & flexible router for PHP
+[![Tests](https://github.com/matecat/jagua/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/jagua/actions/workflows/tests.yml)
+[![license](https://img.shields.io/github/license/matecat/jagua.svg)]()
+[![Packagist](https://img.shields.io/packagist/v/matecat/jagua.svg)]()
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=coverage)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+
+**Jagua** is a fast & flexible router for PHP
 
 * Flexible regular expression routing (inspired by [Sinatra](http://www.sinatrarb.com/))
 * A set of [boilerplate methods](#api) for rapidly building web apps
@@ -25,14 +26,14 @@ The primary goal of this fork is to enable and support PHP 8.3 while preserving 
 ## Getting started
 
 1. PHP >= 8.3 is required
-2. Install Klein using [Composer](#composer-installation) (recommended) or manually
+2. Install Jagua using [Composer](#composer-installation) (recommended) or manually
 3. Setup [URL rewriting](https://gist.github.com/874000) so that all requests are handled by **index.php**
-4. (Optional) Throw in some [APC](http://pecl.php.net/package/APC) for good measure
+4. (Optional) Enable [OPcache](https://www.php.net/manual/en/book.opcache.php) for good measure
 
 ## Composer Installation
 
 1. Get [Composer](http://getcomposer.org/)
-2. Require Klein with `php composer.phar require klein/klein`
+2. Require Jagua with `php composer.phar require matecat/jagua`
 3. Add the following to your application's main PHP file: `require 'vendor/autoload.php';`
 
 ## Example
@@ -43,19 +44,21 @@ The primary goal of this fork is to enable and support PHP 8.3 while preserving 
 <?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-$klein = new \Klein\Klein();
+$router = new \Matecat\Jagua\Router();
 
-$klein->respond('GET', '/hello-world', function () {
+$router->respond('GET', '/hello-world', function () {
     return 'Hello World!';
 });
 
-$klein->dispatch();
+$router->dispatch();
 ```
 
 *Example 1* - Respond to all requests
 
 ```php
-$klein->respond(callback: function () {
+// A route with no path ('*') runs on every request. It is middleware: when no other
+// route matches, the body is still sent, but the status is 404.
+$router->respond(callback: function () {
     return 'All the things';
 });
 ```
@@ -63,25 +66,36 @@ $klein->respond(callback: function () {
 *Example 2* - Named parameters
 
 ```php
-$klein->respond(path: '/[:name]', callback: function ($request) {
+$router->respond(path: '/[:name]', callback: function ($request) {
     return 'Hello ' . $request->name;
 });
 ```
 
 *Example 3* - [So RESTful](http://bit.ly/g93B1s)
 
+HTTP methods are case-sensitive (RFC 9110, section 9.1). A route accepts only the uppercase
+names: `respond('get', ...)` throws `InvalidArgumentException`, and a request sent with the
+method `get` matches no `GET` route. Pass a `Matecat\Jagua\HttpMethod` case as the method: the case
+is always right, and the IDE and PHPStan flag a typo such as `HttpMethod::GETT`.
+
 ```php
-$klein->respond(method: 'GET', path: '/posts', callback: $callback);
-$klein->respond('POST', '/posts', $callback);
-$klein->respond('PUT', '/posts/[i:id]', $callback);
-$klein->respond('DELETE', '/posts/[i:id]', $callback);
-$klein->respond('OPTIONS', null, $callback);
+use Matecat\Jagua\HttpMethod;
+
+$router->respond(method: HttpMethod::GET, path: '/posts', callback: $callback);
+$router->respond(HttpMethod::POST, '/posts', $callback);
+$router->respond(HttpMethod::PUT, '/posts/[i:id]', $callback);
+$router->respond(HttpMethod::DELETE, '/posts/[i:id]', $callback);
+$router->respond(HttpMethod::OPTIONS, null, $callback); // null path = '*' (middleware)
 
 // To match multiple request methods:
-$klein->respond(array('POST','GET'), $route, $callback);
+$router->respond([HttpMethod::POST, HttpMethod::GET], $route, $callback);
+
+// A plain uppercase string works too, alone or mixed with cases
+$router->respond('GET', '/about', $callback);
+$router->respond([HttpMethod::PUT, 'PATCH'], '/posts/[i:id]', $callback);
 
 // Or you might want to handle the requests in the same place
-$klein->respond(path: '/posts/[create|edit:action]?/[i:id]?', callback: function ($request, $response) {
+$router->respond(path: '/posts/[create|edit:action]?/[i:id]?', callback: function ($request, $response) {
     switch ($request->action) {
         //
     }
@@ -91,22 +105,21 @@ $klein->respond(path: '/posts/[create|edit:action]?/[i:id]?', callback: function
 *Example 4* - Sending objects / files
 
 ```php
-$klein->respond(callback: function ($request, $response, $service) {
-    $service->xml = function ($object) {
-        // Custom xml output function
-    }
-    $service->csv = function ($object) {
-        // Custom csv output function
-    }
-});
-
-$klein->respond(path: '/report.[xml|csv|json:format]?', callback: function ($request, $response, $service) {
+$router->respond(path: '/report.[xml|csv|json:format]?', callback: function ($request, $response) use ($report) {
     // Get the format or fallback to JSON as the default
-    $send = $request->param('format', 'json');
-    $response->$send($report);
+    switch ($request->param('format', 'json')) {
+        case 'xml':
+            $response->header('Content-Type', 'application/xml')->body(toXml($report)); // your own function
+            break;
+        case 'csv':
+            $response->header('Content-Type', 'text/csv')->body(toCsv($report)); // your own function
+            break;
+        default:
+            $response->json($report);
+    }
 });
 
-$klein->respond(path: '/report/latest', callback: function ($request, $response, $service) {
+$router->respond(path: '/report/latest', callback: function ($request, $response, $service) {
     $response->file('/tmp/cached_report.zip');
 });
 ```
@@ -114,35 +127,27 @@ $klein->respond(path: '/report/latest', callback: function ($request, $response,
 *Example 5* - All together
 
 ```php
-$klein->respond(callback: function ($request, $response, $service, $app) use ($klein) {
-    // Handle exceptions => flash the message and redirect to the referrer
-    $klein->onError(function ($klein, $err_msg) {
-        $klein->service()->flash($err_msg);
-        $klein->service()->back();
-    });
-
-    // The fourth parameter can be used to share scope and global objects
-    $app->db = new PDO(...);
-
-    // $app also can store lazy services, e.g. if you don't want to
-    // instantiate a database connection on every response
-    $app->register('db', function() {
-        return new PDO(...);
-    });
+// Handle exceptions => flash the message and redirect to the referrer
+$router->onError(function ($router, $err_msg) {
+    $router->service()->flash($err_msg);
+    $router->service()->back();
 });
 
-$klein->respond('POST', '/users/[i:id]/edit', function ($request, $response, $service, $app) {
+// $app stores lazy services, e.g. if you don't want to
+// open a database connection on every request
+$router->app()->register('db', function () {
+    return new PDO($dsn, $user, $password);
+});
+
+$router->respond('POST', '/users/[i:id]/edit', function ($request, $response, $service, $app) {
     // Quickly validate input parameters
     $service->validateParam('username', 'Please enter a valid username')->isLen(5, 64)->isChars('a-zA-Z0-9-');
     $service->validateParam('password')->notNull();
 
-    $app->db->query(...); // etc.
+    $app->db->query($sql); // etc.
 
-    // Add view properties and helper methods
+    // Add view properties
     $service->title = 'foo';
-    $service->escape = function ($str) {
-        return htmlentities($str); // Assign view helpers
-    };
 
     $service->render('myview.phtml');
 });
@@ -154,13 +159,13 @@ $klein->respond('POST', '/users/[i:id]/edit', function ($request, $response, $se
 ## Route namespaces
 
 ```php
-$klein->with('/users', function () use ($klein) {
+$router->with('/users', function () use ($router) {
 
-    $klein->respond('GET', '/?', function ($request, $response) {
+    $router->respond('GET', '/?', function ($request, $response) {
         // Show all users
     });
 
-    $klein->respond('GET', '/[:id]', function ($request, $response) {
+    $router->respond('GET', '/[:id]', function ($request, $response) {
         // Show a single user
     });
 
@@ -168,11 +173,11 @@ $klein->with('/users', function () use ($klein) {
 
 foreach(array('projects', 'posts') as $controller) {
     // Include all routes defined in a file under a given namespace
-    $klein->with("/$controller", "controllers/$controller.php");
+    $router->with("/$controller", "controllers/$controller.php");
 }
 ```
 
-Included files are run in the scope of Klein (`$klein`) so all Klein
+Included files are run in the scope of the router (`$router`) so all Router
 methods/properties can be accessed with `$this`
 
 _Example file for: "controllers/projects.php"_
@@ -190,18 +195,14 @@ first use.
 
 ``` php
 <?php
-$klein->respond(callback: function ($request, $response, $service, $app) {
-    $app->register('lazyDb', function() {
-        $db = new stdClass();
-        $db->name = 'foo';
-        return $db;
-    });
+$router->app()->register('lazyDb', function () {
+    $db = new stdClass();
+    $db->name = 'foo';
+    return $db;
 });
 
-//Later
-
-$klein->respond('GET', '/posts', function ($request, $response, $service, $app) {
-    // $db is initialised on first request
+$router->respond('GET', '/posts', function ($request, $response, $service, $app) {
+    // $db is initialised on first use
     // all subsequent calls will use the same instance
     return $app->lazyDb->name;
 });
@@ -259,15 +260,33 @@ Some more complicated examples
     /output.[xml|json:format]? // Matches "/output", "output.xml", "output.json"
     /[:controller]?/[:action]? // Matches the typical /controller/action format
 
-**Note** - *all* routes that match the request URI are called - this
-allows you to incorporate complex conditional logic such as user
-authentication or view layouts. e.g. as a basic example, the following
-code will wrap other routes with a header and footer
+**Note** - one route answers a request: the first one, in registration
+order, whose path and method match. Register the more specific route first
+(`/users/new` before `/users/[:name]`). A route can hand the request to the
+next matching route with `$router->skipThis()`.
+
+Middleware is different: it runs on every request it matches, with that
+route, in registration order. Use it for logic shared by many routes, such
+as user authentication or view layouts. A negated route (the `!` operator,
+described just below) is middleware too. A negated route that runs counts as a
+match, so a negated guard such as `!/login` makes an unknown URI answer 200
+instead of 404; for a guard that keeps the 404, use `middleware()`. As a basic
+example, the following code will wrap other routes with a header and footer
 
 ```php
-$klein->respond(path: '*', callback: function ($request, $response, $service) { $service->render('header.phtml'); });
+$router->middleware(function ($request, $response, $service) { $service->render('header.phtml'); });
 //other routes
-$klein->respond(path: '*', callback: function ($request, $response, $service) { $service->render('footer.phtml'); });
+$router->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
+```
+
+`middleware($callback)` is the same as `respond(path: '*', callback: $callback)`.
+
+```php
+// A guard for every URI under /admin
+$router->with('/admin', function ($router) {
+    $router->middleware(function ($request, $response) { /* check the session */ });
+    $router->respond('GET', '/users', $callback);
+});
 ```
 
 Routes automatically match the entire request URI. If you need to match
@@ -276,22 +295,21 @@ negate a route, use the `!` operator
 
 ```php
 // Match all requests that end with '.json' or '.csv'
-$klein->respond(path: '@\.(json|csv)$', ...
+$router->respond(path: '@\.(json|csv)$', ...
 
 // Match all requests that _don't_ start with /admin
-$klein->respond(path: '!@^/admin/', ...
+$router->respond(path: '!@^/admin/', ...
 ```
+
+A custom regex route (`@...`) is a plain route, so it answers only when it is
+the first route that matches; a negated route (`!...`) is middleware.
 
 ## Views
 
-You can send properties or helpers to the view by assigning them
+You can send properties to the view by assigning them
 to the `$service` object, or by using the second arg of `$service->render()`
 
 ```php
-$service->escape = function ($str) {
-    return htmlentities($str);
-};
-
 $service->render('myview.phtml', array('title' => 'My View'));
 
 // Or just: $service->title = 'My View';
@@ -308,16 +326,42 @@ Views are compiled and run in the scope of `$service` so all service methods can
 ```php
 $this->render('partial.html')           // Render partials
 $this->sharedData()->get('myvar')       // Access stored service variables
-echo $this->query(array('page' => 2))   // Modify the current query string
+echo $this->request->query(array('page' => 2))   // The current URI with a modified query string
 ```
 
 ## API
 
-Below is a list of the public methods in the common classes you will most likely use. For a more formal source
-of class/method documentation, please see the [PHPdoc generated documentation](http://klein.github.io/klein.php/docs/).
+Below is a list of the public methods in the common classes you will most likely use. For the full signatures and
+the exceptions they throw, see the docblocks in `src/Jagua/`.
 
 ```php
+$router->
+    respond($method = null, $path = '*', $callback = null)  // Add a route; $method: an HttpMethod case, an uppercase name, or a list of them
+    get($path = '*', $callback = null)              // Same as respond('GET', ...); also post, put, delete, head, options, patch
+    middleware($callback, $method = null)           // Add a callback that runs on every request it matches (respond($method, '*', $callback))
+    with($namespace, $routes)                       // Add the routes of a callable or of a file under a namespace
+    dispatch($request = null, $response = null, $send_response = true, $capture = Router::DISPATCH_NO_CAPTURE) // Run the matching routes
+    routes()                                        // Return the route collection, named routes keyed by name
+    getPathFor($route_name, $params = null, $flatten_regex = true) // Build the path of a named route
+    request()                                       // Return the request
+    response()                                      // Return the response
+    service()                                       // Return the service provider
+    app()                                           // Return the app
+    onError($callback)                              // Handle an exception: callback($router, $message, $exception_class, $exception)
+    onHttpError($callback)                          // Handle an HTTP error: callback($code, $router, $matched, $methods_matched, $http_exception)
+    afterDispatch($callback)                        // Run a callback after the dispatch: callback($router)
+    skipThis()                                      // Hand the request to the next matching route
+    skipRemaining()                                 // Run no more routes for this request
+    abort($code = null)                             // Stop the dispatch; with $code, answer with that HTTP error
+
+// Route callbacks receive, in order:
+//     $request, $response, $service, $app, $router, $matched (RouteCollection), $methods_matched (string[])
+// dispatch() capture modes, for the route output (echo):
+//     Router::DISPATCH_NO_CAPTURE (default; same as PREPEND), DISPATCH_CAPTURE_AND_RETURN,
+//     DISPATCH_CAPTURE_AND_REPLACE, DISPATCH_CAPTURE_AND_PREPEND, DISPATCH_CAPTURE_AND_APPEND
+
 $request->
+    Request::createFromGlobals()        // Build a request from $_GET, $_POST, $_COOKIE, $_SERVER and $_FILES
     id($hash = true)                    // Get a unique ID for the request
     paramsGet()                         // Return the GET parameter collection
     paramsPost()                        // Return the POST parameter collection
@@ -327,17 +371,18 @@ $request->
     headers()                           // Return the headers collection
     files()                             // Return the files collection
     body()                              // Get the request body
-    params()                            // Return all parameters
-    params($mask = null)                // Return all parameters that match the mask array - extract() friendly
-    param($key, $default = null)        // Get a request parameter (get, post, named)
+    params()                            // Return all parameters (cookies, GET, POST, named; the last one wins)
+    params($mask = null, $fill_with_nulls = true)   // Return the parameters in the mask array - extract() friendly
+    param($key, $default = null)        // Get a request parameter (named, post, get, cookie)
     isSecure()                          // Was the request sent via HTTPS?
     ip()                                // Get the request IP
     userAgent()                         // Get the request user agent
     uri()                               // Get the request URI
     pathname()                          // Get the request pathname
-    method()                            // Get the request method
-    method($method)                     // Check if the request method is $method, i.e. method('post') => true
-    query($key, $value = null)          // Get, add to, or modify the current query string
+    httpMethod()                        // Get the request method
+    httpMethod($is)                     // Check the request method, i.e. httpMethod('post') => true (case-insensitive)
+    query($key, $value = null)          // Return the current URI with $key set to $value in its query string
+    query($arr)                         // Return the current URI with the entries of $arr set in its query string
     <param>                             // Get / Set (if assigned a value) a request parameter
 
 $response->
@@ -353,47 +398,48 @@ $response->
     requireUnlocked()                               // Require that a response is unlocked
     lock()                                          // Lock the response from further modification
     unlock()                                        // Unlock the response
-    sendHeaders($override = false)                  // Send the HTTP response headers
+    sendHeaders($cookies_also = true, $override = false)  // Send the HTTP response headers (and the cookies)
     sendCookies($override = false)                  // Send the HTTP response cookies
     sendBody()                                      // Send the response body's content
-    send()                                          // Send the response and lock it
+    send($override = false)                         // Send the response and lock it
     isSent()                                        // Check if the response has been sent
-    chunk($str = null)                              // Enable response chunking (see the wiki)
-    header($key, $value = null)                     // Set a response header
-    cookie($key, $value = null, $expiry = null)     // Set a cookie
-    cookie($key, null)                              // Remove a cookie
+    chunk($str = null)                              // Stream: the first call sends the headers and locks the response; each call sends the body and $str now
+    isChunked()                                     // Check if chunk() has started streaming
+    header($key, $value)                            // Set a response header
+    cookie($key, $value = null, $expiry = 0)        // Set a cookie ($expiry 0: session cookie; null: 30 days); also $path, $domain, $secure, $httponly, $samesite
+    cookie($key, '', time() - 3600)                 // Remove a cookie
     noCache()                                       // Tell the browser not to cache the response
-    redirect($url, $code = 302)                     // Redirect to the specified URL
+    redirect($url, $code = 302)                     // Redirect to the specified URL and lock the response
     dump($obj)                                      // Dump an object
-    file($path, $filename = null)                   // Send a file
+    file($path, $filename = null, $mimetype = null) // Send a file
     json($object, $jsonp_prefix = null)             // Send an object as JSON or JSONP by providing padding prefix
 
 $service->
     sharedData()                                    // Return the shared data collection
     startSession()                                  // Start a session and return its ID
-    flash($msg, $type = 'info', $params = array()   // Set a flash message
+    flash($msg, $type = 'info', $params = array())  // Set a flash message
+    flashInfo($msg, $params = array())              // Set an 'info' flash message
     flashes($type = null)                           // Retrieve and clears all flashes of $type
-    markdown($str, $args)                           // Return a string formatted with markdown
-    escape($str)                                    // Escape a string
+    markdown($str, $args = array())                 // Return a string formatted with markdown (the input is HTML-escaped)
+    escape($str, $flags = ENT_QUOTES)               // Escape a string
     refresh()                                       // Redirect to the current URL
     back()                                          // Redirect to the referer
-    query($key, $value = null)                      // Modify the current query string
-    query($arr)
-    layout($layout)                                 // Set the view layout
+    layout($layout = null)                          // Get the view layout, or set it to the passed value
     yieldView()                                     // Call inside the layout to render the view content
-    render($view, $data = array())                  // Render a view or partial (in the scope of $response)
-    partial($view, $data = array())                 // Render a partial without a layout (in the scope of $response)
+    render($view, $data = array())                  // Render a view or partial (in the scope of $service)
+    partial($view, $data = array())                 // Render a partial without a layout (in the scope of $service)
     addValidator($method, $callback)                // Add a custom validator method
     validate($string, $err = null)                  // Validate a string (with a custom error message)
-    validateParam($param, $err = null)                  // Validate a param
-    <callback>($arg1, ...)                          // Call a user-defined helper
-    <property>                                      // Get a user-defined property
+    validateParam($param, $err = null)              // Validate a param
+    <property>                                      // Get / Set a shared data value
 
 $app->
-    <callback>($arg1, ...)                          //Call a user-defined helper
+    register($name, $closure)                       // Register a lazy service: built on first use, then shared
+    <name>                                          // Get a registered service
+    <name>($arg1, ...)                              // Same, the first time builds it with the args (passed as one array)
 
 $validator->
-    notNull()                           // The string must not be null
+    notNull()                           // The string must not be null or empty
     isLen($length)                      // The string must be the exact length
     isLen($min, $max)                   // The string must be between $min and $max length (inclusive)
     isInt()                             // Check for a valid integer
@@ -401,12 +447,13 @@ $validator->
     isEmail()                           // Check for a valid email
     isUrl()                             // Check for a valid URL
     isIp()                              // Check for a valid IP
+    isRemoteIp()                        // Check for a valid public IP (no private or reserved range)
     isAlpha()                           // Check for a-z (case insensitive)
     isAlnum()                           // Check for alphanumeric characters
     contains($needle)                   // Check if the string contains $needle
     isChars($chars)                     // Validate against a character list
-    isRegex($pattern, $modifiers = '')  // Validate against a regular expression
-    notRegex($pattern, $modifiers ='')
+    isRegex($pattern)                   // Validate against a regular expression, delimiters and modifiers included: isRegex('/^a/i')
+    notRegex($pattern)                  // The string must not match the regular expression
     is<Validator>()                     // Validate against a custom validator
     not<Validator>()                    // The validator can't match
     <Validator>()                       // Alias for is<Validator>()
@@ -414,7 +461,7 @@ $validator->
 
 ## Unit Testing
 
-Unit tests are a crucial part of developing a routing engine such as Klein.
+Unit tests are a crucial part of developing a routing engine such as Jagua.
 Added features or bug-fixes can have adverse effects that are hard to find
 without a lot of testing, hence the importance of unit testing.
 
@@ -422,9 +469,9 @@ This project uses [PHPUnit](https://github.com/sebastianbergmann/phpunit/) as
 its unit testing framework.
 
 The tests all live in `/tests` and each test extends an abstract class
-`AbstractKleinTest`
+`AbstractJaguaTestCase`
 
-To test the project, simply run `php composer.phar install --dev` to download
+To test the project, simply run `php composer.phar install` to download
 a common version of PHPUnit with composer and run the tests from the main
 directory with `./vendor/bin/phpunit`
 
@@ -434,18 +481,25 @@ See the [contributing guide](CONTRIBUTING.md) for more info
 
 ## More information
 
-See the [wiki](https://github.com/klein/klein.php/wiki) for more information
+See the original project's [wiki](https://github.com/klein/klein.php/wiki) for more information (written for klein 2.x)
 
-## Contributors
+## Maintainer
 
 - [Domenico Lupinetti](https://github.com/Ostico)
-- [Trevor N. Suarez](https://github.com/Rican7)
+
+## Credits
+
+Jagua started as a fork of [klein.php](https://github.com/klein/klein.php), created by
+[Chris O'Hara](https://github.com/chriso) and refactored for version 2 by
+[Trevor N. Suarez](https://github.com/Rican7). Thanks to them and to every klein.php contributor.
 
 ## License
 
 (MIT License)
 
 Copyright (c) 2010 Chris O'Hara <cohara87@gmail.com>
+
+Copyright (c) 2025-2026 Domenico Lupinetti <ostico@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 

@@ -1,0 +1,1812 @@
+[
+    {
+        "method": null,
+        "namespace": "",
+        "path": "*"
+    },
+    {
+        "method": "OPTIONS",
+        "namespace": "",
+        "path": "*"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/signin"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/manage"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/analyze/[:project_name]/[i:pid]-[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/jobanalysis/[i:pid]-[i:jid]-[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/revise-summary/[i:jid]-[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/activityLog/[i:id_project]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/context-preview/[i:id_project]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/utils/xliff-to-target"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/translate/[:project_name]/[:lang_pair]/[i:jid]-?[i:split]?-[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/revise/[:project_name]/[:lang_pair]/[i:jid]-?[i:split]?-[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/revise2/[:project_name]/[:lang_pair]/[i:jid]-?[i:split]?-[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/webhooks/outsource/success"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/webhooks/outsource/failure"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v1/jobs/[:id_job]/[:password]/stats"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v1/projects/[:id_project]/[:password]",
+        "path": "/creation_status"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v1/new"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/urls"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/jobs/[:id_job]/merge"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/jobs/[:id_job]/[:job_password]/split/[:num_split]/check"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/jobs/[:id_job]/[:job_password]/split/[:num_split]/apply"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/creation_status"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/completion_status"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/due_date"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/due_date"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/due_date"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/cancel"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/archive"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/active"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/r2"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/analysis/status"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/projects/[:id_project]/[:password]",
+        "path": "/change-name"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/activity",
+        "path": "/project/[:id_project]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/activity",
+        "path": "/project/[:id_project]/[:password]/last"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/activity",
+        "path": "/job/[:id_job]/[:password]/last"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/comments"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/quality-report"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/quality-report/general"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/translator"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/translator"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/translation-issues"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/translation-versions"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/revise/segments/[:id_segment]/translation-versions"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-versions"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-versions/[:version_number]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues/[:id_issue]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues/[:id_issue]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues/[:id_issue]/comments"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues/[:id_issue]/comments"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments/status"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/segments-filter"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/cancel"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/archive"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/jobs/[:id_job]/[:password]",
+        "path": "/active"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/glossaries",
+        "path": "/check/"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/glossaries",
+        "path": "/import/"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/glossaries",
+        "path": "/import/status/[:uuid]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/glossaries",
+        "path": "/export/"
+    },
+    {
+        "method": "HEAD",
+        "namespace": "",
+        "path": "/api/v2/ping"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v2/user/[:user_api_key]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v2/keys/list"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v2/engines/list"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/teams",
+        "path": ""
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/teams",
+        "path": ""
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v2/teams",
+        "path": "/[i:id_team]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/teams",
+        "path": "/[i:id_team]/members"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/teams",
+        "path": "/[i:id_team]/members"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v2/teams",
+        "path": "/[i:id_team]/members/[i:uid_member]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v2/teams",
+        "path": "/[i:id_team]/projects/[i:id_project]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/teams",
+        "path": "/[i:id_team]/projects/[i:id_project]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/teams",
+        "path": "/[i:id_team]/projects/[:project_name]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/languages",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/files",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/payable_rate",
+        "path": "/schema"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/payable_rate",
+        "path": "/validate"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/payable_rate",
+        "path": ""
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v2/payable_rate",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v2/payable_rate",
+        "path": "/[:id]"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v2/payable_rate",
+        "path": "/[:id]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v2/payable_rate",
+        "path": "/[:id]"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v2/change-password"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v2/original/[:id_job]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v2/translation/[:id_job]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v2/xliff/[:id_job]/[:password]/[:filename]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v2/tmx/[:id_job]/[:password]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "",
+        "path": "/api/v2/user"
+    },
+    {
+        "method": "PUT",
+        "namespace": "",
+        "path": "/api/v2/user/metadata"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/projects",
+        "path": "/analysis/status/[i:id_project]/[:password]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[i:id_project]/[:password]",
+        "path": "/cancel"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[i:id_project]/[:password]",
+        "path": "/delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[i:id_project]/[:password]",
+        "path": "/archive"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[i:id_project]/[:password]",
+        "path": "/active"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/quality-report/segments"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/files"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/file/[i:id_file]/instructions"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/file/[i:id_file]/[:id_file_parts]/instructions"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/file/[i:id_file]/instructions"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/metadata"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/translation"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/xliff"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/tmx"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/warnings"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/cancel"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/archive"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/active"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/segment/disable/[i:id_segment]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[i:id_job]/[:password]",
+        "path": "/segment/enable/[i:id_segment]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/teams",
+        "path": "/[i:id_team]/projects"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v3/word-count/raw"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/jobs/[i:id_job]/[:password]/[:source_page]/issue-report/segments"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v3/feedback"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v3/qr/download"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/qa_model_template",
+        "path": "/schema"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/qa_model_template",
+        "path": "/validate"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/qa_model_template",
+        "path": ""
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/qa_model_template",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/qa_model_template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/qa_model_template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v3/qa_model_template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/payable_rate",
+        "path": "/schema"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/payable_rate",
+        "path": "/validate"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/payable_rate",
+        "path": ""
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/payable_rate",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/payable_rate",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/payable_rate",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v3/payable_rate",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/tm-keys",
+        "path": "/list"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/projects/[i:id_project]/[:password]/segment-analysis"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/jobs/[i:id_job]/[:password]/segment-analysis"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v3/create-key"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/lara/[i:engineId]",
+        "path": "/glossaries"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/deepl/[:engineId]",
+        "path": "/glossaries"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/deepl/[:engineId]",
+        "path": "/glossaries"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/deepl/[:engineId]",
+        "path": "/glossaries/[:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/deepl/[:engineId]",
+        "path": "/glossaries/[:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/deepl/[:engineId]",
+        "path": "/glossaries/[:id]/entries"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/project-template",
+        "path": "/schema"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/project-template",
+        "path": "/?"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/project-template",
+        "path": "/?"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/project-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v3/project-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/project-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/xliff-config-template",
+        "path": "/schema"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/xliff-config-template",
+        "path": "/?"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/xliff-config-template",
+        "path": "/?"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/xliff-config-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v3/xliff-config-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/xliff-config-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/filters-config-template",
+        "path": "/schema"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/filters-config-template",
+        "path": "/?"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/filters-config-template",
+        "path": "/?"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/filters-config-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v3/filters-config-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/filters-config-template",
+        "path": "/[i:id]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/context-url",
+        "path": "/schema"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/context-url",
+        "path": "/[i:id_project]/[:password]/project"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/context-url",
+        "path": "/[i:id_project]/[:password]/file"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/context-url",
+        "path": "/[i:id_project]/[:password]/segment"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/urls"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/jobs/[:id_job]/merge"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/jobs/[:id_job]/[:job_password]/split/[:num_split]/check"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/jobs/[:id_job]/[:job_password]/split/[:num_split]/apply"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/creation_status"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/completion_status"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/due_date"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/due_date"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/due_date"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/cancel"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/archive"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/active"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/r2"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/analysis/status"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/projects/[:id_project]/[:password]",
+        "path": "/change-name"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/activity",
+        "path": "/project/[:id_project]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/activity",
+        "path": "/project/[:id_project]/[:password]/last"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/activity",
+        "path": "/job/[:id_job]/[:password]/last"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/comments"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/quality-report"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/quality-report/general"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/translator"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/translator"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/translation-issues"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/translation-versions"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/revise/segments/[:id_segment]/translation-versions"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-versions"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-versions/[:version_number]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues/[:id_issue]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues/[:id_issue]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues/[:id_issue]/comments"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments/[:id_segment]/translation-issues/[:id_issue]/comments"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments/status"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/segments-filter"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/cancel"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/archive"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/jobs/[:id_job]/[:password]",
+        "path": "/active"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/glossaries",
+        "path": "/check/"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/glossaries",
+        "path": "/import/"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/glossaries",
+        "path": "/import/status/[:uuid]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/glossaries",
+        "path": "/export/"
+    },
+    {
+        "method": "HEAD",
+        "namespace": "",
+        "path": "/api/v3/ping"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/user/[:user_api_key]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/keys/list"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/engines/list"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/original/[:id_job]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/translation/[:id_job]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/xliff/[:id_job]/[:password]/[:filename]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/SDLXLIFF/[:id_job]/[:password]/[:filename]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/tmx/[:id_job]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/v3/TMX/[:id_job]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/teams",
+        "path": ""
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/teams",
+        "path": ""
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v3/teams",
+        "path": "/[i:id_team]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/v3/teams",
+        "path": "/[i:id_team]/members"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/teams",
+        "path": "/[i:id_team]/members"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/v3/teams",
+        "path": "/[i:id_team]/members/[i:uid_member]"
+    },
+    {
+        "method": "PUT",
+        "namespace": "/api/v3/teams",
+        "path": "/[i:id_team]/projects/[i:id_project]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/teams",
+        "path": "/[i:id_team]/projects/[i:id_project]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/teams",
+        "path": "/[i:id_team]/projects/[:project_name]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/languages",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/files",
+        "path": ""
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v3/change-password"
+    },
+    {
+        "method": "PUT",
+        "namespace": "",
+        "path": "/api/v3/user"
+    },
+    {
+        "method": "PUT",
+        "namespace": "",
+        "path": "/api/v3/user/metadata"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v3/tmx/import"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/v3/tmx/export"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/webhooks/gdrive/open"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/gdrive/oauth/response"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/gdrive/list"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/gdrive/change"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/gdrive/delete/[:fileId]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/webhooks/oauth/response/[:provider]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/user",
+        "path": ""
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/user",
+        "path": "/password/change"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/user",
+        "path": "/login"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/user",
+        "path": "/logout"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/user",
+        "path": "/login/token"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/user",
+        "path": "/login/socket"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/user",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/user",
+        "path": "/confirm/[:token]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/user",
+        "path": "/resend_email_confirm"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/user",
+        "path": "/forgot_password"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/user",
+        "path": "/password_reset/[:token]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/user",
+        "path": "/password"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/user",
+        "path": "/redeem_project"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/app/connected_services/[:id_service]/verify"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/connected_services/[:id_service]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/app/teams/members/invite/[:jwt]"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/outsource/confirm/[i:id_job]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/app/heartbeat/ping"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/quality-report"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/quality-report/segments"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/stats"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/segments"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": " /segment-analysis"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/completion-events/[:id_event]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/metadata"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/metadata"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/metadata/[:key]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/lara/auth"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/jobs/[:id_job]/[:password]",
+        "path": "/team-members"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/projects/[:id_project]/[:password]",
+        "path": "/segment-analysis"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/projects/[:id_project]/[:password]",
+        "path": "/change-name"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/app/projects/[:id_project]/token/[:project_access_token]"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/app/lara/auth"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/v3/lara/[i:engineId]",
+        "path": "/glossaries"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/api-key",
+        "path": "/create"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/api-key",
+        "path": "/show"
+    },
+    {
+        "method": "DELETE",
+        "namespace": "/api/app/api-key",
+        "path": "/delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/change-password"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/tm-keys",
+        "path": "/[:id_job]/[:password]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/tm-keys",
+        "path": "/engines/info/[:key]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_check"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_domains"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_get"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_keys"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_search"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_set"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_status"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/glossary",
+        "path": "/_update"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/intento",
+        "path": "/routing/[:engineId]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/_check"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/_delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/_domains"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/_get"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/_keys"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/_search"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/_set"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/_update"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/import/"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/mymemory",
+        "path": "/glossary/import/status/[:uuid]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/mymemory",
+        "path": "/entry/status/[:uuid]"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/mymemory",
+        "path": "/tmx/import/status/[:uuid]"
+    },
+    {
+        "method": "POST",
+        "namespace": "/api/app/mymemory",
+        "path": "/tmx/import"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/ai-assistant"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/ai-assistant/feedback"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/ai-assistant/alternative-translations"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/languages",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/files",
+        "path": ""
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/payable_rate",
+        "path": "/default"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/qa_model_template",
+        "path": "/default"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/project-template",
+        "path": "/default"
+    },
+    {
+        "method": "GET",
+        "namespace": "/api/app/filters-config-template",
+        "path": "/default"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/xliff-to-target/convert"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/fetch-change-rates"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/outsource-to"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/get-volume-analysis"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/get-projects"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/delete-contribution"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/comment/resolve"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/comment/delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/comment/create"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/comment/get-range"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/copy-all-source-to-target"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/get-global-warning"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/get-local-warning"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/split-job-apply"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/split-job-check"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/split-job-merge"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/user-keys-delete"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/user-keys-update"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/user-keys-new-key"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/user-keys-info"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/user-keys-share"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/create-random-user"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/get-tag-projection"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/set-current-segment"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/get-segments"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/ping"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/check-tm-key"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/clear-not-completed-uploads"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/get-translation-mismatches"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/add-engine"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/disable-engine"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/get-contribution"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/search"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/replace-all"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/undo-replace-all"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/update-job-keys"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/set-translation"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/split-segment"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/change-job-status"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/download-tmx"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/new-project"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/convert-file"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/set-chunk-completed"
+    },
+    {
+        "method": "POST",
+        "namespace": "",
+        "path": "/api/app/download-analysis-report"
+    },
+    {
+        "method": "GET",
+        "namespace": "",
+        "path": "/api/app/projects/[:id_project]/[:password]/quality-framework"
+    },
+    {
+        "method": "POST",
+        "namespace": "/plugins/second_pass_review",
+        "path": "/project/[:id_project]/[:password]/reviews"
+    }
+]

@@ -1,94 +1,176 @@
-# Klein.php — Routing Architecture
+# Jagua: Routing Architecture
 
 ## Overview
 
-**Package**: `matecat/klein` (MIT, fork of `klein/klein.php`)
+**Package**: `matecat/jagua` (MIT, fork of `klein/klein.php`)
 **Authors**: Chris O'Hara (original), Trevor Suarez (v2 refactorer), Domenico Lupinetti (v3 refactorer & Matecat fork maintainer)
 **Requires**: PHP ≥8.3, ext-ctype, ext-fileinfo
-**Namespace**: `Klein\` (PSR-4 → `src/Klein/`)
+**Namespace**: `Matecat\Jagua\` (PSR-4 → `src/Jagua/`)
 
 The original `klein/klein.php` is abandoned. Matecat maintains its own fork with PHP 8.3+ compatibility and, crucially, a **completely rewritten routing engine**.
 
 ---
 
-## The New Routing: Radix Tree Index
+## The New Routing: Route Indexes
 
-The original Klein (v1/v2) dispatched by **linear scan** — every request iterated through every registered route, compiling regex and testing each one. With ~365 routes in Matecat, that's expensive.
+The original Klein (v1/v2) dispatched by **linear scan**: every request iterated through every registered route, compiling regex and testing each one. With ~365 routes in Matecat, that's expensive.
 
-The v3 fork introduces **`RadixRouteIndex`** — a radix-tree-based route index that prunes the search space before any regex compilation happens.
+The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `Router::filterMatchingRoutes()` then tests those candidates. The index is **`FilterRefineRouteIndex`**. One `preg_grep()` keeps the candidates: over every route path on the first search, over the prefix groups of the URI after it (see "Route FRP Algorithm" below). Dispatch then runs the middleware and the first route whose path and method match, in registration order.
+
+Until 3.x the index was `RadixRouteIndex`, a radix tree by longest literal prefix that ran only the routes of the deepest bucket with a path match. It was deprecated in 3.4.0 and removed in 4.0.0.
 
 ### Architecture
 
 ```
-src/Klein/
-├── Klein.php                     ← Main router (dispatch + filterMatchingRoutes)
+src/Jagua/
+├── Router.php                    ← Main router (dispatch + filterMatchingRoutes)
 ├── AbstractRouteFactory.php      ← Factory pattern for Route creation
 ├── Routes/
 │   ├── Route.php                 ← Route definition (readonly props, lazy regex, hash identity)
 │   ├── RouteFactory.php          ← Default factory (namespace-aware)
-│   └── RouteRegexCompiler.php    ← Extracted regex compilation logic
-└── Tree/
-    ├── IndexInterface.php        ← Interface: findPossibleRoutes(uri), addRoute(route)
-    └── RadixRouteIndex.php       ← Radix tree implementation
+│   ├── RouteRegexCompiler.php    ← Extracted regex compilation logic
+│   └── FilterRefineRouteIndex.php ← The route index: one preg_grep over the route paths
 ```
 
-### How `RadixRouteIndex` Works
-
-**Registration time** (`addRoute()`):
-
-1. Extract the **longest literal prefix** from the route path before any dynamic token (`[`, `(`, `.`, `?`, `+`, `*`, `{`)
-   - `/api/v3/projects/[:id]` → literal prefix = `/api/v3/projects/`
-   - `*` or custom regex → goes to **catch-all bucket** (no prefix indexable)
-   - Negated routes (`!/path`, `!@regex`) and a namespaced `*` also go to the catch-all bucket: they must be checked whatever bucket the dispatcher picks
-2. Store route under `$radixTree[prefix][route_hash]`
-3. Build **parent-prefix links** upward: `/api/v3/projects/` → `/api/v3/` → `/api/` → `/`
-   - These are PHP array references (`&$this->radixTree[$prefix]`) so child routes are reachable from any ancestor prefix
-
-**Dispatch time** (`findPossibleRoutesByPrefix(uri)`):
-
-1. Tokenize the URI into segments: `/api/v3/projects/42` → `["", "api", "v3", "projects", "42"]`
-2. Search **longest prefix first**: try `/api/v3/projects/42`, then `/api/v3/projects`, then `/api/v3`, etc., down to `/`
-3. Collect routes via **DFS traversal** of the tree node (for ≤130K routes) or `array_walk_recursive` (for very large sets)
-4. Yield each non-empty bucket in that order. A shorter prefix's bucket contains the routes of the longer ones (parent links).
-
-The dispatcher walks the buckets and stops at the **first bucket that holds a route whose path matches** the URI ("path first, then method"):
-
-- Only the routes of that bucket are dispatched, so a deeper literal prefix still wins over a shorter dynamic route.
-- A bucket whose routes all fail the path match no longer hides the shorter buckets. Example: with `GET /users/new` and `GET /users/[:name]/edit`, `/users/new/edit` falls back from bucket `/users/new` to bucket `/users` and runs the edit route.
-- The method is checked only after the bucket is chosen. A path match with another method answers 405 (with `Allow`), and the request is not handed to a shorter dynamic route that accepts the method.
-- When no bucket holds a path match, the walk ends at `/` and only catch-all routes can still match.
-
-`findPossibleRoutes(uri)` (from `IndexInterface`) returns the first yielded bucket without any path check; the dispatcher does not use it.
-
-### The Dispatch Pipeline (`Klein::dispatch()` → `filterMatchingRoutes()`)
+### The Dispatch Pipeline (`Router::dispatch()` → `filterMatchingRoutes()`)
 
 ```
 Request URI ─┐
-             ├─ RadixRouteIndex::findPossibleRoutesByPrefix(uri) ─ buckets, longest prefix first;
-             │                                                   keep the first one with a path match
+             ├─ index->findPossibleRoutes(uri) ── every route whose path can match
              │
-             ├─ RadixRouteIndex::getCatchAllRoute() ──────── catch-all routes (regex/wildcard)
+             ├─ index->getCatchAllRoute() ─────── catch-all routes (regex/wildcard)
              │
              └─ For each candidate:
                   ├─ Static route? → direct string comparison (NO regex)
                   ├─ Dynamic route? → compile regex (lazy, cached) → preg_match
-                  ├─ Method match? → matchesMethod() with HEAD/GET special handling
+                  ├─ Method match? → matchesMethod(): exact, case-sensitive, with HEAD/GET special handling
                   └─ Record params, mark matched
                   
-             Combined: tree_candidates + catch_all_routes → iterate → dispatch callbacks
+             Combined: candidates + catch_all_routes, in registration order → run every middleware and the first matching route
 ```
+
+### Middleware
+
+Terms: a **route** is a `Route` made by `respond()`. **Middleware** is a route whose path is `*` (global, or inside a `with()` namespace) or negated (`!/admin`, `!@^/admin`). A **plain route** is every other route; a custom regex route (`@^/users/\d+$`) is a plain route. `Route::$isMiddleware` flags middleware at construction. `Router::middleware($callback, $method = null)` is `respond($method, '*', $callback)`.
+
+`filterMatchingRoutes()` finds every route whose path matches. Dispatch then runs every middleware whose path and method match, and only the first plain route whose path and method match, in registration order. Middleware registered before the routes runs before the route; middleware registered after them runs after it. Example with the routes in this order:
+
+```php
+$router->middleware(function () { echo 'before|'; });
+$router->respond('GET', '/users/[:name]', function () { echo 'profile|'; });
+$router->respond('GET', '/users/new', function () { echo 'new-form|'; });
+$router->middleware(function () { echo 'after'; });
+```
+
+`GET /users/new` prints `before|profile|after`. The later plain route does not run and does not set its named params. `skipThis()` in a plain route means "this route does not answer": the next plain route whose path and method match runs. `skipThis()` in middleware does not use up the one plain route of the request. Middleware with path `*` alone is no match (404); a negated route that runs counts as a match (200). A route built with `count_match` false (custom route factory) runs like middleware.
 
 ### Key Optimizations in v3
 
 | Optimization | Where | Impact |
 |---|---|---|
-| **Radix tree prefix index** | `RadixRouteIndex` | Prunes routes from O(n) to O(subtree) per request |
+| **Route FRP filter** | `FilterRefineRouteIndex` | One `preg_grep()` keeps the candidates; no route regex runs on the others |
 | **Static route fast-path** | `filterMatchingRoutes()` | Non-dynamic routes skip regex entirely, use `===` comparison |
 | **Lazy regex compilation** | `Route::getCompiledRegex()` | Regex only compiled on first match attempt, then cached |
-| **Hash-based route identity** | `Route::$hash` = `hrtime(true).spl_object_hash` | O(1) dedup in tree lookups |
-| **DFS vs array_walk_recursive** | `RadixRouteIndex` | Manual DFS for typical sizes (<130K), built-in walk for extreme sizes |
+| **Hash-based route identity** | `Route::$hash` = `hrtime(true).spl_object_hash` | O(1) keys for the matched params |
 | **Readonly properties** | `Route` | PHP 8.1+ immutability, prevents accidental mutation |
-| **`RouteRegexCompiler` extraction** | `RouteRegexCompiler` | Static utility class — regex logic separated from Route state |
+| **`RouteRegexCompiler` extraction** | `RouteRegexCompiler` | Static utility class; regex logic separated from Route state |
+
+---
+
+## Route FRP Algorithm
+
+`Matecat\Jagua\Routes\FilterRefineRouteIndex` is the route index since 4.0.0. FRP stands for Filter-and-Refine Principle. A dispatch takes three steps:
+
+1. **Filter**: one `preg_grep()` over the route paths keeps the routes whose path can match the URI. The first search reads every path; the searches after it read only the prefix groups of the URI.
+2. **Refine**: `Router::filterMatchingRoutes()` tests those candidates with their own regex, as before.
+3. **Pick**: the middleware and the first route whose path and method match run, in registration order.
+
+The filter never drops a route whose path matches the URI. It may keep a route that does not match: the refine step drops it.
+
+### Registration
+
+`addRoute(Route $route)`:
+
+- Catch-all routes are tested on every dispatch: the path `*` as declared, a custom regex, a namespaced `*`, and a negated route. A declared `/*` is a plain path, which matches only the URI `/*`. `getCatchAllRoute()` returns them.
+- Every other route: `$route->namespace . $route->originalPath` goes into the list `$paths`, and the `Route` into the list `$filterable`. The two lists share their integer keys, in registration order.
+
+Registration does no other work: no tree, no regex. Once the paths are grouped by prefix (see "Prefix groups"), a new route also goes to its group.
+
+### Lookup
+
+`findPossibleRoutes(string $uri)`, for a URI that starts with `/`:
+
+1. Split the URI on `/`. The depth is the number of segments, at most 12. A URI with more than 12 segments uses the "12 and more" pattern.
+2. The key is the first segments joined by `/`, plus a final `/`. Example: `/api/v2/projects/7` gives depth 4 and key `api/v2/projects/7/`.
+3. If the key is longer than 1024 bytes, return every filterable route (see "Fallbacks").
+4. From the second search on, keep only the paths of the prefix groups of the URI (see "Prefix groups"). The first search keeps every path.
+5. Put the key in front of every kept path: `substr_replace($paths, $key, 0, 0)`. Example subject: `api/v2/projects/7//api/v2/projects/[:id_project]`.
+6. Run one `preg_grep()` with the pattern of that depth. The pattern captures the key segments as groups 1 to depth. Then it walks the route path one segment at a time: each route segment must equal the URI segment at the same position (a back-reference), or be a plain param such as `[i:id]` or `[:name]`.
+7. Return the filterable routes whose keys are in the result: the candidates, in registration order.
+
+There are 13 patterns, one per depth from 1 to 12, plus "12 and more". They are built on first use and kept in a static array. No pattern holds a URI value, so PHP's PCRE cache keeps them all. The class docblock of `FilterRefineRouteIndex` shows the full pattern for a 2-segment URI.
+
+A URI with no leading `/` is not a real request path. One fixed pattern handles it: a route made only of plain segments needs its leading `/`, so it is dropped; every other route is kept.
+
+`Router::filterMatchingRoutes()` tests every candidate and keeps every route whose path matches.
+
+### Prefix groups
+
+The literal prefix of a route path is its leading whole literal segments, at most 12, each followed by `/`. Examples: `/api/v3/projects/[i:id]` has the prefix `api/v3/`; `/[:lang]/home` has the prefix `""`. A route can match a URI only if its prefix is also a prefix of the URI segments.
+
+The second search groups the paths by prefix. Each search after it reads the group `""` and the groups of the URI prefixes. Example: `/api/v3/jobs/42` reads the groups `""`, `api/`, `api/v3/`, `api/v3/jobs/` and `api/v3/jobs/42/`. When more than one group gives paths, `ksort()` puts them back in registration order.
+
+A segment is whole and literal when it has none of the special chars of the route syntax, and the next segment does not start with a part that can take the `/` before it. Example: `/ab/?cd` also matches `/abcd`, so its prefix is `""`. A path with a `|` anywhere goes to the group `""`, because a `|` splits the whole route regex into alternatives. These are the `plain` and `loose` rules of `PIECES`.
+
+The groups help only routes that start with literal segments. Routes under a param, such as `/[:lang]/...`, all go to the group `""`, which every search reads: with every route there, each search still scans every path.
+
+In the php-router-benchmark suite 8 (1000 routes registered once, each dispatched once; PHP 8.4, Docker, 2026-12-10), Jagua took 113.6 ms without the groups and 12.7 ms with them. Symfony Router took 54.2 ms in the same run.
+
+The first search does not group: grouping 362 MateCat paths costs about as much as two plain searches, and a request under PHP-FPM dispatches once. A request that dispatches exactly twice pays for the groups and gains little. A long-lived worker, or a router that dispatches many URIs, pays for the groups once.
+
+### When the filter keeps a route without comparing it
+
+A pattern compares a route with the URI only while it can read the route one whole segment at a time. Otherwise it keeps the route, and the refine step decides. These are the rules, with a route that would be lost without each one. The routes are pinned in `FilterRefineRouteIndexTest` and in the fragile table of `DifferentialMatcherTest`.
+
+| Rule in the pattern | Route lost without it, on the URI |
+|---|---|
+| `[^|]*+\|`: a `|` can split the whole route regex | `/a/x/b|c?` on `/` |
+| `(?!/)`: the route has no leading `/` | `[*:r]` on `/`; `.b?` on `/` |
+| `loose`, "this segment is not plain" | `/a/[*:r]` on `/a/a`; `/a(/b)?` on `/a`; `/a/[:x].[:y]?` on `/a/a`; `/a/b?` on `/a/`; `/a/[i:x]-?[i:y]?-[:z]` on `/a/7--z`; `/a/[\d{2}:y]` on `/a/42` |
+| `loose`, next segment starts with `?` | `/a//?b` on `/a/b`; `/a/b/?` on `/a/b`; `/[:x]/?y` on `/x.y` |
+| `loose`, next segment starts with `*` | `/a/*b?` on `/a` |
+| `loose`, next segment starts with `{` | `/a/{0}b?` on `/a`; `/a/{0,1}b?` on `/a` |
+| `loose`, next segment starts with an optional token | `/a/[i:x]?` on `/a`; `/a/b/[:x]?-c` on `/a/b-c`; `/a/[a/b:n]?` on `/a` |
+| `token` accepts only the types `a`, `h`, `i`, `s` and the empty type | `/a/[*:r]` on `/a//`; `/a/[**:r]` on `/a//` |
+
+The walk step is atomic. When a URI segment is the text of a token (`[:a1]`), both branches of the step reach the same `/`, and retrying the other branch could only repeat the same walk. Without the atomic group, a URI made of 12 token texts costs 2^12 backtracking steps.
+
+The patterns mirror the route syntax of `RouteRegexCompiler`. A new token type or a new special character there must be added to the `PIECES` block of the class, or the filter may drop a route. The witnesses in `FilterRefineRouteIndexTest` and the strict differential test in `DifferentialMatcherTest` guard this: keep them in CI. Infection does not mutate the text of a pattern, so the mutation score says nothing about `PIECES`.
+
+### Fallbacks
+
+Both return every filterable route, so the refine step tests them all. That is the cost of an ordinary 404 with the 3.x `RadixRouteIndex`, so neither adds an attack surface.
+
+- **PCRE limit.** With `pcre.jit=0` and a low `pcre.backtrack_limit`, `preg_grep()` stops at the first subject that hits the limit and returns a partial list with no warning. The class checks `preg_last_error()`.
+- **Long key.** The key is copied in front of every path, so the cost grows with the key length, not with the URI length. A URI of any length made of short segments stays cheap, because only the first 12 segments enter the key. The cap is 1024 bytes.
+
+### Cost and limits
+
+These are past measurements, taken before 4.0.0 removed `RadixRouteIndex` (the 3.x index), to compare the two. MateCat table, 362 routes, `tools/bench/matecat-timing.php`, median of 200 runs, us:
+
+| | `RadixRouteIndex` | `FilterRefineRouteIndex` |
+|---|---|---|
+| register 362 routes | 678 to 723 | 508 to 524 |
+| dispatch a URI that hits a route | 110 to 137 | 134 to 151 |
+| dispatch a 404 | 458 to 530 | 126 to 148 |
+| register + dispatch, any of the 5 URIs | 788 to 1253 | 634 to 675 |
+
+`tools/bench/scale.php`, register 10000 routes and dispatch 100, median ms: random routes 1875.0 against 99.7; every route under `/[:lang]` 4581.0 against 154.8.
+
+- The filter is linear in the number of routes on the first search: it copies and scans every path. The searches after it scan only the prefix groups of the URI (see "Prefix groups").
+- A dispatch that hits a route is up to about 35 us slower than with `RadixRouteIndex` at MateCat size (from 3 us faster to 34 us slower per URI, in the runs above). The request total is lower, because registration is about 150 to 200 us cheaper.
+- The long-key copy costs memory and time, and the URI is chosen by the client. A key near the 1024-byte cap adds about 1.25 KB per filterable route to each request: about 0.45 MB at MateCat (362 routes), about 12.5 MB and 5 ms at 10000 routes. An app with tens of thousands of routes should keep this in mind.
+- MateCat: with the MateCat route fixture (`tests/fixtures/matecat`), 34 dispatch lines on 15 URIs change against the 3.x dump (see `CHANGELOG.md`, "Behavior changes"). 19 lines are on four URIs where the status or `Allow` changes; they are covered by MateCat route changes already on MateCat `develop`, so the switch changes nothing there, and a MateCat branch without those route changes still shows them. The other 15 lines are on 11 URIs with twin routes, where only the `fired` list changes.
 
 ---
 
@@ -96,8 +178,8 @@ Request URI ─┐
 
 The `Route` class was heavily refactored from v2:
 
-- **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$countMatch`, `$isNegated`, `$isCustomRegex`, `$isDynamic`, `$hash`
-- **Per-URI match tracking**: `$routeMatched[$hash|$uri]` — supports multi-URI scenarios
+- **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$countMatch`, `$isNegated`, `$isCustomRegex`, `$isNegatedCustomRegex`, `$isDynamic`, `$isNamespaceCatchAll`, `$isMiddleware`
+- **No match state on the route**: `Router::dispatch()` keeps the captured params per dispatch call, keyed by the ordinal the route index gives every route. 4.0.0 removed `Route::setRouteMatchedAgainstUri()`, `getRegexMatchingParams()`, `routeMatchedAgainstUri()` and `Route::$hash`: the per-URI state they stored was never reset, so it leaked from one dispatch to the next.
 - **Method validation via enum**: `HttpMethod::tryFrom()` validates at construction, not dispatch
 - **Construction-time path analysis**: `$isDynamic`, `$isCustomRegex`, `$isNegated` all computed once, checked cheaply at dispatch
 
@@ -118,21 +200,26 @@ The `Route` class was heavily refactored from v2:
 | `!` | Negation | Negative match |
 | `[create\|edit:action]` | Enumerated values | Inline alternation |
 
+Two rules apply to every route:
+
+- **`$` is the end of the URI.** Every compiled route regex carries the PCRE `D` modifier, custom `@regex` and `!@regex` routes included. `/users/[i:id]` does not match `"/users/42\n"`.
+- **An absent optional param sets no key.** With `/a/[i:x]?/[i:y]` and `/a/5?x=7`, `paramsNamed()` has no `x`, so `param('x')` returns the query value `7`. A group that matched the empty string is still `''`.
+
 ---
 
-## How Matecat Uses Klein
+## How Matecat Uses Jagua
 
-**Entry point**: `.htaccess` → `router.php` → `Klein::dispatch()`
+**Entry point**: `.htaccess` → `router.php` → `Router::dispatch()`
 
 **Route files** (7 files, ~365 routes total):
 
-- `lib/Routes/view_routes.php` — 7 HTML page routes
-- `lib/Routes/api_v1_routes.php` — legacy (proxied to v2/v3)
-- `lib/Routes/api_v2_routes.php` — ~50 REST routes
-- `lib/Routes/api_v3_routes.php` — ~60 modern routes
-- `lib/Routes/app_routes.php` — ~100 user/auth routes
-- `lib/Routes/gdrive_routes.php` — 5 GDrive integration routes
-- `lib/Routes/oauth_routes.php` — OAuth callbacks
+- `lib/Routes/view_routes.php`: 7 HTML page routes
+- `lib/Routes/api_v1_routes.php`: legacy (proxied to v2/v3)
+- `lib/Routes/api_v2_routes.php`: ~50 REST routes
+- `lib/Routes/api_v3_routes.php`: ~60 modern routes
+- `lib/Routes/app_routes.php`: ~100 user/auth routes
+- `lib/Routes/gdrive_routes.php`: 5 GDrive integration routes
+- `lib/Routes/oauth_routes.php`: OAuth callbacks
 
 ### Controller Hierarchy
 
@@ -147,11 +234,11 @@ IController (interface)
 ### Route Registration Pattern
 
 ```php
-// router.php defines route() helper wrapping $klein->respond()
+// router.php defines route() helper wrapping $router->respond()
 route('/api/v3/teams', 'GET', ['\Controller\API\V3\TeamsProjectsController', 'getPaginated']);
 
 // Grouping via with()
-$klein->with('/api/v2/jobs/[:id_job]/[:password]', function () {
+$router->with('/api/v2/jobs/[:id_job]/[:password]', function () {
     route('', 'GET', ['Controller\API\V2\JobsController', 'show']);
     route('/comments', 'POST', ['Controller\API\V2\CommentsController', 'create']);
 });
@@ -186,24 +273,26 @@ Central error handling in `router.php`:
 
 ### Plugin Routes
 
-`PluginsLoader::loadRoutes($klein)` dynamically loads `manifest.php` from each plugin, registering routes under `/plugins/{feature_code}/`.
+`PluginsLoader::loadRoutes($router)` dynamically loads `manifest.php` from each plugin, registering routes under `/plugins/{feature_code}/`.
 
 ---
 
 ## Key Classes Reference
 
-### `Klein\Klein` — Main Router
+### `Matecat\Jagua\Router`: Main Router
 
 ```php
-respond(method, path, callback): Route   // Register a route
+respond(method, path, callback): Route   // Register a route; method: HttpMethod case(s) or uppercase name(s), e.g. HttpMethod::GET
+middleware(callback, method?): Route     // Register a "*" route: runs on every request it matches
 with(namespace, routes): void            // Group routes under a prefix
-dispatch(request?, response?, send?, capture?): void|string
+dispatch(request?, response?, send?, capture?): void|string  // capture: DISPATCH_*; the default puts echo output before the body
 onError(callback): void                  // Register error handler
 onHttpError(callback): void              // Register HTTP error handler
 afterDispatch(callback): void            // Register post-dispatch callback
-getPathFor(route_name, params?, flatten?): string  // Reverse routing
+getPathFor(route_name, params?, flatten?): string  // Reverse routing; reads the name keys routes() builds
+routes(): RouteCollection                // Every route, named ones keyed by name; respond() routes join the collection here
 
-// Convenience aliases
+// Convenience aliases (they pass the HttpMethod name, so the case is always right)
 get(path, callback): Route
 post(path, callback): Route
 put(path, callback): Route
@@ -213,13 +302,12 @@ head(path, callback): Route
 options(path, callback): Route
 
 // Dispatch control
-skipThis(): void        // Skip current route
-skipNext(num): void     // Skip next N routes
+skipThis(): void        // This route does not answer: the next matching route runs
 skipRemaining(): void   // Stop dispatching
 abort(code?): void      // Halt with HTTP error
 ```
 
-### `Klein\Request`
+### `Matecat\Jagua\Request`
 
 ```php
 paramsGet(): DataCollection       // $_GET wrapper
@@ -234,11 +322,11 @@ param(key, default?): mixed       // Get any parameter
 isSecure(): bool                  // HTTPS check
 ip(): string                      // Client IP
 uri(): string                     // Request URI
-method(): string                  // HTTP method (alias: httpMethod())
+httpMethod(is?, allow_override?): string|bool  // HTTP method as sent, or a case-insensitive check against $is
 pathname(): string                // URI path without query string
 ```
 
-### `Klein\Response` (extends `AbstractResponse`)
+### `Matecat\Jagua\Response` (extends `AbstractResponse`)
 
 ```php
 body(content?): string|static     // Get/set response body
@@ -249,7 +337,7 @@ redirect(url, code?): static      // HTTP redirect
 json(data, ...): static           // Send JSON response
 file(path, ...): static           // Send file
 send(): static                    // Send the response
-chunk(str?): static               // Chunked transfer
+chunk(str?): static               // Stream: check buffers, send headers, lock, flush each piece
 noCache(): static                 // Set no-cache headers
 append(content): static           // Append to body
 prepend(content): static          // Prepend to body
@@ -258,7 +346,7 @@ unlock(): static                  // Unlock response
 isLocked(): bool                  // Check lock state
 ```
 
-### `Klein\ServiceProvider`
+### `Matecat\Jagua\ServiceProvider`
 
 ```php
 flash(msg?, type?): string|void   // Flash messages
@@ -270,7 +358,7 @@ validateParam(param): Validator   // Create validator for request param
 addValidator(name, callback): void // Register custom validator
 ```
 
-### `Klein\Validator`
+### `Matecat\Jagua\Validator`
 
 Chainable validation:
 
@@ -290,7 +378,7 @@ isRegex(pattern): static
 // Custom validators via is<Method>()
 ```
 
-### `Klein\App`
+### `Matecat\Jagua\App`
 
 ```php
 register(name, callback): void   // Lazy service registration
@@ -301,4 +389,4 @@ register(name, callback): void   // Lazy service registration
 
 ## Summary
 
-Matecat's Klein v3 fork replaces linear route scanning with a **radix tree prefix index** + **static route fast-path** + **lazy regex compilation**, bringing dispatch from O(all routes) down to O(subtree candidates). The `Tree/RadixRouteIndex` is the core of the new implementation — it indexes literal path prefixes at registration time and uses longest-prefix DFS lookup at dispatch time.
+Jagua replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Dispatch then runs the middleware and the first route whose path and method match, in registration order. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0.
