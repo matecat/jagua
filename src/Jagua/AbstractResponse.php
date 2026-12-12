@@ -122,19 +122,19 @@ abstract class AbstractResponse
      *
      * @type boolean
      */
-    private bool $streamingAllowed;
+    private bool $streamingAllowed = true;
 
     /**
-     * The $streamingAllowed of a new response; see allowStreamingByDefault()
+     * Whether chunk() may stream on any response while Router::dispatch() runs; see allowStreamingInDispatch()
      *
      * @type boolean
      */
-    private static bool $streamingAllowedByDefault = true;
+    private static bool $streamingAllowedInDispatch = true;
 
     /**
      * The headers at the first chunk() call, which are the ones the response sends; null before
      *
-     * @var array<string, mixed>|null
+     * @var array<string, string>|null
      */
     private ?array $chunkedHeaders = null;
 
@@ -177,7 +177,6 @@ abstract class AbstractResponse
 
         $this->headers = new HeaderDataCollection($headers);
         $this->cookies = new ResponseCookieDataCollection();
-        $this->streamingAllowed = self::$streamingAllowedByDefault;
     }
 
     /**
@@ -557,8 +556,8 @@ abstract class AbstractResponse
      * DISPATCH_CAPTURE_AND_PREPEND, and the request is not HEAD. When streaming is not allowed,
      * chunk() locks the response and writes its pieces into the output buffers, where dispatch()
      * handles them like any other output: it sends nothing and flushes nothing.
-     * A response created while dispatch() runs follows the same rule (see allowStreamingByDefault());
-     * one created outside it streams.
+     * While dispatch() runs, chunk() on any other response follows the same rule (see
+     * allowStreamingInDispatch()).
      *
      * @internal
      * @param bool $allowed
@@ -572,19 +571,19 @@ abstract class AbstractResponse
     }
 
     /**
-     * Set whether chunk() may stream on the responses created from now on
+     * Set whether chunk() may stream on any response, until the next call
      *
-     * Router::dispatch() sets it while it runs, so a response a route creates follows the rule of its
-     * response, and keeps it after dispatch() ends.
+     * Router::dispatch() sets it while it runs, so a response its routes chunk follows the rule of its
+     * response, whenever it was created. A response keeps the rule its first chunk() call followed.
      *
      * @internal
      * @param bool $allowed
      * @return bool The previous setting
      */
-    public static function allowStreamingByDefault(bool $allowed): bool
+    public static function allowStreamingInDispatch(bool $allowed): bool
     {
-        $previous = self::$streamingAllowedByDefault;
-        self::$streamingAllowedByDefault = $allowed;
+        $previous = self::$streamingAllowedInDispatch;
+        self::$streamingAllowedInDispatch = $allowed;
 
         return $previous;
     }
@@ -597,7 +596,7 @@ abstract class AbstractResponse
      */
     public function isStreamingAllowed(): bool
     {
-        return $this->streamingAllowed;
+        return $this->streamingAllowed && self::$streamingAllowedInDispatch;
     }
 
     /**
@@ -636,11 +635,14 @@ abstract class AbstractResponse
     {
         if (!$this->chunked) {
             // Check every buffer before changing anything: a stack the stream cannot pass throws here
-            $keepBottom = $this->streamingAllowed && self::streamKeepsBottomBuffer();
+            $keepBottom = $this->isStreamingAllowed() && self::streamKeepsBottomBuffer();
+            // The rule of the first call holds for the whole stream
+            $this->streamingAllowed = $this->isStreamingAllowed();
 
             // A streamed response sends its headers now. One that cannot stream keeps these, so it
             // sends the same ones later.
-            $this->chunkedHeaders = $this->headers->all();
+            // As strings: a Stringable value changed later must not change what is sent
+            $this->chunkedHeaders = array_map(static fn(mixed $value): string => (string)$value, $this->headers->all());
             $this->chunkedCookies = array_values(
                 array_map(static fn(ResponseCookie $cookie) => clone $cookie, $this->cookies->all())
             );

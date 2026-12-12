@@ -105,8 +105,18 @@ $router->get('/after-unremovable', function (Request $rq, Response $rs, $service
 // The headers and the cookies a chunked response sends are the ones it had at its first chunk,
 // whether it streams (GET) or not (HEAD)
 $router->get('/late-headers', function (Request $rq, Response $rs): void {
+    $value = new class {
+        public string $value = 'first';
+
+        public function __toString(): string
+        {
+            return $this->value;
+        }
+    };
     $rs->header('X-Before', 'first');
+    $rs->header('X-Stringable', $value);
     $rs->chunk('piece;');
+    $value->value = 'second';
     $rs->header('X-Before', 'second');
     $rs->header('X-After', 'late');
     $rs->cookie('late', '1');

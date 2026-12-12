@@ -466,8 +466,8 @@ class Router
         // See AbstractResponse::allowStreaming()
         $streams = $send_response && !$isHead && !$copiesOutput;
         $this->response->allowStreaming($streams);
-        // A response a route creates follows the same rule
-        $previousDefault = AbstractResponse::allowStreamingByDefault($streams);
+        // While dispatch() runs, chunk() on any other response follows the same rule
+        $previousRule = AbstractResponse::allowStreamingInDispatch($streams);
         try {
 
             // Set up some variables for matching
@@ -578,18 +578,19 @@ class Router
             // What the route wrote with echo, still in the buffers opened above: the content of the closed
             // buffers, or null when they cannot be closed
             $captured = null;
-            // The output dispatch() returns or writes after the response
+            // The output dispatch() returns, or adds after the body of a locked response
             $output = '';
-            try {
-                if ($this->response->isChunked() && $streams) {
-                    // A streamed response has no output buffer left to capture: send what is left of its body
-                    $this->response->chunk();
-                    // Then the after dispatch callbacks, whose output goes on the stream after the body
-                    $this->callAfterDispatchCallbacks();
-                } else {
-                    // The after dispatch callbacks run while the buffers are open, so their output follows
-                    // the route's output and every capture mode treats both the same way
-                    $this->callAfterDispatchCallbacks();
+            // A streamed response has no output buffer left to capture: send what is left of its body
+            $streamed = $this->response->isChunked() && $streams;
+            if ($streamed) {
+                $this->response->chunk();
+            }
+            // The after dispatch callbacks run outside the lock fallback below, so what they throw reaches the
+            // caller. A streamed response sends their output after its body. Otherwise the buffers are still
+            // open, so their output follows the route's output and every capture mode treats both the same way.
+            $this->callAfterDispatchCallbacks();
+            if (!$streamed) {
+                try {
                     if (!$isHead && !$copiesOutput && !$this->response->isLocked()) {
                         // DISPATCH_NO_CAPTURE, DISPATCH_CAPTURE_AND_PREPEND and any unknown mode: the output goes
                         // before the body, so it leaves with the status code and the headers
@@ -631,29 +632,32 @@ class Router
                         // DISPATCH_CAPTURE_AND_RETURN returns the output below. Any other mode reaches here only
                         // with a locked response, whose output goes after its body.
                     }
+                } catch (LockedResponseException) {
+                    // A locked response keeps its body: its output goes after the body, below
+                    $output = $captured ?? '';
                 }
-            } catch (LockedResponseException) {
-                // A locked response keeps its body: its output goes after the body, below
-                $output = $captured ?? '';
             }
 
             if ($capture === self::DISPATCH_CAPTURE_AND_RETURN) {
                 return $output;
             }
 
-            if ($send_response && !$this->response->isSent()) {
-                // Only a locked response leaves output here. It goes after the body, because under PHP-FPM
-                // send() ends the request and nothing written after it reaches the client.
-                if ($output !== '') {
+            if ($output !== '') {
+                if ($this->response->isSent()) {
+                    // The route sent the response itself: its output can only follow it
+                    echo $output;
+                } else {
+                    // Only a locked response leaves output here. It goes after the body: send() writes it,
+                    // before PHP-FPM ends the request, and a caller that sends the response later finds it there.
                     $this->response->unlock()->append($output)->lock();
-                    $output = '';
                 }
-                $this->response->send();
             }
 
-            echo $output;
+            if ($send_response && !$this->response->isSent()) {
+                $this->response->send();
+            }
         } finally {
-            AbstractResponse::allowStreamingByDefault($previousDefault);
+            AbstractResponse::allowStreamingInDispatch($previousRule);
         }
     }
 
@@ -681,22 +685,28 @@ class Router
     /**
      * Check that the dispatch buffer is still open, and that it and every buffer above it can be removed
      *
+     * A route can close the dispatch buffer and open another at its level. One without a handler
+     * holds the same bytes; one with a handler would be captured without running it, so its output
+     * is left to PHP, as a buffer that cannot be removed is.
+     *
      * @return bool
      */
     private function dispatchBuffersClosable(): bool
     {
-        // From the dispatch buffer up: a route can close it and open one that cannot be removed in its place
         $level = ob_get_level();
-        if ($level <= $this->outputBufferLevel) {
-            return $level === $this->outputBufferLevel
-                && (ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE) !== 0;
+        if ($level < $this->outputBufferLevel) {
+            return false;
         }
+        // From the dispatch buffer up; ob_get_status(true) only when there are buffers above it
+        $stack = $level === $this->outputBufferLevel
+            ? [ob_get_status()]
+            : array_slice(ob_get_status(true), $this->outputBufferLevel - 1);
         $flags = PHP_OUTPUT_HANDLER_REMOVABLE;
-        foreach (array_slice(ob_get_status(true), $this->outputBufferLevel - 1) as $status) {
+        foreach ($stack as $status) {
             $flags &= $status['flags'];
         }
 
-        return $flags !== 0;
+        return $stack[0]['name'] === 'default output handler' && $flags !== 0;
     }
 
     /**

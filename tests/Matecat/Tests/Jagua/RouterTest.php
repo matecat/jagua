@@ -924,6 +924,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
+     * The modes and the send_response values under which chunk() cannot stream, except
+     * DISPATCH_CAPTURE_AND_RETURN and HEAD
+     *
      * @return array<string, array{int, bool}>
      */
     public static function bodyCaptureProvider(): array
@@ -933,6 +936,8 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             'replace, not sent' => [Router::DISPATCH_CAPTURE_AND_REPLACE, false],
             'append, sent' => [Router::DISPATCH_CAPTURE_AND_APPEND, true],
             'append, not sent' => [Router::DISPATCH_CAPTURE_AND_APPEND, false],
+            'no capture, not sent' => [Router::DISPATCH_NO_CAPTURE, false],
+            'prepend, not sent' => [Router::DISPATCH_CAPTURE_AND_PREPEND, false],
         ];
     }
 
@@ -941,12 +946,15 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      * @throws Throwable
      */
     #[DataProvider('bodyCaptureProvider')]
-    public function testChunkUnderABodyCaptureModePutsEveryPieceInTheBody(int $capture, bool $send): void
+    public function testAChunkThatCannotStreamPutsEveryPieceInTheBody(int $capture, bool $send): void
     {
         $this->respondWithAStream();
+        $level = ob_get_level();
 
         $this->expectOutputString($send ? 'echo;body;first;between;second;' : '');
         $this->router->dispatch(null, null, $send, $capture);
+
+        $this->assertSame($level, ob_get_level());
 
         $this->assertSame($send, $this->router->response()->isSent());
         $this->assertSame('echo;body;first;between;second;', $this->router->response()->body());
@@ -978,7 +986,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     /**
      * @return array<string, array{int}>
      */
-    public static function sentCaptureProvider(): array
+    public static function keepingCaptureProvider(): array
     {
         return [
             'no capture' => [Router::DISPATCH_NO_CAPTURE],
@@ -995,7 +1003,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      * @throws InvalidArgumentException
      * @throws Throwable
      */
-    #[DataProvider('sentCaptureProvider')]
+    #[DataProvider('keepingCaptureProvider')]
     public function testTheOutputOfALockedResponseGoesAfterItsBodyBeforeSendEndsTheRequest(int $capture): void
     {
         $response = new class extends Response {
@@ -1018,6 +1026,75 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->assertSame('body;echo;', $response->body());
         $this->assertTrue($response->isLocked());
+    }
+
+    /**
+     * When dispatch() does not send, the output of a locked response joins its body all the same:
+     * an error page an HTTP error handler echoes stays in the response the caller gets
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    #[DataProvider('keepingCaptureProvider')]
+    public function testTheOutputOfALockedResponseJoinsItsBodyWhenDispatchDoesNotSend(int $capture): void
+    {
+        $this->router->onHttpError(function (int $code, Router $router): void {
+            echo 'page;';
+            $router->response()->body('body;')->lock();
+        });
+
+        $this->expectOutputString('');
+        $this->router->dispatch(MockRequestFactory::create('/missing'), null, false, $capture);
+
+        $this->assertSame('body;page;', $this->router->response()->body());
+        $this->assertFalse($this->router->response()->isSent());
+        $this->assertTrue($this->router->response()->isLocked());
+    }
+
+    /**
+     * An exception an error handler rethrows from an after dispatch callback reaches the caller,
+     * a LockedResponseException too
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testALockedResponseExceptionRethrownFromAnAfterDispatchCallbackReachesTheCaller(): void
+    {
+        $this->router->respond(callback: function (): void {
+        });
+        $this->router->afterDispatch(function (): void {
+            throw new LockedResponseException('after');
+        });
+        $this->router->onError(function (Router $router, string $message, string $class, Throwable $error): void {
+            throw $error;
+        });
+
+        $this->expectException(LockedResponseException::class);
+        $this->expectExceptionMessage('after');
+        $this->router->dispatch(null, null, false);
+    }
+
+    /**
+     * A route can close the dispatch buffer and open one with a handler in its place: capturing it
+     * would skip the handler, so dispatch() leaves it to PHP, which closes it through the handler
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testABufferWithAHandlerInPlaceOfTheDispatchBufferLeavesTheOutputToPhp(): void
+    {
+        $this->router->respond(callback: function (): void {
+            ob_end_clean();
+            ob_start(static fn(string $output): string => strtoupper($output));
+            echo 'route;';
+        });
+
+        $returned = $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
+
+        $this->assertSame('', $returned);
+        // Where PHP would close it, at the end of the request
+        $this->expectOutputString('ROUTE;');
+        ob_end_flush();
     }
 
     /**
@@ -1069,10 +1146,39 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
+     * A response created before dispatch() follows its rule when a route chunks it; one a route
+     * creates without chunking it streams after dispatch() ends
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testAResponseCreatedBeforeDispatchDoesNotStreamWhenDispatchDoesNot(): void
+    {
+        $early = new Response('early;');
+        $later = null;
+        $this->router->respond(callback: function () use ($early, &$later): Response {
+            $later = new Response();
+            $early->chunk('piece;');
+
+            return $early;
+        });
+        $level = ob_get_level();
+
+        $this->expectOutputString('');
+        $returned = $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_RETURN);
+
+        $this->assertSame('early;piece;', $returned);
+        $this->assertSame($level, ob_get_level());
+        $this->assertFalse($early->isStreamingAllowed());
+        $this->assertInstanceOf(Response::class, $later);
+        $this->assertTrue($later->isStreamingAllowed());
+    }
+
+    /**
      * dispatch() restores the streaming rule of new responses when a route throws
      *
      * @throws InvalidArgumentException
-     * @throws LockedResponseException
+     * @throws Throwable
      */
     public function testANewResponseStreamsAgainAfterADispatchThatThrows(): void
     {
@@ -1080,12 +1186,14 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             throw new RuntimeException('failed');
         });
 
+        $thrown = null;
         try {
             $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
-            $this->fail('dispatch() did not throw');
-        } catch (Throwable) {
+        } catch (UnhandledException $exception) {
+            $thrown = $exception;
         }
 
+        $this->assertInstanceOf(UnhandledException::class, $thrown);
         $this->assertTrue((new Response())->isStreamingAllowed());
     }
 
@@ -1102,23 +1210,6 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->assertTrue($this->router->response()->isChunked());
         $this->assertTrue($this->router->response()->isSent());
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     * @throws Throwable
-     */
-    public function testChunkWithoutSendResponseSendsNothingAndWritesThePiecesAsOutput(): void
-    {
-        $this->respondWithAStream();
-        $level = ob_get_level();
-
-        $this->expectOutputString('echo;body;first;between;second;');
-        $this->router->dispatch(null, null, false);
-
-        $this->assertSame($level, ob_get_level());
-        $this->assertTrue($this->router->response()->isChunked());
-        $this->assertFalse($this->router->response()->isSent());
     }
 
     /**

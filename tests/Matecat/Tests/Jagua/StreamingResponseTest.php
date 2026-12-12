@@ -339,6 +339,7 @@ final class StreamingResponseTest extends TestCase
 
         $this->assertSame(200, $response['status']);
         $this->assertSame('first', $response['headers']['x-before'] ?? null);
+        $this->assertSame('first', $response['headers']['x-stringable'] ?? null);
         $this->assertNull($response['headers']['x-after'] ?? null);
         $this->assertNull($response['headers']['set-cookie'] ?? null);
     }

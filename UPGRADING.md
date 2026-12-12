@@ -27,11 +27,15 @@ To migrate:
 2. Rename the main class first, then the namespace prefix. The order matters: `Klein\Klein` must
    become `Matecat\Jagua\Router` before the generic `Klein\` rule runs. The rules rewrite `Klein\`
    only where it starts a name (`use Klein\Request`, `\Klein\Request`), so `Acme\Klein\Foo` stays.
+   They also rewrite class names in strings that double the backslash (`'Klein\\Klein'` becomes
+   `'Matecat\\Jagua\\Router'`, and `'Acme\\Klein\\Foo'` stays). In a grouped import they change only
+   the prefix: rename `Klein` inside the braces to `Router` by hand, and keep its alias, so
+   `use Klein\{Klein as K, Request};` becomes `use Matecat\Jagua\{Router as K, Request};`.
    Run this from the project root, and adapt the directories to your layout:
 
    ```bash
    find src tests -name '*.php' -print0 | xargs -0 perl -pi -e \
-     's/(?<!\w)(?<!\w\\)Klein\\Klein\b/Matecat\\Jagua\\Router/g; s/(?<!\w)(?<!\w\\)Klein\\/Matecat\\Jagua\\/g; s/\bKleinExceptionInterface\b/JaguaExceptionInterface/g'
+     's/(?<!\w)(?<!\w\\)(?<!\w\\\\)Klein(\\\\?)Klein\b/Matecat${1}Jagua${1}Router/g; s/(?<!\w)(?<!\w\\)(?<!\w\\\\)Klein(\\\\?)/Matecat${1}Jagua${1}/g; s/\bKleinExceptionInterface\b/JaguaExceptionInterface/g'
    ```
 
 3. Update the bare class uses that have no namespace prefix, such as `new Klein(`, `Klein::DISPATCH_NO_CAPTURE`,
@@ -220,11 +224,12 @@ frames the body. To migrate:
   `DISPATCH_NO_CAPTURE` or `DISPATCH_CAPTURE_AND_PREPEND`, and the request is not HEAD;
   otherwise it locks the response and its pieces are output like any `echo`:
   `DISPATCH_CAPTURE_AND_RETURN` returns them, `DISPATCH_CAPTURE_AND_REPLACE` and
-  `DISPATCH_CAPTURE_AND_APPEND` make them the body, which stays locked, and a HEAD request drops
-  them; a response a route creates follows the same rule, even if it calls `chunk()` before the
-  route returns it;
+  `DISPATCH_CAPTURE_AND_APPEND` make them the body, which stays locked, as any mode does with
+  `send_response` false, and a HEAD request drops them; while `dispatch()` runs, `chunk()` follows
+  the same rule on any response, whenever it was created;
 - the headers and the cookies sent are the ones the response has at the first `chunk()` call,
-  also when it does not stream: later changes are not sent (`code()` throws after it);
+  also when it does not stream: later changes are not sent (`code()` throws after it; the
+  `HttpStatus` object `status()` returns can still be changed, as on any locked response);
 - a middleware that calls `chunk()` opens the stream for the whole request: the routes that run
   after it can no longer change the status code, the headers or the body, a request that no
   route matches gets no 404 or 405, and a route that returns another response gets a
@@ -260,8 +265,8 @@ its own headers with it. To migrate:
 - code that read the output from its own buffer around `dispatch()`, with `send_response`
   false, now finds it in `$router->response()->body()`;
 - when the response is locked, it keeps its body and the output goes after it, in the body
-  `send()` writes before it ends the request under PHP-FPM (`DISPATCH_CAPTURE_AND_RETURN`
-  returns it);
+  `send()` writes before it ends the request under PHP-FPM, also with `send_response` false
+  (`DISPATCH_CAPTURE_AND_RETURN` returns it);
 - `DISPATCH_CAPTURE_AND_RETURN` now runs the `afterDispatch()` callbacks, and returns the
   output of every buffer the route left open, outermost first; `DISPATCH_CAPTURE_AND_REPLACE`
   and `DISPATCH_CAPTURE_AND_APPEND` keep it all too;
@@ -275,8 +280,9 @@ its own headers with it. To migrate:
   `DISPATCH_CAPTURE_AND_RETURN` and a locked response (an `onError()` page, for example), the
   output stays plain and no `Content-Encoding` header is sent; with
   `DISPATCH_CAPTURE_AND_REPLACE` the output is the whole body and is still compressed;
-- when a buffer above the one `dispatch()` opened cannot be removed, `dispatch()` leaves the
-  output in the buffers, writes the body after it, and PHP ends them;
+- when a buffer above the one `dispatch()` opened cannot be removed, or a route replaced that
+  buffer with one that has a handler, `dispatch()` leaves the output in the buffers, writes the
+  body after it, and PHP ends them;
 - the `afterDispatch()` callbacks run before the output is captured, so their output follows the
   route's output and goes where it goes: before the body by default, into the returned string
   with `DISPATCH_CAPTURE_AND_RETURN`, nowhere for a HEAD request. Before, it left first.
