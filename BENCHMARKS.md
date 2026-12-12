@@ -87,6 +87,9 @@ The suites measure only the features they exercise; routers without a feature in
 
 The "Symfony (compiled)" and "FastRoute (cached)" rows read a compiled matcher from a PHP cache file. The cache is
 written with `var_export`, so it cannot hold closures or objects: the adapter maps a route name to the handler.
+The result tables do not rank these two: with a warm cache they skip route registration, and their routes cannot
+use closures. Each suite ranks the routers that register their routes at run time, and lists the two below the
+ranking as reference rows.
 
 1. Fixed types `[i:]`, `[a:]`, `[h:]`, `[s:]`, `[*:]`, `[**:]`, and full custom-regex routes with the `@` prefix.
 2. The router keeps the handler as a route value and returns it with the match; the adapter calls it.
@@ -96,14 +99,15 @@ written with `var_export`, so it cannot hold closures or objects: the adapter ma
 
 ## Benchmark Results
 
-These tests was run **2026-12-11 16:35:56** on PHP version: **8.4.28**
+These tests was run **2026-12-11 23:52:41** on PHP version: **8.4.28**
 
 The Klein rows were measured with matecat/klein 4.0.0-dev, whose route index is `FilterRefineRouteIndex`
 with prefix groups, whose `Request` builds its headers on the first `headers()` call, whose `dispatch()`
 no longer builds the route name keys, and whose `respond()` keeps the routes out of the route collection
 until `routes()`. This is the best of three runs, by the sum of the Klein times. The "Symfony (compiled)"
 and "FastRoute (cached)" rows read their compiled routes from a PHP file written by the first request of
-each suite; in this run the files already existed, so those rows show a warm cache. Run `tools/bench/`
+each suite; in this run the files already existed, so those rows show a warm cache. They are listed
+under each ranking, not in it, with percentages against the fastest ranked router. Run `tools/bench/`
 (see `tools/bench/README.md`) for Klein-only numbers.
 
 
@@ -117,14 +121,19 @@ setting up the router repeatedly. A slower result here could indicate an expensi
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute (cached)** | 0.016 | 100% | 0.349 | 100% |
-| 2 | **FastRoute** | 0.16 | 1000% | 0.358 | 103% |
-| 3 | **Symfony Router** | 0.257 | 1606% | 0.349 | 100% |
-| 4 | **Symfony (compiled)** | 0.263 | 1644% | 0.349 | 100% |
-| 5 | **Klein** | 0.985 | 6156% | 0.357 | 102% |
-| 6 | **Laminas Router** | 2.811 | 17569% | 0.672 | 193% |
-| 7 | **Nette** | 4.469 | 27931% | 0.36 | 103% |
-| 8 | **Laravel** | 7.698 | 48113% | 3.543 | 1015% |
+| 1 | **FastRoute** | 0.157 | 100% | 0.358 | 100% |
+| 2 | **Symfony Router** | 0.25 | 159% | 0.349 | 97% |
+| 3 | **Klein** | 0.892 | 568% | 0.357 | 100% |
+| 4 | **Laminas Router** | 3.683 | 2346% | 0.672 | 188% |
+| 5 | **Nette** | 4.812 | 3065% | 0.36 | 101% |
+| 6 | **Laravel** | 8.004 | 5098% | 6.113 | 1708% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| FastRoute (cached) | 0.016 | 10% | 0.349 | 97% |
+| Symfony (compiled) | 0.263 | 168% | 0.349 | 97% |
 
 
 ### Router Initialization and Route Registration Performance Test (Static Routes) 
@@ -137,14 +146,19 @@ The total time reflects how fast the router can complete this process.
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute (cached)** | 0.117 | 100% | 1.071 | 100% |
-| 2 | **FastRoute** | 0.184 | 157% | 0.91 | 85% |
-| 3 | **Symfony Router** | 0.298 | 255% | 1.338 | 125% |
-| 4 | **Klein** | 0.299 | 256% | 1.107 | 103% |
-| 5 | **Symfony (compiled)** | 0.355 | 303% | 1.209 | 113% |
-| 6 | **Nette** | 0.703 | 601% | 1.715 | 160% |
-| 7 | **Laravel** | 1.08 | 923% | 1.381 | 129% |
-| 8 | **Laminas Router** | 1.189 | 1016% | 2.525 | 236% |
+| 1 | **FastRoute** | 0.173 | 100% | 0.91 | 100% |
+| 2 | **Symfony Router** | 0.275 | 159% | 1.338 | 147% |
+| 3 | **Klein** | 0.276 | 160% | 1.107 | 122% |
+| 4 | **Nette** | 0.557 | 322% | 1.715 | 188% |
+| 5 | **Laravel** | 1.075 | 621% | 1.381 | 152% |
+| 6 | **Laminas Router** | 1.142 | 660% | 2.525 | 277% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| FastRoute (cached) | 0.115 | 66% | 1.071 | 118% |
+| Symfony (compiled) | 0.336 | 194% | 1.209 | 133% |
 
 
 ### Router Dispatch Performance Test (Dynamic Routes) 
@@ -160,14 +174,19 @@ taken for the **entire process**, including initializing the router, registering
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute (cached)** | 0.136 | 100% | 0.741 | 100% |
-| 2 | **Klein** | 0.553 | 407% | 1.073 | 145% |
-| 3 | **Symfony (compiled)** | 0.57 | 419% | 0.865 | 117% |
-| 4 | **FastRoute** | 0.749 | 551% | 1.065 | 144% |
-| 5 | **Symfony Router** | 0.84 | 618% | 1.119 | 151% |
-| 6 | **Nette** | 1.126 | 828% | 2.066 | 279% |
-| 7 | **Laravel** | 1.92 | 1412% | 1.162 | 157% |
-| 8 | **Laminas Router** | 2.161 | 1589% | 2.81 | 379% |
+| 1 | **Klein** | 0.377 | 100% | 1.073 | 100% |
+| 2 | **Symfony Router** | 0.512 | 136% | 1.119 | 104% |
+| 3 | **FastRoute** | 0.696 | 185% | 1.065 | 99% |
+| 4 | **Nette** | 1.092 | 290% | 2.066 | 193% |
+| 5 | **Laravel** | 1.921 | 510% | 1.162 | 108% |
+| 6 | **Laminas Router** | 1.997 | 530% | 2.81 | 262% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Klein**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| FastRoute (cached) | 0.125 | 33% | 0.741 | 69% |
+| Symfony (compiled) | 0.328 | 87% | 0.865 | 81% |
 
 
 ### Router Dispatch Performance Test (Static Routes) 
@@ -183,14 +202,19 @@ taken for the **entire process**, including initializing the router, registering
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute (cached)** | 0.133 | 100% | 1.071 | 100% |
-| 2 | **FastRoute** | 0.189 | 142% | 0.91 | 85% |
-| 3 | **Klein** | 0.392 | 295% | 1.194 | 111% |
-| 4 | **Symfony (compiled)** | 0.447 | 336% | 1.209 | 113% |
-| 5 | **Symfony Router** | 0.458 | 344% | 1.397 | 130% |
-| 6 | **Nette** | 0.726 | 546% | 1.715 | 160% |
-| 7 | **Laminas Router** | 1.685 | 1267% | 2.525 | 236% |
-| 8 | **Laravel** | 1.734 | 1304% | 1.443 | 135% |
+| 1 | **FastRoute** | 0.182 | 100% | 0.91 | 100% |
+| 2 | **Symfony Router** | 0.347 | 191% | 1.397 | 154% |
+| 3 | **Klein** | 0.381 | 209% | 1.194 | 131% |
+| 4 | **Nette** | 0.57 | 313% | 1.715 | 188% |
+| 5 | **Laminas Router** | 1.372 | 754% | 2.525 | 277% |
+| 6 | **Laravel** | 1.675 | 920% | 1.443 | 159% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| FastRoute (cached) | 0.118 | 65% | 1.071 | 118% |
+| Symfony (compiled) | 0.347 | 191% | 1.209 | 133% |
 
 
 ### Router Dispatch Performance Longest Route Test (Dynamic Routes) 
@@ -203,14 +227,19 @@ Each route is registered as a closure-based route. **Only the LONGEST route is d
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute (cached)** | 0.214 | 100% | 0.741 | 100% |
-| 2 | **Klein** | 0.403 | 188% | 1.088 | 147% |
-| 3 | **Symfony (compiled)** | 0.418 | 195% | 0.866 | 117% |
-| 4 | **Symfony Router** | 1.062 | 496% | 1.431 | 193% |
-| 5 | **Nette** | 1.609 | 752% | 2.086 | 281% |
-| 6 | **FastRoute** | 2.354 | 1100% | 1.065 | 144% |
-| 7 | **Laminas Router** | 3.281 | 1533% | 2.812 | 379% |
-| 8 | **Laravel** | 4.124 | 1927% | 1.681 | 227% |
+| 1 | **Klein** | 0.323 | 100% | 1.088 | 100% |
+| 2 | **Symfony Router** | 1.426 | 441% | 1.683 | 155% |
+| 3 | **Nette** | 1.515 | 469% | 2.089 | 192% |
+| 4 | **FastRoute** | 1.905 | 590% | 1.065 | 98% |
+| 5 | **Laminas Router** | 1.943 | 602% | 2.812 | 258% |
+| 6 | **Laravel** | 3.366 | 1042% | 1.746 | 160% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Klein**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| FastRoute (cached) | 0.169 | 52% | 0.741 | 68% |
+| Symfony (compiled) | 0.347 | 107% | 0.866 | 80% |
 
 
 ### Router Dispatch Performance Last Route Test (Dynamic Routes) 
@@ -224,14 +253,19 @@ Dispatching the last route measure the worst-case O(n) lookup when iterating on 
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute (cached)** | 0.279 | 100% | 0.741 | 100% |
-| 2 | **Symfony (compiled)** | 0.382 | 137% | 0.866 | 117% |
-| 3 | **Klein** | 0.434 | 156% | 1.059 | 143% |
-| 4 | **FastRoute** | 0.865 | 310% | 1.064 | 144% |
-| 5 | **Nette** | 1.642 | 589% | 2.104 | 284% |
-| 6 | **Laminas Router** | 1.68 | 602% | 2.811 | 380% |
-| 7 | **Symfony Router** | 2.065 | 740% | 1.989 | 269% |
-| 8 | **Laravel** | 4.865 | 1744% | 2.032 | 274% |
+| 1 | **Klein** | 0.373 | 100% | 1.059 | 100% |
+| 2 | **FastRoute** | 0.833 | 223% | 1.064 | 100% |
+| 3 | **Nette** | 1.524 | 409% | 2.104 | 199% |
+| 4 | **Symfony Router** | 1.624 | 435% | 1.989 | 188% |
+| 5 | **Laminas Router** | 1.855 | 497% | 2.811 | 265% |
+| 6 | **Laravel** | 3.615 | 969% | 2.032 | 192% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Klein**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| FastRoute (cached) | 0.185 | 50% | 0.741 | 70% |
+| Symfony (compiled) | 0.358 | 96% | 0.866 | 82% |
 
 
 ### Router Class-Based Dispatch Performance Test (Dynamic Routes) 
@@ -245,14 +279,19 @@ The benchmark also reflects the router’s performance in handling Class-based r
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute (cached)** | 0.225 | 100% | 0.859 | 100% |
-| 2 | **Symfony (compiled)** | 0.368 | 164% | 1.01 | 118% |
-| 3 | **Klein** | 0.5 | 222% | 0.982 | 114% |
-| 4 | **FastRoute** | 0.875 | 389% | 1.182 | 138% |
-| 5 | **Symfony Router** | 1.621 | 720% | 2.119 | 247% |
-| 6 | **Nette** | 1.659 | 737% | 2.298 | 268% |
-| 7 | **Laminas Router** | 2.28 | 1013% | 2.961 | 345% |
-| 8 | **Laravel** | 3.87 | 1720% | 2.117 | 247% |
+| 1 | **Klein** | 0.452 | 100% | 0.982 | 100% |
+| 2 | **FastRoute** | 0.879 | 194% | 1.182 | 120% |
+| 3 | **Nette** | 1.522 | 337% | 2.298 | 234% |
+| 4 | **Laminas Router** | 1.686 | 373% | 2.961 | 302% |
+| 5 | **Symfony Router** | 2.102 | 465% | 2.119 | 216% |
+| 6 | **Laravel** | 6.881 | 1522% | 2.117 | 216% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Klein**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| FastRoute (cached) | 0.21 | 46% | 0.859 | 87% |
+| Symfony (compiled) | 0.392 | 87% | 1.01 | 103% |
 
 
 ### Router Large-Scale Route Handling Performance Test (Dynamic Routes) 
@@ -266,14 +305,19 @@ The benchmark reflects the average the overall performance in handling a high nu
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Symfony (compiled)** | 1.683 | 100% | 1.378 | 100% |
-| 2 | **Klein** | 7.897 | 469% | 2.149 | 156% |
-| 3 | **FastRoute (cached)** | 13.327 | 792% | 1.116 | 81% |
-| 4 | **Symfony Router** | 46.25 | 2748% | 3.695 | 268% |
-| 5 | **FastRoute** | 126.878 | 7539% | 2.12 | 154% |
-| 6 | **Laravel** | 152.615 | 9068% | 4.508 | 327% |
-| 7 | **Laminas Router** | 213.186 | 12667% | 5.265 | 382% |
-| 8 | **Nette** | 227.728 | 13531% | 3.848 | 279% |
+| 1 | **Klein** | 7.031 | 100% | 2.149 | 100% |
+| 2 | **Symfony Router** | 47.95 | 682% | 3.695 | 172% |
+| 3 | **FastRoute** | 115.818 | 1647% | 2.12 | 99% |
+| 4 | **Laravel** | 165.054 | 2348% | 4.508 | 210% |
+| 5 | **Laminas Router** | 181.868 | 2587% | 5.265 | 245% |
+| 6 | **Nette** | 245.877 | 3497% | 3.848 | 179% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Klein**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| Symfony (compiled) | 1.599 | 23% | 1.378 | 64% |
+| FastRoute (cached) | 14.742 | 210% | 1.116 | 52% |
 
 
 ### Router GET and POST on the Same Paths Performance Test (Dynamic Routes) 
@@ -288,14 +332,19 @@ The benchmark reflects the cost of matching both the path and the HTTP method.
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Symfony (compiled)** | 3.037 | 100% | 2.366 | 100% |
-| 2 | **Klein** | 17.197 | 566% | 4.14 | 175% |
-| 3 | **FastRoute (cached)** | 28.041 | 923% | 1.841 | 78% |
-| 4 | **Symfony Router** | 166.601 | 5486% | 6.911 | 292% |
-| 5 | **Laravel** | 344.354 | 11339% | 8.622 | 364% |
-| 6 | **Laminas Router** | 386.946 | 12741% | 6.652 | 281% |
-| 7 | **FastRoute** | 432.227 | 14232% | 3.777 | 160% |
-| 8 | **Nette** | 522.02 | 17189% | 7.213 | 305% |
+| 1 | **Klein** | 16.158 | 100% | 4.14 | 100% |
+| 2 | **Symfony Router** | 157.732 | 976% | 6.911 | 167% |
+| 3 | **Laravel** | 305.641 | 1892% | 8.622 | 208% |
+| 4 | **Laminas Router** | 362.299 | 2242% | 6.652 | 161% |
+| 5 | **FastRoute** | 427.78 | 2647% | 3.777 | 91% |
+| 6 | **Nette** | 506.827 | 3137% | 7.213 | 174% |
+
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Klein**):
+
+| Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
+| ------------- | ------ | ------- | ------ | ------ |
+| Symfony (compiled) | 3.08 | 19% | 2.366 | 57% |
+| FastRoute (cached) | 25.206 | 156% | 1.841 | 44% |
 ## How to Run Benchmarks
 
 ### 1. Prerequisites
