@@ -35,7 +35,7 @@ The benchmark results are presented in a table with the following columns:
 
 | Rank | Router | Time (ms) | Time (%) | Peak Memory (MB) | Memory (%) |
 |------|--------|----------|---------|-----------------|-----------|
-| 1    | FastRouter | 10.2  | 100%   | 1.2         | 100%     |
+| 1    | Jagua | 10.2  | 100%   | 1.2         | 100%     |
 | 2    | AnotherRouter | 12.5 | 122% | 1.4         | 116%     |
 
 - **Time (%)** compares execution time to the fastest router.  
@@ -61,7 +61,7 @@ choosing a router!
 | Laravel | [illuminate/routing](https://github.com/illuminate/routing) | v13.46.0 |
 | Symfony | [symfony/routing](https://symfony.com/doc/current/routing.html) | v8.2.1 |
 | SymfonyCompiled | [symfony/routing](https://symfony.com/doc/current/routing.html) | v8.2.1 |
-| Jagua | [matecat/jagua](https://github.com/matecat/jagua) | 4.0.0-dev |
+| Jagua | [matecat/jagua](https://github.com/matecat/jagua) | 4.0.0 |
 | FastRoute | [nikic/fast-route](https://github.com/nikic/FastRoute) | 1.4.0 |
 | FastRouteCached | [nikic/fast-route](https://github.com/nikic/FastRoute) | 1.4.0 |
 | Nette | [nette/routing](https://github.com/nette/routing) | dev-master |
@@ -101,7 +101,7 @@ ranking as reference rows.
 
 These tests was run **2026-12-11 23:52:41** on PHP version: **8.4.28**
 
-The Jagua rows were measured with matecat/jagua 4.0.0-dev, whose route index is `FilterRefineRouteIndex`
+The Jagua rows were measured with matecat/jagua 4.0.0, whose route index is `FilterRefineRouteIndex`
 with prefix groups, whose `Request` builds its headers on the first `headers()` call, whose `dispatch()`
 no longer builds the route name keys, and whose `respond()` keeps the routes out of the route collection
 until `routes()`. This is the best of three runs, by the sum of the Jagua times. The "Symfony (compiled)"
