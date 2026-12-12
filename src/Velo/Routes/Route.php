@@ -374,17 +374,15 @@ class Route
      * Method names are case-sensitive (RFC 9110, section 9.1): only the uppercase names are valid,
      * so "get" throws.
      *
-     * @param string|string[]|null $method The HTTP method(s) to validate.
-     * @return string|string[]|null The method for a string, a list of methods for an array, or null if unconstrained.
+     * The constructor settles a null method itself, so it never reaches this method.
+     *
+     * @param string|string[] $method The HTTP method(s) to validate.
+     * @return string|string[] The method for a string, a list of methods for an array.
      *
      * @throws InvalidArgumentException If any method string is not a valid uppercase HTTP method.
      */
-    private function validateMethod(string|array|null $method): string|array|null
+    private function validateMethod(string|array $method): string|array
     {
-        if ($method === null) {
-            return null;
-        }
-
         // Single method string: one enum lookup, zero allocations
         if (is_string($method)) {
             return self::validMethodName($method);
