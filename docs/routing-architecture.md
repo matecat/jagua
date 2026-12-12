@@ -1,11 +1,11 @@
-# Velo: Routing Architecture
+# Jagua: Routing Architecture
 
 ## Overview
 
-**Package**: `matecat/velo` (MIT, fork of `klein/klein.php`)
+**Package**: `matecat/jagua` (MIT, fork of `klein/klein.php`)
 **Authors**: Chris O'Hara (original), Trevor Suarez (v2 refactorer), Domenico Lupinetti (v3 refactorer & Matecat fork maintainer)
 **Requires**: PHP ≥8.3, ext-ctype, ext-fileinfo
-**Namespace**: `Matecat\Velo\` (PSR-4 → `src/Velo/`)
+**Namespace**: `Matecat\Jagua\` (PSR-4 → `src/Jagua/`)
 
 The original `klein/klein.php` is abandoned. Matecat maintains its own fork with PHP 8.3+ compatibility and, crucially, a **completely rewritten routing engine**.
 
@@ -22,7 +22,7 @@ Until 3.x the index was `RadixRouteIndex`, a radix tree by longest literal prefi
 ### Architecture
 
 ```
-src/Velo/
+src/Jagua/
 ├── Router.php                    ← Main router (dispatch + filterMatchingRoutes)
 ├── AbstractRouteFactory.php      ← Factory pattern for Route creation
 ├── Routes/
@@ -79,7 +79,7 @@ $router->middleware(function () { echo 'after'; });
 
 ## Route FRP Algorithm
 
-`Matecat\Velo\Routes\FilterRefineRouteIndex` is the route index since 4.0.0. FRP stands for Filter-and-Refine Principle. A dispatch takes three steps:
+`Matecat\Jagua\Routes\FilterRefineRouteIndex` is the route index since 4.0.0. FRP stands for Filter-and-Refine Principle. A dispatch takes three steps:
 
 1. **Filter**: one `preg_grep()` over the route paths keeps the routes whose path can match the URI. The first search reads every path; the searches after it read only the prefix groups of the URI.
 2. **Refine**: `Router::filterMatchingRoutes()` tests those candidates with their own regex, as before.
@@ -124,7 +124,7 @@ A segment is whole and literal when it has none of the special chars of the rout
 
 The groups help only routes that start with literal segments. Routes under a param, such as `/[:lang]/...`, all go to the group `""`, which every search reads: with every route there, each search still scans every path.
 
-In the php-router-benchmark suite 8 (1000 routes registered once, each dispatched once; PHP 8.4, Docker, 2026-12-10), Velo took 113.6 ms without the groups and 12.7 ms with them. Symfony Router took 54.2 ms in the same run.
+In the php-router-benchmark suite 8 (1000 routes registered once, each dispatched once; PHP 8.4, Docker, 2026-12-10), Jagua took 113.6 ms without the groups and 12.7 ms with them. Symfony Router took 54.2 ms in the same run.
 
 The first search does not group: grouping 362 MateCat paths costs about as much as two plain searches, and a request under PHP-FPM dispatches once. A request that dispatches exactly twice pays for the groups and gains little. A long-lived worker, or a router that dispatches many URIs, pays for the groups once.
 
@@ -207,7 +207,7 @@ Two rules apply to every route:
 
 ---
 
-## How Matecat Uses Velo
+## How Matecat Uses Jagua
 
 **Entry point**: `.htaccess` → `router.php` → `Router::dispatch()`
 
@@ -279,7 +279,7 @@ Central error handling in `router.php`:
 
 ## Key Classes Reference
 
-### `Matecat\Velo\Router`: Main Router
+### `Matecat\Jagua\Router`: Main Router
 
 ```php
 respond(method, path, callback): Route   // Register a route; method: HttpMethod case(s) or uppercase name(s), e.g. HttpMethod::GET
@@ -307,7 +307,7 @@ skipRemaining(): void   // Stop dispatching
 abort(code?): void      // Halt with HTTP error
 ```
 
-### `Matecat\Velo\Request`
+### `Matecat\Jagua\Request`
 
 ```php
 paramsGet(): DataCollection       // $_GET wrapper
@@ -326,7 +326,7 @@ httpMethod(is?, allow_override?): string|bool  // HTTP method as sent, or a case
 pathname(): string                // URI path without query string
 ```
 
-### `Matecat\Velo\Response` (extends `AbstractResponse`)
+### `Matecat\Jagua\Response` (extends `AbstractResponse`)
 
 ```php
 body(content?): string|static     // Get/set response body
@@ -337,7 +337,7 @@ redirect(url, code?): static      // HTTP redirect
 json(data, ...): static           // Send JSON response
 file(path, ...): static           // Send file
 send(): static                    // Send the response
-chunk(str?): static               // Stream: send headers, lock, flush each piece
+chunk(str?): static               // Stream: check buffers, send headers, lock, flush each piece
 noCache(): static                 // Set no-cache headers
 append(content): static           // Append to body
 prepend(content): static          // Prepend to body
@@ -346,7 +346,7 @@ unlock(): static                  // Unlock response
 isLocked(): bool                  // Check lock state
 ```
 
-### `Matecat\Velo\ServiceProvider`
+### `Matecat\Jagua\ServiceProvider`
 
 ```php
 flash(msg?, type?): string|void   // Flash messages
@@ -358,7 +358,7 @@ validateParam(param): Validator   // Create validator for request param
 addValidator(name, callback): void // Register custom validator
 ```
 
-### `Matecat\Velo\Validator`
+### `Matecat\Jagua\Validator`
 
 Chainable validation:
 
@@ -378,7 +378,7 @@ isRegex(pattern): static
 // Custom validators via is<Method>()
 ```
 
-### `Matecat\Velo\App`
+### `Matecat\Jagua\App`
 
 ```php
 register(name, callback): void   // Lazy service registration
@@ -389,4 +389,4 @@ register(name, callback): void   // Lazy service registration
 
 ## Summary
 
-Velo replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Dispatch then runs the middleware and the first route whose path and method match, in registration order. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0.
+Jagua replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Dispatch then runs the middleware and the first route whose path and method match, in registration order. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0.

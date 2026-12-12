@@ -1,16 +1,16 @@
-# Velo
+# Jagua
 
-Velo is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP 8.3+, formerly published as `matecat/klein`.
+Jagua is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP 8.3+, formerly published as `matecat/klein`.
 
-[![Tests](https://github.com/matecat/velo/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/velo/actions/workflows/tests.yml)
-[![license](https://img.shields.io/github/license/matecat/velo.svg)]()
-[![Packagist](https://img.shields.io/packagist/v/matecat/velo.svg)]()
-[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=matecat_velo&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=matecat_velo)
-[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=matecat_velo&metric=coverage)](https://sonarcloud.io/summary/new_code?id=matecat_velo)
-[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_velo&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_velo)
-[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_velo&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_velo)
+[![Tests](https://github.com/matecat/jagua/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/jagua/actions/workflows/tests.yml)
+[![license](https://img.shields.io/github/license/matecat/jagua.svg)]()
+[![Packagist](https://img.shields.io/packagist/v/matecat/jagua.svg)]()
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=coverage)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+[![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+[![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 
-**Velo** is a fast & flexible router for PHP
+**Jagua** is a fast & flexible router for PHP
 
 * Flexible regular expression routing (inspired by [Sinatra](http://www.sinatrarb.com/))
 * A set of [boilerplate methods](#api) for rapidly building web apps
@@ -26,14 +26,14 @@ The primary goal of this fork is to enable and support PHP 8.3 while preserving 
 ## Getting started
 
 1. PHP >= 8.3 is required
-2. Install Velo using [Composer](#composer-installation) (recommended) or manually
+2. Install Jagua using [Composer](#composer-installation) (recommended) or manually
 3. Setup [URL rewriting](https://gist.github.com/874000) so that all requests are handled by **index.php**
 4. (Optional) Enable [OPcache](https://www.php.net/manual/en/book.opcache.php) for good measure
 
 ## Composer Installation
 
 1. Get [Composer](http://getcomposer.org/)
-2. Require Velo with `php composer.phar require matecat/velo`
+2. Require Jagua with `php composer.phar require matecat/jagua`
 3. Add the following to your application's main PHP file: `require 'vendor/autoload.php';`
 
 ## Example
@@ -44,7 +44,7 @@ The primary goal of this fork is to enable and support PHP 8.3 while preserving 
 <?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-$router = new \Matecat\Velo\Router();
+$router = new \Matecat\Jagua\Router();
 
 $router->respond('GET', '/hello-world', function () {
     return 'Hello World!';
@@ -75,11 +75,11 @@ $router->respond(path: '/[:name]', callback: function ($request) {
 
 HTTP methods are case-sensitive (RFC 9110, section 9.1). A route accepts only the uppercase
 names: `respond('get', ...)` throws `InvalidArgumentException`, and a request sent with the
-method `get` matches no `GET` route. Pass a `Matecat\Velo\HttpMethod` case as the method: the case
+method `get` matches no `GET` route. Pass a `Matecat\Jagua\HttpMethod` case as the method: the case
 is always right, and the IDE and PHPStan flag a typo such as `HttpMethod::GETT`.
 
 ```php
-use Matecat\Velo\HttpMethod;
+use Matecat\Jagua\HttpMethod;
 
 $router->respond(method: HttpMethod::GET, path: '/posts', callback: $callback);
 $router->respond(HttpMethod::POST, '/posts', $callback);
@@ -332,7 +332,7 @@ echo $this->request->query(array('page' => 2))   // The current URI with a modif
 ## API
 
 Below is a list of the public methods in the common classes you will most likely use. For the full signatures and
-the exceptions they throw, see the docblocks in `src/Velo/`.
+the exceptions they throw, see the docblocks in `src/Jagua/`.
 
 ```php
 $router->
@@ -461,7 +461,7 @@ $validator->
 
 ## Unit Testing
 
-Unit tests are a crucial part of developing a routing engine such as Velo.
+Unit tests are a crucial part of developing a routing engine such as Jagua.
 Added features or bug-fixes can have adverse effects that are hard to find
 without a lot of testing, hence the importance of unit testing.
 
@@ -469,7 +469,7 @@ This project uses [PHPUnit](https://github.com/sebastianbergmann/phpunit/) as
 its unit testing framework.
 
 The tests all live in `/tests` and each test extends an abstract class
-`AbstractVeloTestCase`
+`AbstractJaguaTestCase`
 
 To test the project, simply run `php composer.phar install` to download
 a common version of PHPUnit with composer and run the tests from the main
@@ -489,7 +489,7 @@ See the original project's [wiki](https://github.com/klein/klein.php/wiki) for m
 
 ## Credits
 
-Velo started as a fork of [klein.php](https://github.com/klein/klein.php), created by
+Jagua started as a fork of [klein.php](https://github.com/klein/klein.php), created by
 [Chris O'Hara](https://github.com/chriso) and refactored for version 2 by
 [Trevor N. Suarez](https://github.com/Rican7). Thanks to them and to every klein.php contributor.
 

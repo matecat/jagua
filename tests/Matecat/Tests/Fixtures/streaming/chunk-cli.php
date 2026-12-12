@@ -9,7 +9,7 @@
 
 declare(strict_types=1);
 
-use Matecat\Velo\Response;
+use Matecat\Jagua\Response;
 
 require __DIR__ . '/../../../../../vendor/autoload.php';
 

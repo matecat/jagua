@@ -1,5 +1,5 @@
 {
-  "name": "matecat/velo",
+  "name": "matecat/jagua",
   "description": "A lightning fast router for PHP",
   "keywords": [
     "router",
@@ -7,7 +7,7 @@
     "sinatra",
     "boilerplate"
   ],
-  "homepage": "https://github.com/matecat/velo",
+  "homepage": "https://github.com/matecat/jagua",
   "license": "MIT",
   "authors": [
     {
@@ -32,12 +32,12 @@
   },
   "autoload": {
     "psr-4": {
-      "Matecat\\Velo\\": "src/Velo/"
+      "Matecat\\Jagua\\": "src/Jagua/"
     }
   },
   "autoload-dev": {
     "psr-4": {
-      "Matecat\\Velo\\Tests\\": "tests/Matecat/Tests/Velo",
+      "Matecat\\Jagua\\Tests\\": "tests/Matecat/Tests/Jagua",
       "Benchmarks\\": "Benchmarks/"
     }
   },

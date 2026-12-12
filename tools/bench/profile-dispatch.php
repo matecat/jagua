@@ -11,8 +11,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
-use Matecat\Velo\Router;
-use Matecat\Velo\Request;
+use Matecat\Jagua\Router;
+use Matecat\Jagua\Request;
 
 $routes = benchLoadSuite(8, ['[:one]', '[:two]']);
 $router = new Router();

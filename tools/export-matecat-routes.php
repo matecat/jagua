@@ -16,8 +16,8 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-use Matecat\Velo\Router;
-use Matecat\Velo\Routes\Route;
+use Matecat\Jagua\Router;
+use Matecat\Jagua\Routes\Route;
 
 $matecatDir = getenv('MATECAT_DIR');
 if ($matecatDir === false || !is_dir($matecatDir . '/lib/Routes')) {

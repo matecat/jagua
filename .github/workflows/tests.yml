@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# CI: static analysis + unit tests for Velo
+# CI: static analysis + unit tests for Jagua
 #
 # Runs on every push to master and on every pull request.
 # PHP is provisioned via shivammathur/setup-php.

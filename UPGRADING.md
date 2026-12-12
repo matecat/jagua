@@ -1,36 +1,36 @@
-# Velo Upgrade Guide
+# Jagua Upgrade Guide
 
 ## 3.x to 4.0.0
 
-### Rename to Velo
+### Rename to Jagua
 
-The project is renamed to Velo. It is the same router under new names:
+The project is renamed to Jagua. It is the same router under new names:
 
 | 3.x | 4.0.0 |
 |---|---|
-| Package `matecat/klein` | Package `matecat/velo` |
-| Namespace `Klein\` | Namespace `Matecat\Velo\` |
-| Main class `Klein\Klein` | Main class `Matecat\Velo\Router` |
-| `Klein\Exceptions\KleinExceptionInterface` | `Matecat\Velo\Exceptions\VeloExceptionInterface` |
+| Package `matecat/klein` | Package `matecat/jagua` |
+| Namespace `Klein\` | Namespace `Matecat\Jagua\` |
+| Main class `Klein\Klein` | Main class `Matecat\Jagua\Router` |
+| `Klein\Exceptions\KleinExceptionInterface` | `Matecat\Jagua\Exceptions\JaguaExceptionInterface` |
 
 The package `matecat/klein` stays on Packagist with its 3.x versions. It is abandoned in favour of
-`matecat/velo`.
+`matecat/jagua`.
 
 To migrate:
 
 1. Swap the package:
 
    ```bash
-   composer remove matecat/klein && composer require matecat/velo:^4.0
+   composer remove matecat/klein && composer require matecat/jagua:^4.0
    ```
 
 2. Rename the main class first, then the namespace prefix. The order matters: `Klein\Klein` must
-   become `Matecat\Velo\Router` before the generic `Klein\` rule runs. Run this from the project root,
+   become `Matecat\Jagua\Router` before the generic `Klein\` rule runs. Run this from the project root,
    and adapt the directories to your layout:
 
    ```bash
    find src tests -name '*.php' -print0 | xargs -0 perl -pi -e \
-     's/\bKlein\\Klein\b/Matecat\\Velo\\Router/g; s/\bKlein\\/Matecat\\Velo\\/g; s/KleinExceptionInterface/VeloExceptionInterface/g'
+     's/\bKlein\\Klein\b/Matecat\\Jagua\\Router/g; s/\bKlein\\/Matecat\\Jagua\\/g; s/KleinExceptionInterface/JaguaExceptionInterface/g'
    ```
 
 3. Update the bare class uses that have no namespace prefix, such as `new Klein(`, `Klein::DISPATCH_NO_CAPTURE`,
@@ -40,11 +40,11 @@ To migrate:
    find src tests -name '*.php' -print0 | xargs -0 perl -pi -e 's/\bnew Klein\(/new Router(/g; s/\bKlein::/Router::/g'
    ```
 
-4. Check that every file that uses `Router` imports `Matecat\Velo\Router`, then run your tests.
+4. Check that every file that uses `Router` imports `Matecat\Jagua\Router`, then run your tests.
 
 ### Behavior Changes
 
-The route index is now `Matecat\Velo\Routes\FilterRefineRouteIndex` (Route FRP Algorithm), the only one.
+The route index is now `Matecat\Jagua\Routes\FilterRefineRouteIndex` (Route FRP Algorithm), the only one.
 Dispatch runs one route per request: the first one, in registration order, whose path and method
 match. The middleware runs with it. Before, with `RadixRouteIndex`, every route of the selected
 radix bucket with a path match ran; with the 3.4.0 opt-in `FilterRefineRouteIndex`, every route
@@ -160,7 +160,7 @@ reads the index. To check or change each route as it is registered, give the `Ro
 Route methods are case-sensitive, like the request method since 3.2.0. `respond()` and
 `new Route()` accept only the uppercase names: `respond('get', '/posts', $cb)` and
 `respond(['GET', 'post'], ...)` throw `InvalidArgumentException` ("Invalid HTTP method: get (methods
-are case-sensitive)"). Before, Velo uppercased them. Write `respond('GET', '/posts', $cb)`.
+are case-sensitive)"). Before, Jagua uppercased them. Write `respond('GET', '/posts', $cb)`.
 
 A `Router` subclass that overrides `respond()` must declare `HttpMethod|string|array|null $method`:
 the old `string|array|null` is a fatal error. A subclass that defines its own `middleware()` method
@@ -186,8 +186,10 @@ such as an `afterDispatch()` callback, can no longer call `body()`, `code()`, `a
 `prepend()` on it: they throw `LockedResponseException`, which goes to the `onError()`
 handlers. `header()` still works. Check `isLocked()` before changing the response.
 
-`Response::chunk()` now streams the response. The first call sends the status code and the
-headers, locks the response, closes every removable output buffer, then writes their content. Every call writes what is left of the body, then the string it gets, and flushes.
+`Response::chunk()` now streams the response. The first call checks the open output buffers,
+sends the status code and the headers, closes the buffers the stream does not keep, writes
+their content, then locks the response. Every call writes what is left of the body, then the
+string it gets, and flushes.
 It writes no chunk framing and no longer sets `Transfer-Encoding: chunked`: the web server
 frames the body. To migrate:
 
@@ -202,15 +204,23 @@ frames the body. To migrate:
   the string argument moved from `Response::chunk()`, which is removed, to
   `AbstractResponse::chunk()`;
 - check that the web server does not buffer the body: with nginx, send the header
-  `X-Accel-Buffering: no`, and turn off `zlib.output_compression`;
-- do not stream from inside an output handler: `chunk()` closes the buffers without running
-  their handlers, so `ob_start('ob_gzhandler')` compresses nothing; a buffer opened without
-  `PHP_OUTPUT_HANDLER_REMOVABLE` stays open and holds the pieces until it is flushed;
-- if the first call throws while it sends the headers (a cookie with an invalid name, for
-  example), the stream stays closed and the buffers keep their content: fix the cause and call
-  `chunk()` again;
+  `X-Accel-Buffering: no`;
+- to compress the stream, use `zlib.output_compression`, or open `ob_start('ob_gzhandler')`
+  before any other buffer: `chunk()` keeps that bottom buffer open and flushes it after every
+  piece, so the client gets one gzip stream;
+- close any other buffer that has a handler before the first `chunk()` call: a buffer above
+  the bottom one whose handler changes the content, or that was opened without
+  `PHP_OUTPUT_HANDLER_REMOVABLE`, makes `chunk()` throw `UnstreamableOutputException` before it
+  sends anything; an `ob_gzhandler` buffer above the bottom that has compressed nothing yet is
+  closed, and the stream goes out uncompressed;
+- `chunk()` streams only when `dispatch()` sends the response, the capture mode is
+  `DISPATCH_NO_CAPTURE` or `DISPATCH_CAPTURE_AND_PREPEND`, and the request is not HEAD;
+  otherwise it locks the response and its pieces are output like any `echo`:
+  `DISPATCH_CAPTURE_AND_RETURN` returns them, and a HEAD request drops them;
 - a middleware that calls `chunk()` opens the stream for the whole request: the routes that run
-  after it can no longer change the status code, the headers or the body.
+  after it can no longer change the status code, the headers or the body, a request that no
+  route matches gets no 404 or 405, and a route that returns another response gets a
+  `LockedResponseException`.
 
 ```php
 $router->get('/export', function ($request, $response) {
@@ -223,12 +233,14 @@ $router->get('/export', function ($request, $response) {
 ```
 
 `sendHeaders()` keeps a status code set with `http_response_code()` or `header('HTTP/1.1 ...')`
-when the application never chose the code on the response: it sends no status line, and from
-then on `code()` reports PHP's status. The application chose the code when it called `code()`, or
-gave the constructor a code other than 200. A route that sets a status with `http_response_code()`
+when the application never chose the status on the response: it sends no status line, and from
+then on `code()` reports PHP's status. The application chose the status when it called `code()`,
+gave the constructor a code other than 200, or changed the object `status()` returns so that it
+reads differently (`$response->status()->setCode(500)`). `status()->setCode(200)` on a response
+still at 200 is no choice: call `code(200)` to send 200 whatever PHP's status is. A route that sets a status with `http_response_code()`
 and does not `exit` now gets that status even when the server buffers the output; before, it
 got 200. `sendHeaders()` reads PHP's status each time it runs, so a status set back to 200 with
-`http_response_code(200)` is sent as 200. Code that relied on Velo resetting such a status to 200
+`http_response_code(200)` is sent as 200. Code that relied on Jagua resetting such a status to 200
 must call `code(200)`.
 
 `dispatch()` without a capture mode (`DISPATCH_NO_CAPTURE`) now puts the output written with
@@ -245,10 +257,30 @@ its own headers with it. To migrate:
   output of every buffer the route left open, outermost first; `DISPATCH_CAPTURE_AND_REPLACE`
   and `DISPATCH_CAPTURE_AND_APPEND` keep it all too;
 - a buffer the route left open closes through its handler, as PHP closes it at the end of the
-  request: the output of `ob_start('strtoupper')` stays upper case in every capture mode;
+  request: the output of `ob_start('strtoupper')` stays upper case in every capture mode; with
+  `DISPATCH_NO_CAPTURE` and `DISPATCH_CAPTURE_AND_PREPEND` the body goes through the handler too,
+  so `ob_start('ob_gzhandler')` left open by a route compresses the output and the body as one
+  stream;
+- a compression buffer the route left open that has compressed nothing yet closes without its
+  handler when its output lands next to other bytes: with `DISPATCH_CAPTURE_AND_APPEND`,
+  `DISPATCH_CAPTURE_AND_RETURN` and a locked response (an `onError()` page, for example), the
+  output stays plain and no `Content-Encoding` header is sent; with
+  `DISPATCH_CAPTURE_AND_REPLACE` the output is the whole body and is still compressed;
+- when a buffer above the one `dispatch()` opened cannot be removed, `dispatch()` leaves the
+  output in the buffers, writes the body after it, and PHP ends them;
 - the `afterDispatch()` callbacks run before the output is captured, so their output follows the
   route's output and goes where it goes: before the body by default, into the returned string
   with `DISPATCH_CAPTURE_AND_RETURN`, nowhere for a HEAD request. Before, it left first.
+
+`Response::cookie()` and `ResponseCookie` refuse a cookie that PHP's `setcookie()` cannot send.
+They throw `InvalidArgumentException` for an empty name, a name with `=`, `,`, `;`, whitespace
+or NUL, a path or a domain with `,`, `;`, whitespace or NUL, and an expiry later than
+`ResponseCookie::MAX_EXPIRE` (the end of the year 9999). Before, `send()` threw a `ValueError`
+for them. Validate or encode a cookie name that comes from input before you set it.
+
+A route that returns another response now binds it to the services, so `back()`, `refresh()`
+and `render()` work on the response that is sent. Code that kept using the replaced response
+through the services must use the returned one.
 
 `AbstractResponse::body()`, `code()` and `protocolVersion()` now declare `string|static`,
 `int|static` and `string|static`, without `AbstractResponse`. A subclass that overrides one of
@@ -285,12 +317,12 @@ class fails with "Cannot redeclare" (M8); an invalid custom regex route makes ev
 
 ### Removals
 
-`Matecat\Velo\Tree\RadixRouteIndex`, deprecated in 3.4.0, and `Matecat\Velo\Tree\IndexInterface` are removed, with
-no way back to the radix dispatch. The index is `Matecat\Velo\Routes\FilterRefineRouteIndex` (it was
-`Matecat\Velo\Tree\FilterRefineRouteIndex` in 3.4.0) and it is `final`. The fifth argument of the `Router`
+`Matecat\Jagua\Tree\RadixRouteIndex`, deprecated in 3.4.0, and `Matecat\Jagua\Tree\IndexInterface` are removed, with
+no way back to the radix dispatch. The index is `Matecat\Jagua\Routes\FilterRefineRouteIndex` (it was
+`Matecat\Jagua\Tree\FilterRefineRouteIndex` in 3.4.0) and it is `final`. The fifth argument of the `Router`
 constructor is now `?FilterRefineRouteIndex $routeIndex`; it was
 `?RadixRouteIndex $radixRouteIndex`. Replace
-`new Router(radixRouteIndex: new \Matecat\Velo\Tree\FilterRefineRouteIndex())` with `new Router()`: the
+`new Router(radixRouteIndex: new \Matecat\Jagua\Tree\FilterRefineRouteIndex())` with `new Router()`: the
 named argument `radixRouteIndex:` fails with `Error: Unknown named parameter $radixRouteIndex`.
 Give each `Router` its own index: two routers that share one also share their routes.
 

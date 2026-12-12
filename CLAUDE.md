@@ -65,10 +65,10 @@ composer install
 ./vendor/bin/phpunit -d memory_limit=-1 --colors=always
 
 # Run single test file
-./vendor/bin/phpunit tests/Matecat/Tests/Velo/RoutingTest.php
+./vendor/bin/phpunit tests/Matecat/Tests/Jagua/RoutingTest.php
 
 # Run single test method
-./vendor/bin/phpunit --filter testMethodName tests/Matecat/Tests/Velo/RoutingTest.php
+./vendor/bin/phpunit --filter testMethodName tests/Matecat/Tests/Jagua/RoutingTest.php
 
 # Static analysis (PHPStan level 8)
 ./vendor/bin/phpstan analyse --no-progress
@@ -79,8 +79,8 @@ XDEBUG_MODE=coverage ./vendor/bin/phpunit -d memory_limit=-1 --coverage-clover=c
 
 ## Architecture
 
-**Namespace**: `Matecat\Velo\` → `src/Velo/`  
-**Tests namespace**: `Matecat\Velo\Tests\` → `tests/Matecat/Tests/Velo/`  
+**Namespace**: `Matecat\Jagua\` → `src/Jagua/`  
+**Tests namespace**: `Matecat\Jagua\Tests\` → `tests/Matecat/Tests/Jagua/`  
 **PHP**: ≥8.3, requires `ext-ctype` and `ext-fileinfo`
 
 Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatch engine rewritten.

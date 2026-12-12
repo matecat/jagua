@@ -25,7 +25,7 @@
     </source>
 
     <testsuites>
-        <testsuite name="Velo Test Suite">
+        <testsuite name="Jagua Test Suite">
             <directory>./tests/Matecat</directory>
         </testsuite>
     </testsuites>

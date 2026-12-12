@@ -1,13 +1,13 @@
 <?php
 
 /**
- * Velo against other routers on suite 8 of php-router-benchmark (1000 routes, 2 params each,
+ * Jagua against other routers on suite 8 of php-router-benchmark (1000 routes, 2 params each,
  * every route dispatched once), in one process. Registration (plus compilation) and dispatch
  * are timed apart; each router runs 15 times and the median run is printed.
  *
  *     ROUTER_BENCH_DIR=... php -d xdebug.mode=off tools/bench/compete.php <router>
  *
- * <router>: velo, fastroute, jaunt, symfony-compiled, symfony-urlmatcher.
+ * <router>: jagua, fastroute, jaunt, symfony-compiled, symfony-urlmatcher.
  *
  * The competitors are loaded from ROUTER_BENCH_DIR/vendor through a narrow autoloader, so the
  * klein package installed there is never loaded. Adapters are fair:
@@ -19,8 +19,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
-use Matecat\Velo\Router;
-use Matecat\Velo\Request;
+use Matecat\Jagua\Router;
+use Matecat\Jagua\Request;
 
 $router = $argv[1] ?? '';
 $benchDir = benchDataDir();
@@ -60,20 +60,20 @@ if (is_file("$benchDir/vendor/symfony/deprecation-contracts/function.php")) {
 function buildRouter(string $router, array $tests): callable
 {
     switch ($router) {
-        case 'velo':
-            $velo = new Router();
+        case 'jagua':
+            $jagua = new Router();
             foreach ($tests as $test) {
-                $velo->respond(
+                $jagua->respond(
                     'GET',
                     $test['register'],
                     static fn(Request $r): string => $r->one . $r->two
                 );
             }
             $request = Request::createFromGlobals();
-            return static function (string $path) use ($velo, $request): string {
+            return static function (string $path) use ($jagua, $request): string {
                 $request->server()->set('REQUEST_URI', $path);
-                $velo->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
-                return (string)$velo->response()->body();
+                $jagua->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
+                return (string)$jagua->response()->body();
             };
         case 'jaunt':
             $jaunt = new Jaunt\Router();
@@ -130,7 +130,7 @@ function buildRouter(string $router, array $tests): callable
         default:
             fwrite(
                 STDERR,
-                "Unknown router '$router'. Use velo, fastroute, jaunt, symfony-compiled or symfony-urlmatcher.\n"
+                "Unknown router '$router'. Use jagua, fastroute, jaunt, symfony-compiled or symfony-urlmatcher.\n"
             );
             exit(1);
     }

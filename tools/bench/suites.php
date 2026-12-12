@@ -1,7 +1,7 @@
 <?php
 
 /**
- * php-router-benchmark suites 4, 5, 6 and 8 for Velo, with the same data files and the same
+ * php-router-benchmark suites 4, 5, 6 and 8 for Jagua, with the same data files and the same
  * adapter logic as that project: register every route, then dispatch the picked URIs and check
  * each response. Each suite runs 20 times; the median and the minimum are printed.
  *
@@ -12,8 +12,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
-use Matecat\Velo\Router;
-use Matecat\Velo\Request;
+use Matecat\Jagua\Router;
+use Matecat\Jagua\Request;
 
 /**
  * @param list<array{path: string, result: string, register: string}> $routes

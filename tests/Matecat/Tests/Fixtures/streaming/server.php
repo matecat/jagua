@@ -6,18 +6,30 @@
 
 declare(strict_types=1);
 
-use Matecat\Velo\Router;
-use Matecat\Velo\Request;
-use Matecat\Velo\Response;
-use Matecat\Velo\ServiceProvider;
+use Matecat\Jagua\Router;
+use Matecat\Jagua\Request;
+use Matecat\Jagua\Response;
+use Matecat\Jagua\ServiceProvider;
 
 require __DIR__ . '/../../../../../vendor/autoload.php';
 
 $router = new Router();
 
-$router->middleware(function (Request $rq, Response $rs): void {
+// The /gzip routes write nothing before their compressed output: a client cannot decode a body
+// that starts with plain bytes
+$path = (string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+$compressed = str_starts_with($path, '/gzip');
+
+if ($path === '/gzip-stream') {
+    // An application that compresses everything it sends, opened before dispatch()
+    ob_start('ob_gzhandler');
+}
+
+$router->middleware(function (Request $rq, Response $rs) use ($compressed): void {
     $rs->header('X-Middleware', 'ran');
-    echo 'middleware;';
+    if (!$compressed) {
+        echo 'middleware;';
+    }
 });
 
 $router->get('/stream', function (Request $rq, Response $rs): void {
@@ -50,8 +62,53 @@ $router->get('/native', function (): void {
     echo '{"status":"missing"}';
 });
 
+// Bottom buffer (output_buffering=0): it stays open and compresses the whole stream.
+// Above an output_buffering buffer: closed before it compressed anything, so the stream is plain.
+$router->get('/gzip-stream', function (Request $rq, Response $rs): void {
+    $rs->chunk('first;');
+    usleep(500_000);
+    $rs->chunk('second;');
+});
+
+// A compression buffer the route leaves open compresses the output and the body as one stream.
+// With ?capture=N, dispatch() captures the output in that mode instead.
+$router->get('/gzip-capture', function (Request $rq, Response $rs): void {
+    ob_start('ob_gzhandler');
+    echo 'echo;';
+    $rs->code(201)->header('X-Route', 'kept');
+    $rs->body('body;');
+});
+
+// A route that leaves a compression buffer open and fails: the error handler writes the page
+$router->get('/gzip-error', function (): void {
+    ob_start('ob_gzhandler');
+    echo 'echo;';
+    throw new RuntimeException('failed');
+});
+
+$router->onError(function (Router $router): void {
+    $router->response()->code(500)->body('error page;');
+});
+
+// An after dispatch callback opens a buffer that cannot be removed: dispatch() must end, and PHP
+// writes what the buffers hold at the end of the request
+$router->get('/after-unremovable', function (Request $rq, Response $rs, $service, $app, Router $router): void {
+    echo 'route;';
+    $router->afterDispatch(function (): void {
+        ob_start(null, 0, PHP_OUTPUT_HANDLER_CLEANABLE | PHP_OUTPUT_HANDLER_FLUSHABLE);
+        echo 'after;';
+    });
+    $rs->code(202);
+    $rs->body('body;');
+});
+
 $router->onHttpError(function (int $code, Router $router): void {
     $router->response()->chunk('error ' . $code . ';');
 });
 
-$router->dispatch();
+$capture = (int)($_GET['capture'] ?? Router::DISPATCH_NO_CAPTURE);
+$returned = $router->dispatch(null, null, true, $capture);
+if ($capture === Router::DISPATCH_CAPTURE_AND_RETURN) {
+    // The caller writes the output next to its own bytes
+    echo 'returned:' . $returned;
+}

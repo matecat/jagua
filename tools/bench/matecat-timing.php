@@ -13,9 +13,9 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
-use Matecat\Velo\Router;
-use Matecat\Velo\Request;
-use Matecat\Velo\Tests\Support\MateCatRouteTable;
+use Matecat\Jagua\Router;
+use Matecat\Jagua\Request;
+use Matecat\Jagua\Tests\Support\MateCatRouteTable;
 
 $routes = MateCatRouteTable::routes();
 // Method, URI, and the server vars the request adds (the headers).
