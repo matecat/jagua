@@ -16,8 +16,8 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-use Klein\Klein;
-use Klein\Routes\Route;
+use Matecat\Velo\Router;
+use Matecat\Velo\Routes\Route;
 
 $matecatDir = getenv('MATECAT_DIR');
 if ($matecatDir === false || !is_dir($matecatDir . '/lib/Routes')) {
@@ -32,24 +32,24 @@ if ($matecatDir === false || !is_dir($matecatDir . '/lib/Routes')) {
  */
 function route(string $path, string $method, array $callback): void
 {
-    global $klein;
-    $klein->respond($method, $path, static fn() => null);
+    global $router;
+    $router->respond($method, $path, static fn() => null);
 }
 
 // Same setup as MateCat's router.php: the CORS and OPTIONS catch-alls come first.
-$klein = new Klein();
-$klein->respond(null, '*', static fn() => null);
-$klein->respond('OPTIONS', '*', static fn() => null);
+$router = new Router();
+$router->respond(null, '*', static fn() => null);
+$router->respond('OPTIONS', '*', static fn() => null);
 foreach (['view', 'api_v1', 'api_v2', 'api_v3', 'gdrive', 'oauth', 'app'] as $file) {
     require $matecatDir . "/lib/Routes/{$file}_routes.php";
 }
 // The one plugin route that the MateCat dispatch checks cover.
-$klein->with('/plugins/second_pass_review', function () {
+$router->with('/plugins/second_pass_review', function () {
     route('/project/[:id_project]/[:password]/reviews', 'POST', []);
 });
 
 $routes = [];
-foreach ($klein->routes() as $route) {
+foreach ($router->routes() as $route) {
     /** @var Route $route */
     $routes[] = [
         'method' => $route->method,

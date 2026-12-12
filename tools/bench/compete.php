@@ -1,16 +1,16 @@
 <?php
 
 /**
- * klein against other routers on suite 8 of php-router-benchmark (1000 routes, 2 params each,
+ * Velo against other routers on suite 8 of php-router-benchmark (1000 routes, 2 params each,
  * every route dispatched once), in one process. Registration (plus compilation) and dispatch
  * are timed apart; each router runs 15 times and the median run is printed.
  *
  *     ROUTER_BENCH_DIR=... php -d xdebug.mode=off tools/bench/compete.php <router>
  *
- * <router>: klein, fastroute, jaunt, symfony-compiled, symfony-urlmatcher.
+ * <router>: velo, fastroute, jaunt, symfony-compiled, symfony-urlmatcher.
  *
  * The competitors are loaded from ROUTER_BENCH_DIR/vendor through a narrow autoloader, so the
- * klein package installed there is never loaded instead of this checkout. Adapters are fair:
+ * klein package installed there is never loaded. Adapters are fair:
  * FastRoute builds its dispatcher once, and Symfony's compiled matcher is compiled once (its
  * compile time is part of "register", as a cache would hide it in production).
  */
@@ -19,8 +19,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
-use Klein\Klein;
-use Klein\Request;
+use Matecat\Velo\Router;
+use Matecat\Velo\Request;
 
 $router = $argv[1] ?? '';
 $benchDir = benchDataDir();
@@ -60,20 +60,20 @@ if (is_file("$benchDir/vendor/symfony/deprecation-contracts/function.php")) {
 function buildRouter(string $router, array $tests): callable
 {
     switch ($router) {
-        case 'klein':
-            $klein = new Klein();
+        case 'velo':
+            $velo = new Router();
             foreach ($tests as $test) {
-                $klein->respond(
+                $velo->respond(
                     'GET',
                     $test['register'],
                     static fn(Request $r): string => $r->one . $r->two
                 );
             }
             $request = Request::createFromGlobals();
-            return static function (string $path) use ($klein, $request): string {
+            return static function (string $path) use ($velo, $request): string {
                 $request->server()->set('REQUEST_URI', $path);
-                $klein->dispatch($request, capture: Klein::DISPATCH_CAPTURE_AND_RETURN);
-                return (string)$klein->response()->body();
+                $velo->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
+                return (string)$velo->response()->body();
             };
         case 'jaunt':
             $jaunt = new Jaunt\Router();
@@ -130,7 +130,7 @@ function buildRouter(string $router, array $tests): callable
         default:
             fwrite(
                 STDERR,
-                "Unknown router '$router'. Use klein, fastroute, jaunt, symfony-compiled or symfony-urlmatcher.\n"
+                "Unknown router '$router'. Use velo, fastroute, jaunt, symfony-compiled or symfony-urlmatcher.\n"
             );
             exit(1);
     }

@@ -35,7 +35,7 @@ function benchDataDir(): string
 }
 
 /**
- * Loads a php-router-benchmark suite and builds the klein path of each route: every "**"
+ * Loads a php-router-benchmark suite and builds the Velo path of each route: every "**"
  * wildcard segment becomes a named param, in order.
  *
  * @param list<string> $paramNames for example ['[:one]', '[:two]']

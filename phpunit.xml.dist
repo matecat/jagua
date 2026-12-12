@@ -25,7 +25,7 @@
     </source>
 
     <testsuites>
-        <testsuite name="Klein Test Suite">
+        <testsuite name="Velo Test Suite">
             <directory>./tests/Matecat</directory>
         </testsuite>
     </testsuites>

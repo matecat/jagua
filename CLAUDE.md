@@ -65,10 +65,10 @@ composer install
 ./vendor/bin/phpunit -d memory_limit=-1 --colors=always
 
 # Run single test file
-./vendor/bin/phpunit tests/Matecat/Tests/Klein/RoutingTest.php
+./vendor/bin/phpunit tests/Matecat/Tests/Velo/RoutingTest.php
 
 # Run single test method
-./vendor/bin/phpunit --filter testMethodName tests/Matecat/Tests/Klein/RoutingTest.php
+./vendor/bin/phpunit --filter testMethodName tests/Matecat/Tests/Velo/RoutingTest.php
 
 # Static analysis (PHPStan level 8)
 ./vendor/bin/phpstan analyse --no-progress
@@ -79,15 +79,15 @@ XDEBUG_MODE=coverage ./vendor/bin/phpunit -d memory_limit=-1 --coverage-clover=c
 
 ## Architecture
 
-**Namespace**: `Klein\` → `src/Klein/`  
-**Tests namespace**: `Matecat\Tests\Klein\` → `tests/Matecat/Tests/Klein/`  
+**Namespace**: `Matecat\Velo\` → `src/Velo/`  
+**Tests namespace**: `Matecat\Velo\Tests\` → `tests/Matecat/Tests/Velo/`  
 **PHP**: ≥8.3, requires `ext-ctype` and `ext-fileinfo`
 
 Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatch engine rewritten.
 
 ### Core Dispatch Pipeline
 
-`Klein::dispatch()` → `filterMatchingRoutes()`:
+`Router::dispatch()` → `filterMatchingRoutes()`:
 
 1. `findPossibleRoutes($uri)` on the index, `FilterRefineRouteIndex`: every route whose path can match (one `preg_grep()`), in registration order.
 2. `getCatchAllRoute()` on the index: wildcards, custom regex, negated routes, namespaced `*`; always checked
@@ -99,7 +99,7 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 
 | Class | Role |
 |---|---|
-| `Klein` | Main router: `respond()` registers routes, `middleware()` registers `*` routes, `dispatch()` runs them |
+| `Router` | Main router: `respond()` registers routes, `middleware()` registers `*` routes, `dispatch()` runs them |
 | `FilterRefineRouteIndex` | The route index (4.0.0): stores route paths; one `preg_grep()` per dispatch keeps the candidates |
 | `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`, `$isMiddleware`) computed at construction |
 | `RouteRegexCompiler` | Static utility — compiles route path syntax to regex |

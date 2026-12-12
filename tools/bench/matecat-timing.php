@@ -13,9 +13,9 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
-use Klein\Klein;
-use Klein\Request;
-use Matecat\Tests\Klein\Support\MateCatRouteTable;
+use Matecat\Velo\Router;
+use Matecat\Velo\Request;
+use Matecat\Velo\Tests\Support\MateCatRouteTable;
 
 $routes = MateCatRouteTable::routes();
 // Method, URI, and the server vars the request adds (the headers).
@@ -37,24 +37,24 @@ for ($i = 0; $i < 200; $i++) {
     foreach ($requests as [$method, $uri, $headers]) {
         $label = $method . ' ' . $uri . ($headers === [] ? '' : ' (override)');
         $start = hrtime(true);
-        $klein = new Klein();
-        $klein->onHttpError(static function (): void {
+        $router = new Router();
+        $router->onHttpError(static function (): void {
         });
         foreach ($routes as $route) {
-            $add = static fn(Klein $k) => $k->respond($route['method'], $route['path'], static function (): void {
+            $add = static fn(Router $k) => $k->respond($route['method'], $route['path'], static function (): void {
                 echo 'ok';
             });
             if ($route['namespace'] === '') {
-                $add($klein);
+                $add($router);
             } else {
-                $klein->with($route['namespace'], $add);
+                $router->with($route['namespace'], $add);
             }
         }
         $registered = hrtime(true);
         // As Request::createFromGlobals(), with this request's server vars.
         $server = ['REQUEST_URI' => $uri, 'REQUEST_METHOD' => $method] + $headers + $_SERVER;
         $request = new Request($_GET, $_POST, $_COOKIE, $server, $_FILES);
-        $klein->dispatch($request, capture: Klein::DISPATCH_CAPTURE_AND_RETURN);
+        $router->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
         $done = hrtime(true);
         $register[] = ($registered - $start) / 1e3;
         $dispatch[$label][] = ($done - $registered) / 1e3;

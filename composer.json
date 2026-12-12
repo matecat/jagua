@@ -1,5 +1,5 @@
 {
-  "name": "matecat/klein",
+  "name": "matecat/velo",
   "description": "A lightning fast router for PHP",
   "keywords": [
     "router",
@@ -7,25 +7,14 @@
     "sinatra",
     "boilerplate"
   ],
-  "homepage": "https://github.com/matecat/klein.php",
+  "homepage": "https://github.com/matecat/velo",
   "license": "MIT",
   "authors": [
     {
-      "name": "Chris O'Hara",
-      "email": "cohara87@gmail.com",
-      "homepage": "http://chris6f.com/",
-      "role": "Creator/Developer"
-    },
-    {
-      "name": "Trevor Suarez",
-      "email": "rican7@gmail.com",
-      "homepage": "https://trevorsuarez.com/",
-      "role": "Contributor/Developer"
-    },
-    {
       "name": "Domenico Lupinetti",
       "email": "ostico@gmail.com",
-      "role": "Contributor/Developer"
+      "homepage": "https://github.com/Ostico",
+      "role": "Maintainer/Developer"
     }
   ],
   "require": {
@@ -43,12 +32,12 @@
   },
   "autoload": {
     "psr-4": {
-      "Klein\\": "src/Klein/"
+      "Matecat\\Velo\\": "src/Velo/"
     }
   },
   "autoload-dev": {
     "psr-4": {
-      "Matecat\\Tests\\Klein\\": "tests/Matecat/Tests/Klein",
+      "Matecat\\Velo\\Tests\\": "tests/Matecat/Tests/Velo",
       "Benchmarks\\": "Benchmarks/"
     }
   },

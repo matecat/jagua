@@ -1,10 +1,50 @@
-# Klein Upgrade Guide
+# Velo Upgrade Guide
 
 ## 3.x to 4.0.0
 
+### Rename to Velo
+
+The project is renamed to Velo. It is the same router under new names:
+
+| 3.x | 4.0.0 |
+|---|---|
+| Package `matecat/klein` | Package `matecat/velo` |
+| Namespace `Klein\` | Namespace `Matecat\Velo\` |
+| Main class `Klein\Klein` | Main class `Matecat\Velo\Router` |
+| `Klein\Exceptions\KleinExceptionInterface` | `Matecat\Velo\Exceptions\VeloExceptionInterface` |
+
+The package `matecat/klein` stays on Packagist with its 3.x versions. It is abandoned in favour of
+`matecat/velo`.
+
+To migrate:
+
+1. Swap the package:
+
+   ```bash
+   composer remove matecat/klein && composer require matecat/velo:^4.0
+   ```
+
+2. Rename the main class first, then the namespace prefix. The order matters: `Klein\Klein` must
+   become `Matecat\Velo\Router` before the generic `Klein\` rule runs. Run this from the project root,
+   and adapt the directories to your layout:
+
+   ```bash
+   find src tests -name '*.php' -print0 | xargs -0 perl -pi -e \
+     's/\bKlein\\Klein\b/Matecat\\Velo\\Router/g; s/\bKlein\\/Matecat\\Velo\\/g; s/KleinExceptionInterface/VeloExceptionInterface/g'
+   ```
+
+3. Update the bare class uses that have no namespace prefix, such as `new Klein(`, `Klein::DISPATCH_NO_CAPTURE`,
+   `extends Klein` and `Klein $klein` type hints. This one-liner covers the first two; fix the others by hand:
+
+   ```bash
+   find src tests -name '*.php' -print0 | xargs -0 perl -pi -e 's/\bnew Klein\(/new Router(/g; s/\bKlein::/Router::/g'
+   ```
+
+4. Check that every file that uses `Router` imports `Matecat\Velo\Router`, then run your tests.
+
 ### Behavior Changes
 
-The route index is now `Klein\Routes\FilterRefineRouteIndex` (Route FRP Algorithm), the only one.
+The route index is now `Matecat\Velo\Routes\FilterRefineRouteIndex` (Route FRP Algorithm), the only one.
 Dispatch runs one route per request: the first one, in registration order, whose path and method
 match. The middleware runs with it. Before, with `RadixRouteIndex`, every route of the selected
 radix bucket with a path match ran; with the 3.4.0 opt-in `FilterRefineRouteIndex`, every route
@@ -12,7 +52,7 @@ whose path and method match ran.
 
 A route is middleware when its path is `*` or negated (`!/admin`, `!@^/admin`). A `*` route
 registered inside `with()` runs only for the URIs under the namespace.
-`Klein::middleware($callback, $method = null)` registers it; it is the same as
+`Router::middleware($callback, $method = null)` registers it; it is the same as
 `respond($method, '*', $callback)`, and `respond(null, '*', ...)` keeps working. Every middleware whose path and method match runs, in
 registration order with the route: middleware registered before the routes runs before the route,
 and middleware registered after them runs after it. Middleware with path `*` alone is no match:
@@ -20,15 +60,15 @@ the request answers 404 after it ran. A negated route that runs counts as a matc
 route (`@...`) is a route like the others, not middleware.
 
 ```php
-$klein->middleware(function ($request, $response) {
+$router->middleware(function ($request, $response) {
     $response->header('X-Frame-Options', 'DENY');
 });
 
-$klein->with('/admin', function ($klein) {
-    $klein->middleware(function ($request, $response, $service, $app, $klein) {
+$router->with('/admin', function ($router) {
+    $router->middleware(function ($request, $response, $service, $app, $router) {
         // runs for every URI under /admin, before the route
     });
-    $klein->respond('GET', '/users', $callback);
+    $router->respond('GET', '/users', $callback);
 });
 ```
 
@@ -51,14 +91,14 @@ What to check in an app:
 - A GET route answers HEAD too. With `GET /x` registered before `HEAD /x`, a `HEAD /x` request
   ran both routes, and the headers of the HEAD route won; now it runs only the GET route. Register
   the HEAD route first.
-- A route can hand the request to the next matching route with `$klein->skipThis()`. Before, the
+- A route can hand the request to the next matching route with `$router->skipThis()`. Before, the
   other routes of the bucket ran anyway; now the next route whose path and method match runs in
-  its place. `$klein` is the fifth argument of a route callback:
+  its place. `$router` is the fifth argument of a route callback:
 
   ```php
-  $klein->respond('GET', '/users/[:name]', function ($request, $response, $service, $app, $klein) {
+  $router->respond('GET', '/users/[:name]', function ($request, $response, $service, $app, $router) {
       if ($request->param('name') === 'new') {
-          $klein->skipThis();
+          $router->skipThis();
       }
       // ...
   });
@@ -71,7 +111,7 @@ The new index changes two more things:
 
 - A route whose path does not compile throws at dispatch on the URIs where the filter keeps it as
   a candidate. Before, it threw on the URIs whose bucket walk reached its bucket.
-- `FilterRefineRouteIndex` is `final` and implements no interface. `Klein` calls its
+- `FilterRefineRouteIndex` is `final` and implements no interface. `Router` calls its
   `findPossibleRoutes()` and `getCatchAllRoute()`, both keyed by registration ordinal.
 
 `Request` builds its headers on the first `headers()` call. The protected `Request::$headers` is
@@ -84,12 +124,12 @@ call builds its own headers; before, it shared them with the original.
 `getRegexMatchingParams()` and `routeMatchedAgainstUri()`, are removed. Dispatch keeps the
 match state per call and never read them. Use `spl_object_id($route)` where a route needs an id.
 
-`dispatch()` no longer keys the named routes by their name; `Klein::routes()` and `getPathFor()`
+`dispatch()` no longer keys the named routes by their name; `Router::routes()` and `getPathFor()`
 do it on their first call after a route is added or named. Read named routes through `routes()`,
 as before. Code that kept the collection given to the constructor and read a name from it after a
 dispatch must call `prepareNamed()` on it first. `routes()` and `getPathFor()` now declare
 `DuplicateRouteNameException`, so two routes with one name fail at the first name lookup, often
-inside a request. To fail at startup, call `$klein->routes()` once after registering the routes.
+inside a request. To fail at startup, call `$router->routes()` once after registering the routes.
 A `routes()` call keys only the routes added since the last call, so `routes()` and `getPathFor()`
 may run between `respond()` calls at little cost. Renaming a route after a `routes()` call makes the
 next call rebuild every key. A `Route` subclass must change the name only through
@@ -104,11 +144,11 @@ route by its name only and throws `OutOfBoundsException` for the object hash of 
 `TypeError` for any other value. A `RouteCollection` subclass that overrides `set()` or
 `replace()` is no longer called by `addRoute()` or `prepareNamed()`.
 
-`respond()` no longer adds the route to the route collection; `Klein::routes()` adds the routes
+`respond()` no longer adds the route to the route collection; `Router::routes()` adds the routes
 registered since its last call. Read the routes through `routes()`, as before. Code that kept the
 collection, given to the constructor or returned by an earlier `routes()` call, and read it
-directly must call `$klein->routes()` first. Code that adds routes to a kept collection reference
-and relies on their order in `routes()` must call `$klein->routes()->addRoute()` instead, so the
+directly must call `$router->routes()` first. Code that adds routes to a kept collection reference
+and relies on their order in `routes()` must call `$router->routes()->addRoute()` instead, so the
 `respond()` routes registered before are merged first. A `RouteCollection` subclass that overrides
 `add()` to see every route no longer sees the `respond()` routes: override `merge()` instead, or
 read the routes through `routes()`. An `addRoute()` override sees them only when `merge()` adds
@@ -117,9 +157,9 @@ them one by one, which it does once the name keys are built.
 Route methods are case-sensitive, like the request method since 3.2.0. `respond()` and
 `new Route()` accept only the uppercase names: `respond('get', '/posts', $cb)` and
 `respond(['GET', 'post'], ...)` throw `InvalidArgumentException` ("Invalid HTTP method: get (methods
-are case-sensitive)"). Before, Klein uppercased them. Write `respond('GET', '/posts', $cb)`.
+are case-sensitive)"). Before, Velo uppercased them. Write `respond('GET', '/posts', $cb)`.
 
-A `Klein` subclass that overrides `respond()` must declare `HttpMethod|string|array|null $method`:
+A `Router` subclass that overrides `respond()` must declare `HttpMethod|string|array|null $method`:
 the old `string|array|null` is a fatal error. A subclass that defines its own `middleware()` method
 must rename it or match
 `middleware(callable $callback, HttpMethod|string|array|null $method = null): Route`.
@@ -127,7 +167,7 @@ must rename it or match
 `Route::NULL_PATH_VALUE` is renamed `Route::STAR_PATH`, with no alias. The value is still `'*'`.
 Replace `Route::NULL_PATH_VALUE` with `Route::STAR_PATH`.
 
-`Klein::skipNext()` is removed, with `DispatchHaltedException::SKIP_NEXT`, `getNumberOfSkips()` and
+`Router::skipNext()` is removed, with `DispatchHaltedException::SKIP_NEXT`, `getNumberOfSkips()` and
 `setNumberOfSkips()`. Only the first matching route runs, so it could skip only middleware, by
 position, or the route that should answer. Replace it:
 
@@ -163,7 +203,7 @@ frames the body. To migrate:
   `X-Accel-Buffering: no`, and turn off `zlib.output_compression`.
 
 ```php
-$klein->get('/export', function ($request, $response) {
+$router->get('/export', function ($request, $response) {
     $response->header('Content-Type', 'text/plain; charset=UTF-8');
     $response->header('X-Accel-Buffering', 'no');
     foreach (exportRows() as $row) {
@@ -177,7 +217,7 @@ when the application never chose the code on the response: it sends no status li
 then on `code()` reports PHP's status. The application chose the code when it called `code()`, or
 gave the constructor a code other than 200. A route that sets a status with `http_response_code()`
 and does not `exit` now gets that status even when the server buffers the output; before, it
-got 200. Code that relied on Klein resetting such a status to 200 must call `code(200)`.
+got 200. Code that relied on Velo resetting such a status to 200 must call `code(200)`.
 
 `dispatch()` without a capture mode (`DISPATCH_NO_CAPTURE`) now puts the output written with
 `echo` before the response body, as `DISPATCH_CAPTURE_AND_PREPEND` does, so the status code and
@@ -186,7 +226,7 @@ its own headers with it. To migrate:
 
 - a route that echoes and also sets the body gets the output first, then the body, as before;
 - code that read the output from its own buffer around `dispatch()`, with `send_response`
-  false, now finds it in `$klein->response()->body()`;
+  false, now finds it in `$router->response()->body()`;
 - when the response is locked, the output is written after the response is sent
   (`DISPATCH_CAPTURE_AND_RETURN` returns it);
 - `DISPATCH_CAPTURE_AND_RETURN` now runs the `afterDispatch()` callbacks, and returns the
@@ -228,12 +268,12 @@ class fails with "Cannot redeclare" (M8); an invalid custom regex route makes ev
 
 ### Removals
 
-`Klein\Tree\RadixRouteIndex`, deprecated in 3.4.0, and `Klein\Tree\IndexInterface` are removed, with
-no way back to the radix dispatch. The index is `Klein\Routes\FilterRefineRouteIndex` (it was
-`Klein\Tree\FilterRefineRouteIndex` in 3.4.0) and it is `final`. The fifth argument of the `Klein`
+`Matecat\Velo\Tree\RadixRouteIndex`, deprecated in 3.4.0, and `Matecat\Velo\Tree\IndexInterface` are removed, with
+no way back to the radix dispatch. The index is `Matecat\Velo\Routes\FilterRefineRouteIndex` (it was
+`Matecat\Velo\Tree\FilterRefineRouteIndex` in 3.4.0) and it is `final`. The fifth argument of the `Router`
 constructor is now `?FilterRefineRouteIndex $routeIndex`; it was
 `?RadixRouteIndex $radixRouteIndex`. Replace
-`new Klein(radixRouteIndex: new \Klein\Tree\FilterRefineRouteIndex())` with `new Klein()`: the
+`new Router(radixRouteIndex: new \Matecat\Velo\Tree\FilterRefineRouteIndex())` with `new Router()`: the
 named argument `radixRouteIndex:` fails with `Error: Unknown named parameter $radixRouteIndex`.
 
 ## 3.1.0 to 3.2.0

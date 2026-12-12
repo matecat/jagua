@@ -15,8 +15,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
-use Klein\Klein;
-use Klein\Request;
+use Matecat\Velo\Router;
+use Matecat\Velo\Request;
 
 /**
  * @return list<array{register: string, path: string, result: string}>
@@ -67,16 +67,16 @@ function runScaleOnce(array $routes): float
 {
     gc_collect_cycles();
     $start = hrtime(true);
-    $klein = new Klein();
+    $router = new Router();
     $request = Request::createFromGlobals();
     foreach ($routes as $route) {
-        $klein->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
+        $router->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
     }
     foreach (array_slice($routes, 0, 100) as $test) {
         $request->server()->set('REQUEST_URI', $test['path']);
-        $klein->dispatch($request, capture: Klein::DISPATCH_CAPTURE_AND_RETURN);
+        $router->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
         // Two random routes can match the same URI; the first registered one answers.
-        if ($klein->response()->body() === '') {
+        if ($router->response()->body() === '') {
             fwrite(STDERR, "NO MATCH {$test['path']}\n");
             exit(1);
         }

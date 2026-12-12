@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# CI: static analysis + unit tests for klein.php
+# CI: static analysis + unit tests for Velo
 #
 # Runs on every push to master and on every pull request.
 # PHP is provisioned via shivammathur/setup-php.

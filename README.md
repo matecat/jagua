@@ -1,14 +1,16 @@
-# Klein.php
+# Velo
 
-[![Tests](https://github.com/matecat/klein.php/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/klein.php/actions/workflows/tests.yml)
-[![license](https://img.shields.io/github/license/matecat/klein.php.svg)]()
-[![Packagist](https://img.shields.io/packagist/v/matecat/klein.svg)]()
+Velo is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP 8.3+, formerly published as `matecat/klein`.
+
+[![Tests](https://github.com/matecat/velo/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/velo/actions/workflows/tests.yml)
+[![license](https://img.shields.io/github/license/matecat/velo.svg)]()
+[![Packagist](https://img.shields.io/packagist/v/matecat/velo.svg)]()
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=matecat_klein.php&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=matecat_klein.php)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=matecat_klein.php&metric=coverage)](https://sonarcloud.io/summary/new_code?id=matecat_klein.php)
 [![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_klein.php&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_klein.php)
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_klein.php&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_klein.php)
 
-**klein.php** is a fast & flexible router for PHP
+**Velo** is a fast & flexible router for PHP
 
 * Flexible regular expression routing (inspired by [Sinatra](http://www.sinatrarb.com/))
 * A set of [boilerplate methods](#api) for rapidly building web apps
@@ -24,14 +26,14 @@ The primary goal of this fork is to enable and support PHP 8.3 while preserving 
 ## Getting started
 
 1. PHP >= 8.3 is required
-2. Install Klein using [Composer](#composer-installation) (recommended) or manually
+2. Install Velo using [Composer](#composer-installation) (recommended) or manually
 3. Setup [URL rewriting](https://gist.github.com/874000) so that all requests are handled by **index.php**
 4. (Optional) Enable [OPcache](https://www.php.net/manual/en/book.opcache.php) for good measure
 
 ## Composer Installation
 
 1. Get [Composer](http://getcomposer.org/)
-2. Require Klein with `php composer.phar require matecat/klein`
+2. Require Velo with `php composer.phar require matecat/velo`
 3. Add the following to your application's main PHP file: `require 'vendor/autoload.php';`
 
 ## Example
@@ -42,13 +44,13 @@ The primary goal of this fork is to enable and support PHP 8.3 while preserving 
 <?php
 require_once __DIR__ . '/vendor/autoload.php';
 
-$klein = new \Klein\Klein();
+$router = new \Matecat\Velo\Router();
 
-$klein->respond('GET', '/hello-world', function () {
+$router->respond('GET', '/hello-world', function () {
     return 'Hello World!';
 });
 
-$klein->dispatch();
+$router->dispatch();
 ```
 
 *Example 1* - Respond to all requests
@@ -56,7 +58,7 @@ $klein->dispatch();
 ```php
 // A route with no path ('*') runs on every request. It is middleware: when no other
 // route matches, the body is still sent, but the status is 404.
-$klein->respond(callback: function () {
+$router->respond(callback: function () {
     return 'All the things';
 });
 ```
@@ -64,7 +66,7 @@ $klein->respond(callback: function () {
 *Example 2* - Named parameters
 
 ```php
-$klein->respond(path: '/[:name]', callback: function ($request) {
+$router->respond(path: '/[:name]', callback: function ($request) {
     return 'Hello ' . $request->name;
 });
 ```
@@ -73,27 +75,27 @@ $klein->respond(path: '/[:name]', callback: function ($request) {
 
 HTTP methods are case-sensitive (RFC 9110, section 9.1). A route accepts only the uppercase
 names: `respond('get', ...)` throws `InvalidArgumentException`, and a request sent with the
-method `get` matches no `GET` route. Pass a `Klein\HttpMethod` case as the method: the case
+method `get` matches no `GET` route. Pass a `Matecat\Velo\HttpMethod` case as the method: the case
 is always right, and the IDE and PHPStan flag a typo such as `HttpMethod::GETT`.
 
 ```php
-use Klein\HttpMethod;
+use Matecat\Velo\HttpMethod;
 
-$klein->respond(method: HttpMethod::GET, path: '/posts', callback: $callback);
-$klein->respond(HttpMethod::POST, '/posts', $callback);
-$klein->respond(HttpMethod::PUT, '/posts/[i:id]', $callback);
-$klein->respond(HttpMethod::DELETE, '/posts/[i:id]', $callback);
-$klein->respond(HttpMethod::OPTIONS, null, $callback); // null path = '*' (middleware)
+$router->respond(method: HttpMethod::GET, path: '/posts', callback: $callback);
+$router->respond(HttpMethod::POST, '/posts', $callback);
+$router->respond(HttpMethod::PUT, '/posts/[i:id]', $callback);
+$router->respond(HttpMethod::DELETE, '/posts/[i:id]', $callback);
+$router->respond(HttpMethod::OPTIONS, null, $callback); // null path = '*' (middleware)
 
 // To match multiple request methods:
-$klein->respond([HttpMethod::POST, HttpMethod::GET], $route, $callback);
+$router->respond([HttpMethod::POST, HttpMethod::GET], $route, $callback);
 
 // A plain uppercase string works too, alone or mixed with cases
-$klein->respond('GET', '/about', $callback);
-$klein->respond([HttpMethod::PUT, 'PATCH'], '/posts/[i:id]', $callback);
+$router->respond('GET', '/about', $callback);
+$router->respond([HttpMethod::PUT, 'PATCH'], '/posts/[i:id]', $callback);
 
 // Or you might want to handle the requests in the same place
-$klein->respond(path: '/posts/[create|edit:action]?/[i:id]?', callback: function ($request, $response) {
+$router->respond(path: '/posts/[create|edit:action]?/[i:id]?', callback: function ($request, $response) {
     switch ($request->action) {
         //
     }
@@ -103,7 +105,7 @@ $klein->respond(path: '/posts/[create|edit:action]?/[i:id]?', callback: function
 *Example 4* - Sending objects / files
 
 ```php
-$klein->respond(path: '/report.[xml|csv|json:format]?', callback: function ($request, $response) use ($report) {
+$router->respond(path: '/report.[xml|csv|json:format]?', callback: function ($request, $response) use ($report) {
     // Get the format or fallback to JSON as the default
     switch ($request->param('format', 'json')) {
         case 'xml':
@@ -117,7 +119,7 @@ $klein->respond(path: '/report.[xml|csv|json:format]?', callback: function ($req
     }
 });
 
-$klein->respond(path: '/report/latest', callback: function ($request, $response, $service) {
+$router->respond(path: '/report/latest', callback: function ($request, $response, $service) {
     $response->file('/tmp/cached_report.zip');
 });
 ```
@@ -126,18 +128,18 @@ $klein->respond(path: '/report/latest', callback: function ($request, $response,
 
 ```php
 // Handle exceptions => flash the message and redirect to the referrer
-$klein->onError(function ($klein, $err_msg) {
-    $klein->service()->flash($err_msg);
-    $klein->service()->back();
+$router->onError(function ($router, $err_msg) {
+    $router->service()->flash($err_msg);
+    $router->service()->back();
 });
 
 // $app stores lazy services, e.g. if you don't want to
 // open a database connection on every request
-$klein->app()->register('db', function () {
+$router->app()->register('db', function () {
     return new PDO($dsn, $user, $password);
 });
 
-$klein->respond('POST', '/users/[i:id]/edit', function ($request, $response, $service, $app) {
+$router->respond('POST', '/users/[i:id]/edit', function ($request, $response, $service, $app) {
     // Quickly validate input parameters
     $service->validateParam('username', 'Please enter a valid username')->isLen(5, 64)->isChars('a-zA-Z0-9-');
     $service->validateParam('password')->notNull();
@@ -157,13 +159,13 @@ $klein->respond('POST', '/users/[i:id]/edit', function ($request, $response, $se
 ## Route namespaces
 
 ```php
-$klein->with('/users', function () use ($klein) {
+$router->with('/users', function () use ($router) {
 
-    $klein->respond('GET', '/?', function ($request, $response) {
+    $router->respond('GET', '/?', function ($request, $response) {
         // Show all users
     });
 
-    $klein->respond('GET', '/[:id]', function ($request, $response) {
+    $router->respond('GET', '/[:id]', function ($request, $response) {
         // Show a single user
     });
 
@@ -171,11 +173,11 @@ $klein->with('/users', function () use ($klein) {
 
 foreach(array('projects', 'posts') as $controller) {
     // Include all routes defined in a file under a given namespace
-    $klein->with("/$controller", "controllers/$controller.php");
+    $router->with("/$controller", "controllers/$controller.php");
 }
 ```
 
-Included files are run in the scope of Klein (`$klein`) so all Klein
+Included files are run in the scope of the router (`$router`) so all Router
 methods/properties can be accessed with `$this`
 
 _Example file for: "controllers/projects.php"_
@@ -193,13 +195,13 @@ first use.
 
 ``` php
 <?php
-$klein->app()->register('lazyDb', function () {
+$router->app()->register('lazyDb', function () {
     $db = new stdClass();
     $db->name = 'foo';
     return $db;
 });
 
-$klein->respond('GET', '/posts', function ($request, $response, $service, $app) {
+$router->respond('GET', '/posts', function ($request, $response, $service, $app) {
     // $db is initialised on first use
     // all subsequent calls will use the same instance
     return $app->lazyDb->name;
@@ -261,7 +263,7 @@ Some more complicated examples
 **Note** - one route answers a request: the first one, in registration
 order, whose path and method match. Register the more specific route first
 (`/users/new` before `/users/[:name]`). A route can hand the request to the
-next matching route with `$klein->skipThis()`.
+next matching route with `$router->skipThis()`.
 
 Middleware is different: it runs on every request it matches, with that
 route, in registration order. Use it for logic shared by many routes, such
@@ -272,18 +274,18 @@ instead of 404; for a guard that keeps the 404, use `middleware()`. As a basic
 example, the following code will wrap other routes with a header and footer
 
 ```php
-$klein->middleware(function ($request, $response, $service) { $service->render('header.phtml'); });
+$router->middleware(function ($request, $response, $service) { $service->render('header.phtml'); });
 //other routes
-$klein->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
+$router->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
 ```
 
 `middleware($callback)` is the same as `respond(path: '*', callback: $callback)`.
 
 ```php
 // A guard for every URI under /admin
-$klein->with('/admin', function ($klein) {
-    $klein->middleware(function ($request, $response) { /* check the session */ });
-    $klein->respond('GET', '/users', $callback);
+$router->with('/admin', function ($router) {
+    $router->middleware(function ($request, $response) { /* check the session */ });
+    $router->respond('GET', '/users', $callback);
 });
 ```
 
@@ -293,10 +295,10 @@ negate a route, use the `!` operator
 
 ```php
 // Match all requests that end with '.json' or '.csv'
-$klein->respond(path: '@\.(json|csv)$', ...
+$router->respond(path: '@\.(json|csv)$', ...
 
 // Match all requests that _don't_ start with /admin
-$klein->respond(path: '!@^/admin/', ...
+$router->respond(path: '!@^/admin/', ...
 ```
 
 A custom regex route (`@...`) is a plain route, so it answers only when it is
@@ -330,32 +332,32 @@ echo $this->request->query(array('page' => 2))   // The current URI with a modif
 ## API
 
 Below is a list of the public methods in the common classes you will most likely use. For the full signatures and
-the exceptions they throw, see the docblocks in `src/Klein/`.
+the exceptions they throw, see the docblocks in `src/Velo/`.
 
 ```php
-$klein->
+$router->
     respond($method = null, $path = '*', $callback = null)  // Add a route; $method: an HttpMethod case, an uppercase name, or a list of them
     get($path = '*', $callback = null)              // Same as respond('GET', ...); also post, put, delete, head, options, patch
     middleware($callback, $method = null)           // Add a callback that runs on every request it matches (respond($method, '*', $callback))
     with($namespace, $routes)                       // Add the routes of a callable or of a file under a namespace
-    dispatch($request = null, $response = null, $send_response = true, $capture = Klein::DISPATCH_NO_CAPTURE) // Run the matching routes
+    dispatch($request = null, $response = null, $send_response = true, $capture = Router::DISPATCH_NO_CAPTURE) // Run the matching routes
     routes()                                        // Return the route collection, named routes keyed by name
     getPathFor($route_name, $params = null, $flatten_regex = true) // Build the path of a named route
     request()                                       // Return the request
     response()                                      // Return the response
     service()                                       // Return the service provider
     app()                                           // Return the app
-    onError($callback)                              // Handle an exception: callback($klein, $message, $exception_class, $exception)
-    onHttpError($callback)                          // Handle an HTTP error: callback($code, $klein, $matched, $methods_matched, $http_exception)
-    afterDispatch($callback)                        // Run a callback after the dispatch: callback($klein)
+    onError($callback)                              // Handle an exception: callback($router, $message, $exception_class, $exception)
+    onHttpError($callback)                          // Handle an HTTP error: callback($code, $router, $matched, $methods_matched, $http_exception)
+    afterDispatch($callback)                        // Run a callback after the dispatch: callback($router)
     skipThis()                                      // Hand the request to the next matching route
     skipRemaining()                                 // Run no more routes for this request
     abort($code = null)                             // Stop the dispatch; with $code, answer with that HTTP error
 
 // Route callbacks receive, in order:
-//     $request, $response, $service, $app, $klein, $matched (RouteCollection), $methods_matched (string[])
+//     $request, $response, $service, $app, $router, $matched (RouteCollection), $methods_matched (string[])
 // dispatch() capture modes, for the route output (echo):
-//     Klein::DISPATCH_NO_CAPTURE (default; same as PREPEND), DISPATCH_CAPTURE_AND_RETURN,
+//     Router::DISPATCH_NO_CAPTURE (default; same as PREPEND), DISPATCH_CAPTURE_AND_RETURN,
 //     DISPATCH_CAPTURE_AND_REPLACE, DISPATCH_CAPTURE_AND_PREPEND, DISPATCH_CAPTURE_AND_APPEND
 
 $request->
@@ -459,7 +461,7 @@ $validator->
 
 ## Unit Testing
 
-Unit tests are a crucial part of developing a routing engine such as Klein.
+Unit tests are a crucial part of developing a routing engine such as Velo.
 Added features or bug-fixes can have adverse effects that are hard to find
 without a lot of testing, hence the importance of unit testing.
 
@@ -467,7 +469,7 @@ This project uses [PHPUnit](https://github.com/sebastianbergmann/phpunit/) as
 its unit testing framework.
 
 The tests all live in `/tests` and each test extends an abstract class
-`AbstractKleinTestCase`
+`AbstractVeloTestCase`
 
 To test the project, simply run `php composer.phar install` to download
 a common version of PHPUnit with composer and run the tests from the main
@@ -481,16 +483,23 @@ See the [contributing guide](CONTRIBUTING.md) for more info
 
 See the original project's [wiki](https://github.com/klein/klein.php/wiki) for more information (written for klein 2.x)
 
-## Contributors
+## Maintainer
 
 - [Domenico Lupinetti](https://github.com/Ostico)
-- [Trevor N. Suarez](https://github.com/Rican7)
+
+## Credits
+
+Velo started as a fork of [klein.php](https://github.com/klein/klein.php), created by
+[Chris O'Hara](https://github.com/chriso) and refactored for version 2 by
+[Trevor N. Suarez](https://github.com/Rican7). Thanks to them and to every klein.php contributor.
 
 ## License
 
 (MIT License)
 
 Copyright (c) 2010 Chris O'Hara <cohara87@gmail.com>
+
+Copyright (c) 2025-2026 Domenico Lupinetti <ostico@gmail.com>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 

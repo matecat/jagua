@@ -9,7 +9,7 @@
 
 declare(strict_types=1);
 
-use Klein\Response;
+use Matecat\Velo\Response;
 
 require __DIR__ . '/../../../../../vendor/autoload.php';
 

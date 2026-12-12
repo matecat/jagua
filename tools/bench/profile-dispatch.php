@@ -2,7 +2,7 @@
 
 /**
  * Splits the dispatch time of suite 8 (1000 routes, each dispatched once) between the route
- * lookup (Klein::filterMatchingRoutes()) and the rest of Klein::dispatch().
+ * lookup (Router::filterMatchingRoutes()) and the rest of Router::dispatch().
  *
  *     ROUTER_BENCH_DIR=... php -d xdebug.mode=off tools/bench/profile-dispatch.php
  */
@@ -11,15 +11,15 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
-use Klein\Klein;
-use Klein\Request;
+use Matecat\Velo\Router;
+use Matecat\Velo\Request;
 
 $routes = benchLoadSuite(8, ['[:one]', '[:two]']);
-$klein = new Klein();
+$router = new Router();
 
 $start = hrtime(true);
 foreach ($routes as $route) {
-    $klein->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
+    $router->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
 }
 $register = (hrtime(true) - $start) / 1e6;
 
@@ -27,7 +27,7 @@ $register = (hrtime(true) - $start) / 1e6;
 $lookup = (function (string $uri): array {
     $params = [];
     return $this->filterMatchingRoutes($uri, 'GET', $params);
-})->bindTo($klein, Klein::class);
+})->bindTo($router, Router::class);
 
 // Warm up: compile the route regexes lazily, as the first dispatches would.
 foreach ($routes as $route) {
@@ -43,7 +43,7 @@ $request = Request::createFromGlobals();
 $start = hrtime(true);
 foreach ($routes as $route) {
     $request->server()->set('REQUEST_URI', $route['path']);
-    $klein->dispatch($request, capture: Klein::DISPATCH_CAPTURE_AND_RETURN);
+    $router->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
 }
 $dispatchTime = (hrtime(true) - $start) / 1e6;
 

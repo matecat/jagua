@@ -1,16 +1,16 @@
 <?php
 /**
- * Klein (klein.php) - A fast & flexible router for PHP
+ * Velo - A fast & flexible router for PHP (formerly klein.php)
  *
  * @author          Chris O'Hara <cohara87@gmail.com>
  * @author          Trevor Suarez (Rican7) (contributor and v2 refactorer)
  * @author          Domenico Lupinetti (Ostico <ostico@gmail.com>) (contributor and v3 refactorer)
  * @copyright   (c) Chris O'Hara
- * @link            https://github.com/klein/klein.php
+ * @link            https://github.com/matecat/velo
  * @license         MIT
  */
 
-use Klein\Klein;
+use Matecat\Velo\Router;
 
 /**
  * Really exploiting some functional/global PHP behaviors here. :P
@@ -65,7 +65,7 @@ function test_num_args_wrapper(): void
     echo func_num_args();
 }
 
-function test_response_edit_wrapper(Klein $klein): void
+function test_response_edit_wrapper(Router $router): void
 {
-    $klein->response()->body('after callbacks!');
+    $router->response()->body('after callbacks!');
 }

@@ -15,7 +15,7 @@ Contributing is absolutely encouraged, but a few things should be taken into acc
    - don't be afraid to squash your commits
    - rebase onto the parent's upstream branch before pushing your remote
 
-Klein is an open library designed for a specific purpose. You may find that a certain requested feature or change may not be accepted. Please don't take those actions personally, as the controlling contributors are simply just trying to keep the project's purpose clear and designated.
+Velo is an open library designed for a specific purpose. You may find that a certain requested feature or change may not be accepted. Please don't take those actions personally, as the controlling contributors are simply just trying to keep the project's purpose clear and designated.
 
  [unit-testing]: README.md#unit-testing
  [psr-12]: https://github.com/php-fig/fig-standards/blob/master/accepted/PSR-12-extended-coding-style-guide.md
