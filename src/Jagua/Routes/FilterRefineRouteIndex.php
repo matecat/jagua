@@ -10,7 +10,7 @@ namespace Matecat\Jagua\Routes;
  * Filter: one preg_grep() over the full path of every route (of the prefix groups of the URI from the
  * second search on, see below), with a pattern that depends only on the number of URI segments. It
  * keeps every route whose path can match the URI, and may keep some that cannot.
- * Refine: Router::filterMatchingRoutes() tests each candidate ("===" for a static route, the
+ * Refine: RouteMatcher::match() tests each candidate ("===" for a static route, the
  * compiled regex for a dynamic one), so a route kept by mistake costs one test and nothing else.
  *
  * Prefix groups: from the second search on, preg_grep() reads only the paths whose literal prefix
@@ -119,7 +119,7 @@ final class FilterRefineRouteIndex
         $ordinal = $this->nextOrdinal++;
 
         // The routes the filter does not cover: the path "*" (a middleware, as a negated route is),
-        // a custom regex and a "*" inside a namespace. Router::filterMatchingRoutes() tests them on
+        // a custom regex and a "*" inside a namespace. RouteMatcher::match() tests them on
         // every dispatch. A declared "/*" is a plain path: it matches only the URI "/*".
         if ($route->isMiddleware || $route->isCustomRegex || $route->isNamespaceCatchAll) {
             $this->catchAllRoute[$ordinal] = $route;

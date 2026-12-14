@@ -248,7 +248,7 @@ final class DifferentialMatcherTest extends TestCase
             /** @return array{array<int, Route>, array<int, array<int|string, string|null>>} */
             function (string $uri): array {
                 $params = [];
-                $matched = $this->filterMatchingRoutes($uri, 'GET', $params);
+                $matched = $this->routeMatcher->match($uri, 'GET', $params);
 
                 return [$matched, $params];
             },

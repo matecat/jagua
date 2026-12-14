@@ -2,7 +2,7 @@
 
 /**
  * Splits the dispatch time of suite 8 (1000 routes, each dispatched once) between the route
- * lookup (Router::filterMatchingRoutes()) and the rest of Router::dispatch().
+ * lookup (RouteMatcher::match()) and the rest of Router::dispatch().
  *
  *     ROUTER_BENCH_DIR=... php -d xdebug.mode=off tools/bench/profile-dispatch.php
  */
@@ -23,10 +23,10 @@ foreach ($routes as $route) {
 }
 $register = (hrtime(true) - $start) / 1e6;
 
-// filterMatchingRoutes() is private: call it through a closure bound to the router.
+// The route matcher is a private property of Router: reach it through a closure bound to the router.
 $lookup = (function (string $uri): array {
     $params = [];
-    return $this->filterMatchingRoutes($uri, 'GET', $params);
+    return $this->routeMatcher->match($uri, 'GET', $params);
 })->bindTo($router, Router::class);
 
 // Warm up: compile the route regexes lazily, as the first dispatches would.
