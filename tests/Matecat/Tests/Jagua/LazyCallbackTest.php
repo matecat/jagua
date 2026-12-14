@@ -14,8 +14,11 @@ use Matecat\Jagua\Tests\Mocks\AbstractController;
 use Matecat\Jagua\Tests\Mocks\AdminUserController;
 use Matecat\Jagua\Tests\Mocks\MagicCallController;
 use Matecat\Jagua\Tests\Mocks\MagicCallEnum;
+use Matecat\Jagua\Tests\Mocks\MagicCallRouter;
 use Matecat\Jagua\Tests\Mocks\MagicStaticController;
+use Matecat\Jagua\Tests\Mocks\MagicStaticRouter;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
+use Matecat\Jagua\Tests\Mocks\ProtectedStaticRouter;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
@@ -56,6 +59,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
      * A factory that records each call and echoes "class::method|".
      *
      * @param array<int, array{0: string, 1: string, 2: array<int, mixed>}> $calls
+     *
+     * @throws InvalidCallableException
      */
     private function setRecordingFactory(array &$calls): void
     {
@@ -120,6 +125,48 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     }
 
     /**
+     * @return array<string, array{0: class-string, 1: string, 2: string}>
+     */
+    public static function routerScopeMethodProvider(): array
+    {
+        return [
+            'protected of a Router subclass goes to __call()' => [
+                MagicCallRouter::class,
+                'protectedMethod',
+                'call:protectedMethod',
+            ],
+            'protected static of a Router subclass goes to __callStatic()' => [
+                MagicStaticRouter::class,
+                'hidden',
+                'callStatic:hidden',
+            ],
+            'private of Router goes to __call() of the subclass' => [
+                MagicCallRouter::class,
+                'defaultLazyCallbackFactory',
+                'call:defaultLazyCallbackFactory',
+            ],
+        ];
+    }
+
+    /**
+     * The Router scope could call these methods, so they must run as code outside any class calls them
+     *
+     * @param class-string $class
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('routerScopeMethodProvider')]
+    public function testAMethodOnlyTheRouterScopeSeesGoesToTheMagicMethod(
+        string $class,
+        string $method,
+        string $expected
+    ): void {
+        $this->router->respond('GET', '/magic', [$class, $method]);
+
+        $this->assertDispatch($expected, 200, '/magic');
+    }
+
+    /**
      * @throws Throwable
      */
     public function testANonPublicMethodGoesToCallStatic(): void
@@ -156,7 +203,7 @@ class LazyCallbackTest extends AbstractJaguaTestCase
      * @throws Throwable
      */
     #[IgnoreDeprecations]
-    public function testAScopedMethodNameRunsAsCallUserFuncDoes(): void
+    public function testAScopedMethodNameRunsAsPhpCallsIt(): void
     {
         $this->router->respond('GET', '/admins', [AdminUserController::class, UserController::class . '::list']);
 
@@ -229,6 +276,14 @@ class LazyCallbackTest extends AbstractJaguaTestCase
             'abstract method' => [[AbstractController::class, 'run'], AbstractController::class . '::run (method is abstract)'],
             'abstract class' => [[AbstractController::class, 'show'], AbstractController::class . '::show (class not instantiable)'],
             'enum with __call' => [[MagicCallEnum::class, 'show'], MagicCallEnum::class . '::show (class not instantiable)'],
+            'protected static of a Router subclass' => [
+                [ProtectedStaticRouter::class, 'protectedStatic'],
+                ProtectedStaticRouter::class . '::protectedStatic (method not public)',
+            ],
+            'private static of Router' => [
+                [Router::class, 'defaultLazyCallbackFactory'],
+                Router::class . '::defaultLazyCallbackFactory (method not public)',
+            ],
             'scoped name with __call' => [
                 [MagicCallController::class, UserController::class . '::show'],
                 MagicCallController::class . '::' . UserController::class . '::show (method not found)',
@@ -354,6 +409,44 @@ class LazyCallbackTest extends AbstractJaguaTestCase
 
         $this->assertDispatch('show:42', 200, '/users/42');
         $this->assertSame([], $calls);
+    }
+
+    /**
+     * @return array<string, array{0: callable-array|callable-string, 1: string}>
+     * @throws InvalidArgumentException
+     */
+    public static function nonPublicFactoryProvider(): array
+    {
+        $protectedStatic = ProtectedStaticRouter::class . '::protectedStatic';
+
+        return [
+            'protected static of a Router subclass' => [
+                [ProtectedStaticRouter::class, 'protectedStatic'],
+                $protectedStatic,
+            ],
+            'private static of Router' => [
+                [Router::class, 'defaultLazyCallbackFactory'],
+                Router::class . '::defaultLazyCallbackFactory',
+            ],
+            'Class::method string' => [$protectedStatic, $protectedStatic],
+            'object and method' => [[new ProtectedStaticRouter(), 'protectedStatic'], $protectedStatic],
+        ];
+    }
+
+    /**
+     * The Router scope could call these methods, code outside any class cannot
+     *
+     * @param callable-array|callable-string $factory Not callable here: no callable type on the param
+     *
+     * @throws InvalidCallableException
+     */
+    #[DataProvider('nonPublicFactoryProvider')]
+    public function testANonPublicFactoryIsRefused(array|string $factory, string $name): void
+    {
+        $this->expectException(InvalidCallableException::class);
+        $this->expectExceptionMessage('lazy callback factory ' . $name . ' (method not public)');
+
+        $this->router->setLazyCallbackFactory($factory);
     }
 
     /**

@@ -327,15 +327,22 @@ $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
 $router->get('/users/[i:id]', [UserController::class, 'show']); // the HTTP method helpers and middleware() take it too
 ```
 
-A class or a method that does not exist, a method that is not public or is abstract, or a
-non-static method of a class PHP cannot build (abstract, an enum, a constructor that is not
-public) throws `InvalidCallableException` when the route runs, and the `onError()` handlers get it.
+A class or a method that does not exist, a method that is not public (unless `__callStatic()` or
+`__call()` takes the call), an abstract method, or a non-static method of a class PHP cannot build
+(abstract, an enum, a constructor that is not public) throws `InvalidCallableException` when the
+route runs, and the `onError()` handlers get it.
+
+Jagua checks visibility as code outside any class would. A protected method is not public even when a
+`Router` subclass registers it: `[self::class, 'handler']` with a protected `handler()` throws. Wrap
+it in a closure to call it from inside the class: `fn(...$args) => $this->handler(...$args)`.
 
 `setLazyCallbackFactory()` decides how the lazy callbacks are built and called. The factory gets the
 class, the method and the callback arguments (`$request`, `$response`, `$service`, `$app`,
 `$router`, `$matched`, `$methodsMatched`), and what it returns is handled like the return value of
 a callback. It is read when the route runs, so you can set it before or after the routes, and
-`setLazyCallbackFactory(null)` restores the default.
+`setLazyCallbackFactory(null)` restores the default. A factory that is a method must be callable
+from outside any class: a method that is not public throws `InvalidCallableException`, unless
+`__call()` or `__callStatic()` takes the call.
 
 ```php
 // A DI container builds the classes
