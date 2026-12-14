@@ -12,7 +12,7 @@ use RuntimeException;
  * The reference for the route index: it tests EVERY route against the URI, with no index, and
  * returns every route whose PATH matches, in registration order, with its captured params.
  *
- * It applies the path rule of Router::filterMatchingRoutes() to each route on its own:
+ * It applies the path rule of RouteMatcher::match() to each route on its own:
  * - a static route matches when namespace . path === URI;
  * - a dynamic, custom-regex, negated or namespaced "*" route runs its compiled regex, and a
  *   negated route matches when the regex does NOT match;

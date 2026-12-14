@@ -15,7 +15,7 @@ The original `klein/klein.php` is abandoned. Matecat maintains its own fork with
 
 The original Klein (v1/v2) dispatched by **linear scan**: every request iterated through every registered route, compiling regex and testing each one. With ~365 routes in Matecat, that's expensive.
 
-The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `Router::filterMatchingRoutes()` then tests those candidates. The index is **`FilterRefineRouteIndex`**. One `preg_grep()` keeps the candidates: over every route path on the first search, over the prefix groups of the URI after it (see "Route FRP Algorithm" below). Dispatch then runs the middleware and the first route whose path and method match, in registration order.
+The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `RouteMatcher::match()` then tests those candidates. The index is **`FilterRefineRouteIndex`**. One `preg_grep()` keeps the candidates: over every route path on the first search, over the prefix groups of the URI after it (see "Route FRP Algorithm" below). Dispatch then runs the middleware and the first route whose path and method match, in registration order.
 
 Until 3.x the index was `RadixRouteIndex`, a radix tree by longest literal prefix that ran only the routes of the deepest bucket with a path match. It was deprecated in 3.4.0 and removed in 4.0.0.
 
@@ -23,16 +23,17 @@ Until 3.x the index was `RadixRouteIndex`, a radix tree by longest literal prefi
 
 ```
 src/Jagua/
-├── Router.php                    ← Main router (dispatch + filterMatchingRoutes)
+├── Router.php                    ← Main router (registration + dispatch)
 ├── AbstractRouteFactory.php      ← Factory pattern for Route creation
 ├── Routes/
 │   ├── Route.php                 ← Route definition (readonly props, lazy regex, hash identity)
 │   ├── RouteFactory.php          ← Default factory (namespace-aware)
 │   ├── RouteRegexCompiler.php    ← Extracted regex compilation logic
-│   └── FilterRefineRouteIndex.php ← The route index: one preg_grep over the route paths
+│   ├── FilterRefineRouteIndex.php ← The route index: one preg_grep over the route paths
+│   └── RouteMatcher.php          ← Internal: the routes whose path matches, with their params
 ```
 
-### The Dispatch Pipeline (`Router::dispatch()` → `filterMatchingRoutes()`)
+### The Dispatch Pipeline (`Router::dispatch()` → `RouteMatcher::match()`)
 
 ```
 Request URI ─┐
@@ -53,7 +54,7 @@ Request URI ─┐
 
 Terms: a **route** is a `Route` made by `respond()`. **Middleware** is a route whose path is `*` (global, or inside a `with()` namespace) or negated (`!/admin`, `!@^/admin`). A **plain route** is every other route; a custom regex route (`@^/users/\d+$`) is a plain route. `Route::$isMiddleware` flags middleware at construction. `Router::middleware($callback, $method = null)` is `respond($method, '*', $callback)`.
 
-`filterMatchingRoutes()` finds every route whose path matches. Dispatch then runs every middleware whose path and method match, and only the first plain route whose path and method match, in registration order. Middleware registered before the routes runs before the route; middleware registered after them runs after it. Example with the routes in this order:
+`RouteMatcher::match()` finds every route whose path matches. Dispatch then runs every middleware whose path and method match, and only the first plain route whose path and method match, in registration order. Middleware registered before the routes runs before the route; middleware registered after them runs after it. Example with the routes in this order:
 
 ```php
 $router->middleware(function () { echo 'before|'; });
@@ -69,7 +70,7 @@ $router->middleware(function () { echo 'after'; });
 | Optimization | Where | Impact |
 |---|---|---|
 | **Route FRP filter** | `FilterRefineRouteIndex` | One `preg_grep()` keeps the candidates; no route regex runs on the others |
-| **Static route fast-path** | `filterMatchingRoutes()` | Non-dynamic routes skip regex entirely, use `===` comparison |
+| **Static route fast-path** | `RouteMatcher::match()` | Non-dynamic routes skip regex entirely, use `===` comparison |
 | **Lazy regex compilation** | `Route::getCompiledRegex()` | Regex only compiled on first match attempt, then cached |
 | **Hash-based route identity** | `Route::$hash` = `hrtime(true).spl_object_hash` | O(1) keys for the matched params |
 | **Readonly properties** | `Route` | PHP 8.1+ immutability, prevents accidental mutation |
@@ -82,7 +83,7 @@ $router->middleware(function () { echo 'after'; });
 `Matecat\Jagua\Routes\FilterRefineRouteIndex` is the route index since 4.0.0. FRP stands for Filter-and-Refine Principle. A dispatch takes three steps:
 
 1. **Filter**: one `preg_grep()` over the route paths keeps the routes whose path can match the URI. The first search reads every path; the searches after it read only the prefix groups of the URI.
-2. **Refine**: `Router::filterMatchingRoutes()` tests those candidates with their own regex, as before.
+2. **Refine**: `RouteMatcher::match()` tests those candidates with their own regex, as before.
 3. **Pick**: the middleware and the first route whose path and method match run, in registration order.
 
 The filter never drops a route whose path matches the URI. It may keep a route that does not match: the refine step drops it.
@@ -112,7 +113,7 @@ There are 13 patterns, one per depth from 1 to 12, plus "12 and more". They are 
 
 A URI with no leading `/` is not a real request path. One fixed pattern handles it: a route made only of plain segments needs its leading `/`, so it is dropped; every other route is kept.
 
-`Router::filterMatchingRoutes()` tests every candidate and keeps every route whose path matches.
+`RouteMatcher::match()` tests every candidate and keeps every route whose path matches.
 
 ### Prefix groups
 

@@ -20,7 +20,7 @@ use Throwable;
 
 /**
  * The filter step of the Route FRP Algorithm. The candidates it returns go to the refine step of
- * Router::filterMatchingRoutes(), so a test here checks which routes are kept, never a dispatch.
+ * RouteMatcher::match(), so a test here checks which routes are kept, never a dispatch.
  */
 final class FilterRefineRouteIndexTest extends TestCase
 {

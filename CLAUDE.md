@@ -87,7 +87,7 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 
 ### Core Dispatch Pipeline
 
-`Router::dispatch()` → `filterMatchingRoutes()`:
+`Router::dispatch()` → `RouteMatcher::match()`:
 
 1. `findPossibleRoutes($uri)` on the index, `FilterRefineRouteIndex`: every route whose path can match (one `preg_grep()`), in registration order.
 2. `getCatchAllRoute()` on the index: wildcards, custom regex, negated routes, namespaced `*`; always checked
@@ -102,6 +102,7 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 | `Router` | Main router: `respond()` registers routes, `middleware()` registers `*` routes, `dispatch()` runs them |
 | `Dispatch\DispatchOutput` | Internal: the output buffers of one `dispatch()` and the `DISPATCH_*` capture modes |
 | `Callback\CallableResolver` | Internal: the default lazy callback factory, and the check that a callable is public |
+| `Routes\RouteMatcher` | Internal: owns the route index; `match()` keeps the routes whose path matches, with the params of those whose method matches too |
 | `FilterRefineRouteIndex` | The route index (4.0.0): stores route paths; one `preg_grep()` per dispatch keeps the candidates |
 | `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`, `$isMiddleware`) computed at construction |
 | `RouteRegexCompiler` | Static utility — compiles route path syntax to regex |
