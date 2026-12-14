@@ -468,11 +468,9 @@ class Router
         if ($reflection->isAbstract()) {
             throw new InvalidCallableException($lazyCallback . ' (method is abstract)');
         }
-        if ($reflection->isStatic()) {
-            return $reflection->invoke(null, ...$args);
-        }
+        $instance = $reflection->isStatic() ? null : self::newLazyCallbackInstance($class, $lazyCallback);
 
-        return $reflection->invoke(self::newLazyCallbackInstance($class, $lazyCallback), ...$args);
+        return $reflection->invoke($instance, ...$args);
     }
 
     /**
