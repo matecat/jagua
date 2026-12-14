@@ -27,8 +27,12 @@ use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Routes\RouteRegexCompiler;
+use Closure;
 use InvalidArgumentException;
 use OutOfBoundsException;
+use ReflectionClass;
+use ReflectionException;
+use ReflectionMethod;
 use RuntimeException;
 use SplQueue;
 use SplStack;
@@ -186,6 +190,15 @@ class Router
     private FilterRefineRouteIndex $routeIndex;
 
     /**
+     * Builds and calls the lazy callbacks: [SomeClass::class, 'method'] route callbacks
+     *
+     * Null means the default factory: see defaultLazyCallbackFactory().
+     *
+     * @var (Closure(string, string, array<mixed>): mixed)|null
+     */
+    private ?Closure $lazyCallbackFactory = null;
+
+    /**
      * Methods
      */
 
@@ -311,12 +324,17 @@ class Router
      * $router->respond(HttpMethod::POST, '/endpoint', function() {
      *     echo 'the enum works too';
      * });
+     * $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
      * </code>
+     *
+     * A lazy callback, [SomeClass::class, 'method'], gives its class by name: the class is not loaded
+     * here, but only when the route runs, by the factory of setLazyCallbackFactory().
      *
      * @param HttpMethod|string|array<HttpMethod|string>|null $method HTTP Method to match: an HttpMethod
      *                                                                case or an uppercase name, or a list of them
      * @param string|null $path Route URI path to match
-     * @param callable|null $callback Callable callback method to execute on route match
+     * @param callable|array<mixed>|null $callback Callable callback method to execute on route match,
+     *                                             or a lazy callback: [SomeClass::class, 'method']
      *
      * @return Route
      * @throws InvalidCallableException
@@ -325,9 +343,23 @@ class Router
     public function respond(
         HttpMethod|string|array|null $method = null,
         ?string $path = Route::STAR_PATH,
-        ?callable $callback = null
+        callable|array|null $callback = null
     ): Route {
-        if (!is_callable($callback)) {
+        if (is_array($callback) && is_callable($callback, true) && is_string($callback[0])) {
+            // A lazy callback. Only the shape is checked: a full is_callable() would autoload the class
+            [$class, $classMethod] = $callback;
+            $callback = function (mixed ...$args) use ($class, $classMethod): mixed {
+                // The Router that runs the route (the fifth callback arg) picks the factory; a direct
+                // call without it uses this one
+                $router = ($args[4] ?? null) instanceof self ? $args[4] : $this;
+
+                return ($router->lazyCallbackFactory ?? self::defaultLazyCallbackFactory(...))(
+                    $class,
+                    $classMethod,
+                    $args
+                );
+            };
+        } elseif (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
         }
 
@@ -359,16 +391,147 @@ class Router
      * order with the routes: register it before the routes to run before them, after the routes
      * to run after them.
      *
-     * @param callable $callback Callable callback method to execute
+     * @param callable|array<mixed> $callback Callable callback method to execute, or a lazy callback:
+     *                                        [SomeClass::class, 'method']
      * @param HttpMethod|string|array<HttpMethod|string>|null $method HTTP Method to match; null for every method
      *
      * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      */
-    public function middleware(callable $callback, HttpMethod|string|array|null $method = null): Route
+    public function middleware(callable|array $callback, HttpMethod|string|array|null $method = null): Route
     {
         return $this->respond($method, Route::STAR_PATH, $callback);
+    }
+
+    /**
+     * Set how the lazy callbacks, [SomeClass::class, 'method'], are built and called
+     *
+     * The factory gets the class, the method and the seven callback args ($request, $response,
+     * $service, $app, $router, $matched, $methodsMatched), and what it returns is handled as the
+     * return value of a route callback. It is read when the route runs, so it can be set before
+     * or after the routes. Null restores the default: a static method is called as it is,
+     * otherwise the class is built with no constructor args and the method gets the callback args.
+     *
+     * <code>
+     * $router->setLazyCallbackFactory(
+     *     fn(string $class, string $method, array $args) => $container->get($class)->$method(...$args)
+     * );
+     * </code>
+     *
+     * @param callable(string, string, array<mixed>): mixed|null $factory
+     *
+     * @return static
+     * @throws InvalidCallableException When the factory is a method that is not public and no __call() or
+     *                                  __callStatic() takes the call. A method that Router code cannot call
+     *                                  either fails the ?callable param type first: PHP throws TypeError
+     */
+    public function setLazyCallbackFactory(?callable $factory): static
+    {
+        if ($factory === null) {
+            $this->lazyCallbackFactory = null;
+
+            return $this;
+        }
+        // PHP checked the callable type from the Router scope: check the factory again from outside any class
+        $closure = self::findPublicClosure($factory);
+        if ($closure === null) {
+            // Syntax only, called for $name: fills in 'Class::method' without checking visibility
+            is_callable($factory, true, $name); // @phpstan-ignore function.alreadyNarrowedType
+            throw new InvalidCallableException('lazy callback factory ' . $name . ' (method not public)');
+        }
+        $this->lazyCallbackFactory = $closure;
+
+        return $this;
+    }
+
+    /**
+     * The default lazy callback factory, used when setLazyCallbackFactory() set none
+     *
+     * It calls a static method (or __callStatic()) statically, and builds the class with no
+     * constructor args for any other method.
+     *
+     * @param string $class
+     * @param string $method
+     * @param array<mixed> $args The callback args
+     *
+     * @return mixed What the method returns
+     * @throws InvalidCallableException When there is no such class or public method
+     * @throws ReflectionException Declared by ReflectionMethod; not thrown, method_exists() is checked first
+     */
+    private static function defaultLazyCallbackFactory(string $class, string $method, array $args): mixed
+    {
+        $lazyCallback = 'lazy callback ' . $class . '::' . $method;
+        // PHP calls the static methods of a trait as it calls those of a class. class_exists() already ran
+        // the autoloader, which declares a trait too
+        if (!class_exists($class) && !trait_exists($class, false)) {
+            throw new InvalidCallableException($lazyCallback . ' (class not found)');
+        }
+        $declared = method_exists($class, $method);
+        $reflection = $declared ? new ReflectionMethod($class, $method) : null;
+        if ($reflection === null || !$reflection->isPublic()) {
+            // __callStatic(), or a scoped name such as 'ParentClass::method': as PHP calls them
+            $closure = self::findPublicClosure([$class, $method]);
+            if ($closure === null && method_exists($class, '__call') && !str_contains($method, '::')) {
+                // __call(): as PHP calls the method on an instance. A scoped name is not a method name
+                $closure = self::findPublicClosure([self::newLazyCallbackInstance($class, $lazyCallback), $method]);
+            }
+            if ($closure === null) {
+                throw new InvalidCallableException(
+                    $lazyCallback . ($declared ? ' (method not public)' : ' (method not found)')
+                );
+            }
+
+            return $closure(...$args);
+        }
+        if ($reflection->isAbstract()) {
+            throw new InvalidCallableException($lazyCallback . ' (method is abstract)');
+        }
+        $instance = $reflection->isStatic() ? null : self::newLazyCallbackInstance($class, $lazyCallback);
+
+        // A call from this file keeps its strict_types; ReflectionMethod::invoke() would coerce the args
+        return $reflection->getClosure($instance)(...$args);
+    }
+
+    /**
+     * Returns a closure for the callable, or null when code outside any class cannot call it
+     *
+     * PHP checks the visibility of a method from the code that calls it. Code inside Router can call the
+     * protected methods of a Router subclass. It can also call the private methods of Router. This method
+     * checks from outside any class. There, a method that is not public goes to __call() or __callStatic(),
+     * when the class has one. Example: [MyRouter::class, 'secret'] gives null when secret() is protected
+     * and MyRouter has no __callStatic().
+     *
+     * @param mixed $callable [class or object, method], 'Class::method', or a closure
+     */
+    private static function findPublicClosure(mixed $callable): ?Closure
+    {
+        $resolve = Closure::bind(
+            // Closure::fromCallable(): $callable(...) fails on scoped names such as 'Parent::method'
+            static fn (mixed $callable): ?Closure => is_callable($callable) ? Closure::fromCallable($callable) : null,
+            null,
+            null
+        );
+
+        return $resolve($callable);
+    }
+
+    /**
+     * Builds the class of a lazy callback with no constructor args
+     *
+     * @param class-string $class
+     *
+     * @throws InvalidCallableException When PHP cannot build the class: abstract, an enum, a constructor that
+     *                                  is not public
+     * @throws ReflectionException
+     */
+    private static function newLazyCallbackInstance(string $class, string $lazyCallback): object
+    {
+        if (!(new ReflectionClass($class))->isInstantiable()) {
+            throw new InvalidCallableException($lazyCallback . ' (class not instantiable)');
+        }
+
+        return new $class();
     }
 
     /**
@@ -1101,7 +1264,7 @@ class Router
      * @param string[] $methods_matched The HTTP methods that were matched in dispatch
      *
      * @return void
-     * @throws LockedResponseException
+     * @throws LockedResponseException|Throwable
      */
     private function httpError(
         HttpExceptionInterface $http_exception,
@@ -1211,19 +1374,15 @@ class Router
      * OPTIONS alias for "respond()"
      *
      * @param string $path
-     * @param callable|null $callback
+     * @param callable|array<mixed>|null $callback
      *
      * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function options(string $path = Route::STAR_PATH, ?callable $callback = null): Route
+    public function options(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
     {
-        if (!is_callable($callback)) {
-            throw new InvalidCallableException(gettype($callback));
-        }
-
         return $this->respond(HttpMethod::OPTIONS->name, $path, $callback);
     }
 
@@ -1231,19 +1390,15 @@ class Router
      * HEAD alias for "respond()"
      *
      * @param string $path
-     * @param callable|null $callback
+     * @param callable|array<mixed>|null $callback
      *
      * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function head(string $path = Route::STAR_PATH, ?callable $callback = null): Route
+    public function head(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
     {
-        if (!is_callable($callback)) {
-            throw new InvalidCallableException(gettype($callback));
-        }
-
         return $this->respond(HttpMethod::HEAD->name, $path, $callback);
     }
 
@@ -1251,19 +1406,15 @@ class Router
      * GET alias for "respond()"
      *
      * @param string $path
-     * @param callable|null $callback
+     * @param callable|array<mixed>|null $callback
      *
      * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function get(string $path = Route::STAR_PATH, ?callable $callback = null): Route
+    public function get(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
     {
-        if (!is_callable($callback)) {
-            throw new InvalidCallableException(gettype($callback));
-        }
-
         return $this->respond(HttpMethod::GET->name, $path, $callback);
     }
 
@@ -1271,19 +1422,15 @@ class Router
      * POST alias for "respond()"
      *
      * @param string $path
-     * @param callable|null $callback
+     * @param callable|array<mixed>|null $callback
      *
      * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function post(string $path = Route::STAR_PATH, ?callable $callback = null): Route
+    public function post(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
     {
-        if (!is_callable($callback)) {
-            throw new InvalidCallableException(gettype($callback));
-        }
-
         return $this->respond(HttpMethod::POST->name, $path, $callback);
     }
 
@@ -1291,19 +1438,15 @@ class Router
      * PUT alias for "respond()"
      *
      * @param string $path
-     * @param callable|null $callback
+     * @param callable|array<mixed>|null $callback
      *
      * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function put(string $path = Route::STAR_PATH, ?callable $callback = null): Route
+    public function put(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
     {
-        if (!is_callable($callback)) {
-            throw new InvalidCallableException(gettype($callback));
-        }
-
         return $this->respond(HttpMethod::PUT->name, $path, $callback);
     }
 
@@ -1311,19 +1454,15 @@ class Router
      * DELETE alias for "respond()"
      *
      * @param string $path
-     * @param callable|null $callback
+     * @param callable|array<mixed>|null $callback
      *
      * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function delete(string $path = Route::STAR_PATH, ?callable $callback = null): Route
+    public function delete(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
     {
-        if (!is_callable($callback)) {
-            throw new InvalidCallableException(gettype($callback));
-        }
-
         return $this->respond(HttpMethod::DELETE->name, $path, $callback);
     }
 
@@ -1336,18 +1475,14 @@ class Router
      * @see  Router::respond()
      *
      * @param string $path
-     * @param callable|null $callback
+     * @param callable|array<mixed>|null $callback
      *
      * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      */
-    public function patch(string $path = Route::STAR_PATH, ?callable $callback = null): Route
+    public function patch(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
     {
-        if (!is_callable($callback)) {
-            throw new InvalidCallableException(gettype($callback));
-        }
-
         return $this->respond(HttpMethod::PATCH->name, $path, $callback);
     }
 }

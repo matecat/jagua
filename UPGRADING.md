@@ -1,5 +1,27 @@
 # Jagua Upgrade Guide
 
+## 4.0.x to 4.1.0
+
+4.1.0 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.
+Two changes can break code that extends or inspects the router:
+
+- `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `head()` and `options()` declare
+  their callback as `callable|array|null`, and `middleware()` as `callable|array`. A subclass of
+  `Router` that overrides one of them with `?callable` or `callable` no longer compiles: PHP refuses
+  a parameter type narrower than the parent's. Widen the override to the new type:
+
+  ```php
+  // 4.0.x
+  public function get(string $path = Route::STAR_PATH, ?callable $callback = null): Route
+
+  // 4.1.0
+  public function get(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
+  ```
+
+- A route registered with `[SomeClass::class, 'staticMethod']` is a lazy callback, so
+  `$route->callback` is a closure, not the array. Code that reads the array back from the route must
+  keep its own copy. With the default factory the static method runs as before.
+
 ## 3.x to 4.0.0
 
 ### Rename to Jagua

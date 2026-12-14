@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 4.1.0 (2026-12-14)
+
+### Features
+
+- A route callback can be a lazy callback, `[UserController::class, 'show']`: the class is given by name, and the method can be static or not. `respond()`, the HTTP method helpers (`get()`, `post()`, ...) and `middleware()` take it. Jagua does not load the class when the route is registered, only when it runs. The new `Router::setLazyCallbackFactory(?callable $factory)` decides how the class is built and the method called: the factory gets the class, the method and the seven callback args, and what it returns is handled as a callback return value. The default factory calls a static method (or `__callStatic()`) as it is; for any other method, `__call()` included, it builds the class with no constructor args and passes the callback args to the method. A class or a method that does not exist, a method that is not public (unless `__callStatic()` or `__call()` takes the call), an abstract method, or a non-static method of a class PHP cannot build (abstract, an enum, a constructor that is not public) throws `InvalidCallableException` when the route runs, and the `onError()` handlers get it. Visibility is checked as code outside any class would check it, even for a method of a `Router` subclass, and a factory that is a method that is not public makes `setLazyCallbackFactory()` throw `InvalidCallableException` (or `TypeError` from the `?callable` parameter type, when `Router` code could not call it either). Before, `[UserController::class, 'show']` with a non-static `show()` threw a `TypeError` in `respond()`.
+
+### Behavior changes
+
+- `respond()`, the HTTP method helpers and `middleware()` declare their callback as `callable|array|null` (`callable|array` for `middleware()`). A subclass of `Router` that overrides one of them with `?callable` or `callable` no longer compiles: PHP refuses a parameter type narrower than the parent's.
+- A route registered with `[Class::class, 'staticMethod']` runs through the lazy callback factory, so `$route->callback` is a closure, not the array. With the default factory it calls the static method as before.
+
+### CI/CD
+
+- Pushes to `master` now require MSI >= 85 on the whole `src/` (was 84). The MSI on `src/` is 88.45%. Pull requests still require MSI >= 80 on the changed lines.
+- Pushes to `master` send the mutation report to the Stryker dashboard (`STRYKER_DASHBOARD_API_KEY` secret), and the README shows the mutation score badge.
+
 ## 4.0.0 (2026-12-12)
 
 Changes since 3.3.1. Part of them shipped in 3.4.0 (branch `release/3.x`), where `RadixRouteIndex` was still the default index.

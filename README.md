@@ -7,6 +7,7 @@ Jagua is the maintained successor of [klein/klein](https://github.com/klein/klei
 [![Packagist](https://img.shields.io/packagist/v/matecat/jagua.svg)]()
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=coverage)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+[![Mutation testing badge](https://img.shields.io/endpoint?style=flat&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2Fmatecat%2Fjagua%2Fmaster)](https://dashboard.stryker-mutator.io/reports/github.com/matecat/jagua/master)
 [![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 
@@ -304,6 +305,70 @@ $router->respond(path: '!@^/admin/', ...
 A custom regex route (`@...`) is a plain route, so it answers only when it is
 the first route that matches; a negated route (`!...`) is middleware.
 
+## Lazy callbacks
+
+A route callback can give its class by name: `[UserController::class, 'show']`. This is a lazy
+callback, and the method can be static or not. Jagua loads and builds the class only when the
+route runs, so registering many routes does not load their classes.
+
+By default, a static method (`__callStatic()` included) is called as it is. For any other method
+(`__call()` included), Jagua builds the class with no constructor arguments and calls the method
+with the callback arguments:
+
+```php
+final class UserController
+{
+    public function show(Request $request, Response $response): void
+    {
+        $response->json(['id' => $request->id]);
+    }
+}
+
+$router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+$router->get('/users/[i:id]', [UserController::class, 'show']); // the HTTP method helpers and middleware() take it too
+```
+
+A class or a method that does not exist, a method that is not public (unless `__callStatic()` or
+`__call()` takes the call), an abstract method, or a non-static method of a class PHP cannot build
+(abstract, an enum, a constructor that is not public) throws `InvalidCallableException` when the
+route runs, and the `onError()` handlers get it.
+
+Jagua checks visibility as code outside any class would. A protected method is not public even when a
+`Router` subclass registers it: `[self::class, 'handler']` with a protected `handler()` throws. Wrap
+it in a closure to call it from inside the class: `fn(...$args) => $this->handler(...$args)`.
+
+`setLazyCallbackFactory()` decides how the lazy callbacks are built and called. The factory gets the
+class, the method and the callback arguments (`$request`, `$response`, `$service`, `$app`,
+`$router`, `$matched`, `$methodsMatched`), and what it returns is handled like the return value of
+a callback. It is read when the route runs, so you can set it before or after the routes, and
+`setLazyCallbackFactory(null)` restores the default. A factory that is a method must be public, or
+taken by `__call()` or `__callStatic()`. A method that `Router` code could call, such as a protected
+method of a `Router` subclass, throws `InvalidCallableException`; any other method that is not public
+fails the `?callable` parameter type, and PHP throws `TypeError`.
+
+```php
+// A DI container builds the classes
+$router->setLazyCallbackFactory(
+    fn(string $class, string $method, array $args) => $container->get($class)->$method(...$args)
+);
+
+// The callback arguments go to the constructor, and a base class runs the action
+$router->setLazyCallbackFactory(function (string $class, string $method, array $args) {
+    $controller = new $class(...$args);
+    $controller->respond($method);
+});
+```
+
+Any other callable works as a callback too, such as an object method, a first-class callable or
+an invokable object. These are not lazy: Jagua does not build the object.
+
+```php
+$controller = new UserController();
+$router->get('/users/[i:id]', [$controller, 'show']);
+$router->get('/users/[i:id]/show', $controller->show(...));
+$router->get('/users', new ListUsers()); // a class with __invoke()
+```
+
 ## Views
 
 You can send properties to the view by assigning them
@@ -337,6 +402,8 @@ the exceptions they throw, see the docblocks in `src/Jagua/`.
 ```php
 $router->
     respond($method = null, $path = '*', $callback = null)  // Add a route; $method: an HttpMethod case, an uppercase name, or a list of them
+                                                    // $callback: a callable, or a lazy callback: [SomeClass::class, 'method']
+    setLazyCallbackFactory($factory)                // Build and call the lazy callbacks: $factory($class, $method, $args); null for the default
     get($path = '*', $callback = null)              // Same as respond('GET', ...); also post, put, delete, head, options, patch
     middleware($callback, $method = null)           // Add a callback that runs on every request it matches (respond($method, '*', $callback))
     with($namespace, $routes)                       // Add the routes of a callable or of a file under a namespace
