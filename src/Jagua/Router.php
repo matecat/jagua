@@ -732,8 +732,13 @@ class Router
                     }
                 }
             } catch (HttpExceptionInterface $e) {
-                // Call our http error handlers
-                $this->httpError($e, $matched, $matchedMethods);
+                try {
+                    // Call our http error handlers
+                    $this->httpError($e, $matched, $matchedMethods);
+                } catch (Throwable $handlerError) {
+                    // A handler that throws goes to the error handlers, as a route that throws does
+                    $this->error($handlerError);
+                }
             } catch (Throwable $e) {
                 $this->error($e);
             }

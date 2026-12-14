@@ -738,6 +738,97 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
+     * Registers an onError() handler that echoes the message, and an onHttpError() handler that throws.
+     */
+    private function registerAThrowingHttpErrorHandler(): void
+    {
+        $this->router->onError(function (Router $router, string $message): void {
+            echo 'onError: ' . $message;
+        });
+        $this->router->onHttpError(function (int $code): void {
+            throw new RuntimeException('handler failed on ' . $code);
+        });
+    }
+
+    /**
+     * An onHttpError() handler that throws hands the exception to the onError() handlers, as a route does.
+     *
+     * @throws Throwable
+     */
+    public function testAnHttpErrorHandlerThatThrowsGoesToTheErrorHandlers(): void
+    {
+        $this->registerAThrowingHttpErrorHandler();
+
+        $output = $this->dispatchAndReturnOutput(MockRequestFactory::create('/missing'));
+
+        $this->assertSame('onError: handler failed on 404', $output);
+        $this->assertSame(404, $this->router->response()->code());
+        $this->assertTrue($this->router->response()->isLocked());
+    }
+
+    /**
+     * The dispatch goes on after the onError() handler: the after dispatch callbacks still run.
+     *
+     * @throws Throwable
+     */
+    public function testAfterAnHttpErrorHandlerThrowsTheAfterDispatchCallbacksRun(): void
+    {
+        $this->registerAThrowingHttpErrorHandler();
+        $this->router->afterDispatch(function (): void {
+            echo ';after';
+        });
+
+        $output = $this->dispatchAndReturnOutput(MockRequestFactory::create('/missing'));
+
+        $this->assertSame('onError: handler failed on 404;after', $output);
+    }
+
+    /**
+     * An onHttpError() handler that throws stops the handlers after it, as a route that throws stops the
+     * routes after it. The stack runs the handler added last first.
+     *
+     * @throws Throwable
+     */
+    public function testAnHttpErrorHandlerThatThrowsStopsTheHandlersAfterIt(): void
+    {
+        $this->router->onHttpError(function (): void {
+            echo 'next handler;';
+        });
+        $this->registerAThrowingHttpErrorHandler();
+
+        $output = $this->dispatchAndReturnOutput(MockRequestFactory::create('/missing'));
+
+        $this->assertSame('onError: handler failed on 404', $output);
+    }
+
+    /**
+     * With no onError() handler, the exception of an onHttpError() handler leaves dispatch() as an
+     * UnhandledException, with a 500 code and the dispatch buffers closed, as the exception of a route does.
+     *
+     * @throws Throwable
+     */
+    public function testAnHttpErrorHandlerThatThrowsWithNoErrorHandlerIsUnhandled(): void
+    {
+        $this->router->onHttpError(function (int $code): void {
+            echo 'dropped';
+            throw new RuntimeException('handler failed on ' . $code);
+        });
+        $bufferLevel = ob_get_level();
+
+        $this->expectOutputString('');
+        try {
+            $this->router->dispatch(MockRequestFactory::create('/missing'), null, false);
+            $this->fail('dispatch() did not throw');
+        } catch (UnhandledException $e) {
+            $this->assertSame('handler failed on 404', $e->getMessage());
+            $this->assertInstanceOf(RuntimeException::class, $e->getPrevious());
+        }
+
+        $this->assertSame(500, $this->router->response()->code());
+        $this->assertSame($bufferLevel, ob_get_level());
+    }
+
+    /**
      * @throws InvalidArgumentException
      */
     public function testOptions(): void
