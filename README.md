@@ -7,6 +7,7 @@ Jagua is the maintained successor of [klein/klein](https://github.com/klein/klei
 [![Packagist](https://img.shields.io/packagist/v/matecat/jagua.svg)]()
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=coverage)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
+[![Mutation testing badge](https://img.shields.io/endpoint?style=flat&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2Fmatecat%2Fjagua%2Fmaster)](https://dashboard.stryker-mutator.io/reports/github.com/matecat/jagua/master)
 [![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 

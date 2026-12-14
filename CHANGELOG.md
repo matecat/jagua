@@ -14,6 +14,7 @@
 ### CI/CD
 
 - Pushes to `master` now require MSI >= 85 on the whole `src/` (was 84). The MSI on `src/` is 88.45%. Pull requests still require MSI >= 80 on the changed lines.
+- Pushes to `master` send the mutation report to the Stryker dashboard (`STRYKER_DASHBOARD_API_KEY` secret), and the README shows the mutation score badge.
 
 ## 4.0.0 (2026-12-12)
 
