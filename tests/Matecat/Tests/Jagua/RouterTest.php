@@ -35,6 +35,7 @@ use Throwable;
 use TypeError;
 use Matecat\Jagua\Exceptions\LockedResponseException;
 use RuntimeException;
+use Matecat\Jagua\Exceptions\InvalidCallableException;
 
 /**
  * RouterTest
@@ -248,6 +249,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $this->router->getPathFor($hash);
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testWith(): void
     {
         // Test data
@@ -264,6 +268,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $this->assertInstanceOf(Router::class, $passed_context);
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testWithStringCallable(): void
     {
         // Test data
@@ -360,6 +367,59 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
+    /**
+     * A function defined after onError() is still an error callback: onError() cannot tell it from a
+     * redirect target, so error() decides when the error happens
+     *
+     * @throws InvalidArgumentException
+     * @throws InvalidCallableException
+     */
+    public function testAnErrorCallbackDefinedAfterOnErrorRuns(): void
+    {
+        $this->assertFalse(function_exists('jagua_late_error_handler'));
+        $this->router->onError('jagua_late_error_handler');
+        require_once __DIR__ . '/../../../fixtures/late-error-handler.php';
+
+        $this->router->respond(
+            callback: function (): void {
+                throw new Exception('testing');
+            }
+        );
+
+        $this->assertSame('late:testing', $this->dispatchAndReturnOutput());
+        $this->assertEmpty($this->router->service()->flashes());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testANonPublicErrorCallbackDefinedAfterOnErrorThrows(): void
+    {
+        $this->assertFalse(class_exists('JaguaLateProtectedErrorRouter', false));
+        $this->router->onError('JaguaLateProtectedErrorRouter::handler');
+        require_once __DIR__ . '/../../../fixtures/late-protected-error-handler.php';
+
+        $this->router->respond(
+            callback: function (): void {
+                throw new Exception('testing');
+            }
+        );
+
+        try {
+            $this->dispatchAndReturnOutput();
+            $this->fail('dispatch() should throw');
+        } catch (InvalidCallableException $e) {
+            $this->assertSame(
+                'Expected a callable. Got an uncallable error callback JaguaLateProtectedErrorRouter::handler'
+                . ' (method not public)',
+                $e->getMessage()
+            );
+        }
+        // Not a redirect target: no flash, no redirect
+        $this->assertEmpty($this->router->service()->flashes());
+        $this->assertNull($this->router->response()->headers()->get('Location'));
+    }
+
     public function out(mixed $a, mixed $b, mixed $c, mixed $d): void
     {
         echo $b;
@@ -451,6 +511,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
     /**
      * @throws LockedResponseException
+     * @throws InvalidCallableException
      */
     public function testOnHttpErrorWithRouteDefined(): void
     {
@@ -496,6 +557,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $this->assertSame($expected_arguments['router'], $this->router);
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testOnHttpErrorWithStringCallables(): void
     {
         $this->router->onHttpError('test_num_args_wrapper');
@@ -506,6 +570,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testOnHttpErrorWithBadCallables(): void
     {
         $this->router->onError('this_function_doesnt_exist');
@@ -518,6 +585,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
     /**
      * @throws LockedResponseException
+     * @throws InvalidCallableException
      */
     public function testAfterDispatch(): void
     {
@@ -537,6 +605,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
     /**
      * @throws LockedResponseException
+     * @throws InvalidCallableException
      */
     public function testAfterDispatchWithMultipleCallbacks(): void
     {
@@ -562,6 +631,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
     /**
      * @throws LockedResponseException
+     * @throws InvalidCallableException
      */
     public function testAfterDispatchWithStringCallables(): void
     {
@@ -587,6 +657,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
     /**
      * @throws LockedResponseException
+     * @throws InvalidCallableException
      */
     public function testAfterDispatchWithCallableThatThrowsException(): void
     {
@@ -739,6 +810,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
     /**
      * Registers an onError() handler that echoes the message, and an onHttpError() handler that throws.
+     * @throws InvalidCallableException
      */
     private function registerAThrowingHttpErrorHandler(): void
     {
@@ -822,6 +894,8 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         } catch (UnhandledException $e) {
             $this->assertSame('handler failed on 404', $e->getMessage());
             $this->assertInstanceOf(RuntimeException::class, $e->getPrevious());
+            // The wrapper keeps the code of the exception it wraps: 500 is the response code only
+            $this->assertSame(0, $e->getCode());
         }
 
         $this->assertSame(500, $this->router->response()->code());

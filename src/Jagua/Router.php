@@ -128,14 +128,14 @@ class Router
     /**
      * A stack of error callback callables
      *
-     * @var SplStack<callable|string>
+     * @var SplStack<Closure|string> A closure, or a redirect target
      */
     private SplStack $errorCallbacks;
 
     /**
      * A stack of HTTP error callback callables
      *
-     * @var SplStack<callable>
+     * @var SplStack<Closure|Route>
      */
     private SplStack $httpErrorCallbacks;
 
@@ -143,7 +143,7 @@ class Router
      * A queue of callbacks to call after processing the dispatch loop
      * and before the response is sent
      *
-     * @var SplQueue<callable|string>
+     * @var SplQueue<Closure>
      */
     private SplQueue $afterFilterCallbacks;
 
@@ -359,7 +359,9 @@ class Router
                     $args
                 );
             };
-        } elseif (!is_callable($callback)) {
+        } elseif (is_callable($callback)) {
+            $callback = self::publicClosureOrThrow($callback, 'route callback');
+        } else {
             throw new InvalidCallableException(gettype($callback));
         }
 
@@ -433,16 +435,34 @@ class Router
 
             return $this;
         }
-        // PHP checked the callable type from the Router scope: check the factory again from outside any class
-        $closure = self::findPublicClosure($factory);
-        if ($closure === null) {
-            // Syntax only, called for $name: fills in 'Class::method' without checking visibility
-            is_callable($factory, true, $name); // @phpstan-ignore function.alreadyNarrowedType
-            throw new InvalidCallableException('lazy callback factory ' . $name . ' (method not public)');
-        }
-        $this->lazyCallbackFactory = $closure;
+        $this->lazyCallbackFactory = self::publicClosureOrThrow($factory, 'lazy callback factory');
 
         return $this;
+    }
+
+    /**
+     * Returns a closure for a callable that PHP checked from the Router scope, checked again from outside any class
+     *
+     * A callable param type and is_callable() inside Router accept a protected method of a Router subclass.
+     * The closure calls what code outside any class calls: __call() or __callStatic() for a method that is
+     * not public. Calling the closure from Router code no longer reaches the protected method.
+     *
+     * @param callable $callable
+     * @param string $kind What the callable is for, in the exception message: 'route callback'
+     *
+     * @throws InvalidCallableException When the callable is a method that is not public and no __call() or
+     *                                  __callStatic() takes the call
+     */
+    private static function publicClosureOrThrow(callable $callable, string $kind): Closure
+    {
+        $closure = self::findPublicClosure($callable);
+        if ($closure === null) {
+            // Syntax only, called for $name: fills in 'Class::method' without checking visibility
+            is_callable($callable, true, $name); // @phpstan-ignore function.alreadyNarrowedType
+            throw new InvalidCallableException($kind . ' ' . $name . ' (method not public)');
+        }
+
+        return $closure;
     }
 
     /**
@@ -503,9 +523,15 @@ class Router
      * and MyRouter has no __callStatic().
      *
      * @param mixed $callable [class or object, method], 'Class::method', or a closure
+     * @noinspection PhpClosureCanBeConvertedToFirstClassCallableInspection
      */
     private static function findPublicClosure(mixed $callable): ?Closure
     {
+        // Any code can call a closure: skip the bind below, which every respond() of a closure would pay
+        if ($callable instanceof Closure) {
+            return $callable;
+        }
+
         $resolve = Closure::bind(
             // Closure::fromCallable(): $callable(...) fails on scoped names such as 'Parent::method'
             static fn (mixed $callable): ?Closure => is_callable($callable) ? Closure::fromCallable($callable) : null,
@@ -559,6 +585,8 @@ class Router
      * @param callable|string $routes The defined routes callable or filename to collect under the namespace
      *
      * @return void
+     * @throws InvalidCallableException When the callback is a method that is not public and no __call() or
+     *                                  __callStatic() takes the call
      */
     public function with(string $namespace, callable|string $routes): void
     {
@@ -568,7 +596,7 @@ class Router
 
         try {
             if (is_callable($routes)) {
-                call_user_func($routes, $this);
+                self::publicClosureOrThrow($routes, 'with() routes')($this);
             } else {
                 // Plain "require": the same route file may legitimately be mounted under
                 // several namespaces. "require_once" would silently skip every mount but the first.
@@ -1192,10 +1220,15 @@ class Router
      * @param callable|string $callback The callable function to execute in the error handling chain
      *
      * @return void
+     * @throws InvalidCallableException When the callback is a method that is not public and no __call() or
+     *                                  __callStatic() takes the call
      */
     public function onError(callable|string $callback): void
     {
-        $this->errorCallbacks->push($callback);
+        // A string that is not callable yet stays a string: error() decides between a function and a redirect target
+        $this->errorCallbacks->push(
+            is_callable($callback) ? self::publicClosureOrThrow($callback, 'error callback') : $callback
+        );
     }
 
     /**
@@ -1213,13 +1246,17 @@ class Router
         try {
             if (!$this->errorCallbacks->isEmpty()) {
                 foreach ($this->errorCallbacks as $callback) {
-                    if (is_callable($callback)) {
-                        /** @var callable $callback */
-                        call_user_func($callback, $this, $message, $exceptionClass, $throwable);
+                    if (is_string($callback) && is_callable($callback)) {
+                        // onError() kept a string that was not callable then: what is callable now gets
+                        // the check onError() would have made, so a method that is not public throws
+                        $callback = self::publicClosureOrThrow($callback, 'error callback');
+                    }
+                    if ($callback instanceof Closure) {
+                        $callback($this, $message, $exceptionClass, $throwable);
                     } else {
-                        // Non-callable callbacks are treated as redirect targets
+                        // A string that is still not callable is a redirect target
                         $this->service->flash($message);
-                        $this->response->redirect((string)$callback);
+                        $this->response->redirect($callback);
                     }
                     // Lock our response: nothing else should change our error code/body
                     $this->response->lock();
@@ -1255,10 +1292,15 @@ class Router
      * @param callable $callback The callable function to execute in the error handling chain
      *
      * @return void
+     * @throws InvalidCallableException When the callback is a method that is not public and no __call() or
+     *                                  __callStatic() takes the call
      */
     public function onHttpError(callable $callback): void
     {
-        $this->httpErrorCallbacks->push($callback);
+        // A Route stays a Route: httpError() runs it as a route, with the route callback args
+        $this->httpErrorCallbacks->push(
+            $callback instanceof Route ? $callback : self::publicClosureOrThrow($callback, 'HTTP error callback')
+        );
     }
 
     /**
@@ -1280,20 +1322,11 @@ class Router
             $this->response->code($http_exception->getCode());
         }
 
-        if (!$this->httpErrorCallbacks->isEmpty()) {
-            foreach ($this->httpErrorCallbacks as $callback) {
-                if ($callback instanceof Route) {
-                    $this->handleRouteCallback($callback, $matched, $methods_matched);
-                } elseif (is_callable($callback)) {
-                    call_user_func(
-                        $callback,
-                        $http_exception->getCode(),
-                        $this,
-                        $matched,
-                        $methods_matched,
-                        $http_exception
-                    );
-                }
+        foreach ($this->httpErrorCallbacks as $callback) {
+            if ($callback instanceof Route) {
+                $this->handleRouteCallback($callback, $matched, $methods_matched);
+            } else {
+                $callback($http_exception->getCode(), $this, $matched, $methods_matched, $http_exception);
             }
         }
     }
@@ -1306,10 +1339,12 @@ class Router
      * @param callable $callback The callable function to execute in the after route chain
      *
      * @return void
+     * @throws InvalidCallableException When the callback is a method that is not public and no __call() or
+     *                                  __callStatic() takes the call
      */
     public function afterDispatch(callable $callback): void
     {
-        $this->afterFilterCallbacks->enqueue($callback);
+        $this->afterFilterCallbacks->enqueue(self::publicClosureOrThrow($callback, 'after dispatch callback'));
     }
 
     /**
@@ -1322,9 +1357,7 @@ class Router
     {
         try {
             foreach ($this->afterFilterCallbacks as $callback) {
-                if (is_callable($callback)) {
-                    call_user_func($callback, $this);
-                }
+                $callback($this);
             }
         } catch (Throwable $e) {
             $this->error($e);

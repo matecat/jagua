@@ -34,6 +34,7 @@ use Matecat\Jagua\Exceptions\LockedResponseException;
 use Error;
 use InvalidArgumentException;
 use RuntimeException;
+use Matecat\Jagua\Exceptions\InvalidCallableException;
 
 /**
  * RoutingTest
@@ -779,6 +780,9 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testNamespaceNegate(): void
     {
         $this->expectOutputString('');
@@ -800,6 +804,9 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testNamespaceRegexNegate(): void
     {
         $this->expectOutputString("y");
@@ -821,6 +828,9 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testNamespaceDynamic(): void
     {
         $this->expectOutputString('y');
@@ -1488,6 +1498,9 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testNSDispatch(): void
     {
         $this->router->with(
@@ -1545,6 +1558,9 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
+    /**
+     * @throws InvalidCallableException
+     */
     public function testNSDispatchStaticRoute(): void
     {
         $this->router->with(
