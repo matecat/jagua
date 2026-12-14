@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 4.1.1 (2026-12-14)
+
+### Bug fixes
+
+- An `onHttpError()` handler that throws no longer escapes `dispatch()` (#8). The exception goes to the `onError()` handlers, as the exception of a route does, and the `onHttpError()` handlers after it do not run. The dispatch then goes on: the `afterDispatch()` callbacks run and the response is sent. With no `onError()` handler, `dispatch()` throws `UnhandledException` with a 500 code, as for a route. Before, the exception left `dispatch()` as it was, the `onError()` handlers did not get it, and the `afterDispatch()` callbacks did not run.
+
 ## 4.1.0 (2026-12-14)
 
 ### Features
