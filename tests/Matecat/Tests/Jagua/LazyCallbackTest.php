@@ -19,11 +19,13 @@ use Matecat\Jagua\Tests\Mocks\MagicStaticController;
 use Matecat\Jagua\Tests\Mocks\MagicStaticRouter;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use Matecat\Jagua\Tests\Mocks\ProtectedStaticRouter;
+use Matecat\Jagua\Tests\Mocks\StaticHandlerTrait;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use InvalidArgumentException;
 use Throwable;
+use TypeError;
 
 /**
  * A lazy callback, [SomeClass::class, 'method'], is a route callback whose class is given by name,
@@ -195,6 +197,30 @@ class LazyCallbackTest extends AbstractJaguaTestCase
         $route = $this->router->respond('GET', '/named', [UserController::class, 'named']);
 
         $this->assertSame('registering', ($route->callback)());
+    }
+
+    /**
+     * Router declares strict_types: the method gets its args as from a call written in Router
+     *
+     * @throws Throwable
+     */
+    public function testALazyCallbackKeepsTheStrictTypesOfTheRouter(): void
+    {
+        $route = $this->router->respond('GET', '/doubled', [UserController::class, 'doubled']);
+
+        $this->expectException(TypeError::class);
+
+        ($route->callback)('5');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAStaticMethodOfATraitRuns(): void
+    {
+        $this->router->respond('GET', '/trait', [StaticHandlerTrait::class, 'run']);
+
+        $this->assertDispatch('trait:run', 200, '/trait');
     }
 
     /**

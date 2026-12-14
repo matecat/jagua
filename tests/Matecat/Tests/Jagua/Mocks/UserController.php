@@ -41,6 +41,11 @@ class UserController
         return 'returned';
     }
 
+    public static function doubled(int $value): int
+    {
+        return $value * 2;
+    }
+
     /**
      * @throws LockedResponseException
      */

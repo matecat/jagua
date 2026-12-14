@@ -423,7 +423,8 @@ class Router
      *
      * @return static
      * @throws InvalidCallableException When the factory is a method that is not public and no __call() or
-     *                                  __callStatic() takes the call
+     *                                  __callStatic() takes the call. A method that Router code cannot call
+     *                                  either fails the ?callable param type first: PHP throws TypeError
      */
     public function setLazyCallbackFactory(?callable $factory): static
     {
@@ -461,7 +462,9 @@ class Router
     private static function defaultLazyCallbackFactory(string $class, string $method, array $args): mixed
     {
         $lazyCallback = 'lazy callback ' . $class . '::' . $method;
-        if (!class_exists($class)) {
+        // PHP calls the static methods of a trait as it calls those of a class. class_exists() already ran
+        // the autoloader, which declares a trait too
+        if (!class_exists($class) && !trait_exists($class, false)) {
             throw new InvalidCallableException($lazyCallback . ' (class not found)');
         }
         $declared = method_exists($class, $method);
@@ -486,7 +489,8 @@ class Router
         }
         $instance = $reflection->isStatic() ? null : self::newLazyCallbackInstance($class, $lazyCallback);
 
-        return $reflection->invoke($instance, ...$args);
+        // A call from this file keeps its strict_types; ReflectionMethod::invoke() would coerce the args
+        return $reflection->getClosure($instance)(...$args);
     }
 
     /**

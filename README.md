@@ -340,9 +340,10 @@ it in a closure to call it from inside the class: `fn(...$args) => $this->handle
 class, the method and the callback arguments (`$request`, `$response`, `$service`, `$app`,
 `$router`, `$matched`, `$methodsMatched`), and what it returns is handled like the return value of
 a callback. It is read when the route runs, so you can set it before or after the routes, and
-`setLazyCallbackFactory(null)` restores the default. A factory that is a method must be callable
-from outside any class: a method that is not public throws `InvalidCallableException`, unless
-`__call()` or `__callStatic()` takes the call.
+`setLazyCallbackFactory(null)` restores the default. A factory that is a method must be public, or
+taken by `__call()` or `__callStatic()`. A method that `Router` code could call, such as a protected
+method of a `Router` subclass, throws `InvalidCallableException`; any other method that is not public
+fails the `?callable` parameter type, and PHP throws `TypeError`.
 
 ```php
 // A DI container builds the classes
