@@ -190,45 +190,16 @@ final class RouteMatcher
      */
     private static function matchesMethod(string $requestMethod, string|array|null $routeMethod): bool
     {
-        // If the route defines multiple allowed methods (e.g., ['GET', 'POST'])
-        if (is_array($routeMethod)) {
-            foreach ($routeMethod as $candidate) {
-                // Exact, case-sensitive match: "GET" matches "GET", never "get"
-                if ($candidate === $requestMethod) {
-                    return true;
-                }
-                // Special-case: HTTP/1.1 allows servers to treat HEAD like GET without a body.
-                // Consider HEAD matching routes that declare HEAD or GET.
-                if (
-                    $requestMethod === HttpMethod::HEAD->name &&
-                    ($candidate === HttpMethod::HEAD->name || $candidate === HttpMethod::GET->name)
-                ) {
-                    return true;
-                }
-            }
-            // None of the declared methods matched
-            return false;
-        }
-
-        // Route did not specify a method: indicate "no constraint"
+        // A route with no method accepts every method
         if ($routeMethod === null) {
             return true;
         }
 
-        // Single method declared: exact, case-sensitive match
-        if ($requestMethod === $routeMethod) {
-            return true;
-        }
+        $accepted = (array)$routeMethod;
 
-        // Allow HEAD requests to match routes that declare HEAD or GET
-        if (
-            $requestMethod === HttpMethod::HEAD->name &&
-            ($routeMethod === HttpMethod::HEAD->name || $routeMethod === HttpMethod::GET->name)
-        ) {
-            return true;
-        }
-
-        // No match
-        return false;
+        // Exact, case-sensitive match: "GET" matches "GET", never "get". HTTP/1.1 lets a server answer
+        // HEAD like GET without a body, so a HEAD request also matches a route that declares GET.
+        return in_array($requestMethod, $accepted, true)
+            || ($requestMethod === HttpMethod::HEAD->name && in_array(HttpMethod::GET->name, $accepted, true));
     }
 }
