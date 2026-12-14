@@ -15,10 +15,12 @@ use Matecat\Jagua\HttpMethod;
 use RuntimeException;
 
 /**
- * Finds the routes of one Router::dispatch() call
+ * Finds the routes that match each Router::dispatch() call
  *
  * addRoute() puts a route in the route index. match() asks the index for the routes whose path can
  * match the URI, adds the catch-all routes, and keeps the routes whose path matches.
+ *
+ * A RouteMatcher lives as long as its Router, and its index keeps state between searches.
  *
  * @internal Router uses it; it is not part of the public API
  */
@@ -54,7 +56,8 @@ final class RouteMatcher
      * @param array<int, array<int|string, string|null>> $matchedParams Filled with route ordinal => captured
      *                                                                params for every route whose path AND
      *                                                                method both match this request.
-     * @return Route[] An associative array of route objects that match the given URI
+     * @return array<int, Route> The routes whose path matches the URI, keyed by registration ordinal,
+     *                           in registration order
      * @throws RoutePathCompilationException
      * @throws RuntimeException
      */
@@ -101,8 +104,8 @@ final class RouteMatcher
 
         // Keep the index candidates whose PATH matches the incoming $uri.
         $pathFilter = function (Route $route, int $ordinal) use ($uri, $acceptPathMatch) {
-            // If the route is NOT dynamic (i.e., it has no parameter placeholders like [id]),
-            // we consider it a valid/eligible match immediately without compiling a regex.
+            // A route that is NOT dynamic (it has no parameter placeholders like [id]) matches when
+            // its path, namespace included, equals the URI (===): no regex is compiled.
             // Negated routes are never index candidates: the index stores them as catch-alls.
             if ($route->isDynamic) {
                 // Test the route's compiled regex against the URI and capture params if it matches.
@@ -125,9 +128,10 @@ final class RouteMatcher
 
         // Fetch the routes the filter does not cover; they are tested on every dispatch.
         $catchAllRoutes = $this->index->getCatchAllRoute();
-        // Filter the catch-all routes down to those that:
-        // 1) allow the incoming HTTP method, and
-        // 2) are marked as matched for this URI (recording no regex params for catch-alls).
+        // Keep the catch-all routes that match:
+        // - a custom-regex, negated or namespaced "*" route is kept when its PATH matches, whatever the
+        //   method; its regex params are recorded when the method matches too;
+        // - a "*" route matches every path, so it is kept only when the method matches, with no params.
         $catchAllRoutes = array_filter(
             $catchAllRoutes,
             function (Route $route, int $ordinal) use ($uri, $requestMethod, &$matchedParams, $acceptPathMatch) {
@@ -177,21 +181,15 @@ final class RouteMatcher
      * and treats a HEAD request as matching routes that declare either HEAD or GET.
      *
      * @param string $requestMethod The HTTP method of the incoming request.
-     * @param mixed $routeMethod The HTTP method(s) defined by the route. Can be a string,
-     *                            an array of strings, or null if the route does not restrict methods.
+     * @param string|string[]|null $routeMethod The HTTP method(s) defined by the route: a string,
+     *                                         an array of strings, or null if the route does not
+     *                                         restrict methods.
      *
-     * @return bool Returns true if the method matches, false if the method does not match,
-     *               or null if the route does not restrict methods.
+     * @return bool true if the route accepts the method (a null route method accepts every method),
+     *              false otherwise.
      */
-    private static function matchesMethod(string $requestMethod, mixed $routeMethod): bool
+    private static function matchesMethod(string $requestMethod, string|array|null $routeMethod): bool
     {
-        // Determine if the incoming HTTP method matches the method(s) defined by a route.
-        // Returns:
-        // - true  => method matches
-        // - false => method does not match
-        // - true => when the method is NULL, route did not specify any method (i.e., matches any method),
-        //   treated as true
-
         // If the route defines multiple allowed methods (e.g., ['GET', 'POST'])
         if (is_array($routeMethod)) {
             foreach ($routeMethod as $candidate) {
@@ -202,8 +200,8 @@ final class RouteMatcher
                 // Special-case: HTTP/1.1 allows servers to treat HEAD like GET without a body.
                 // Consider HEAD matching routes that declare HEAD or GET.
                 if (
-                    $requestMethod == HttpMethod::HEAD->name &&
-                    ($candidate == HttpMethod::HEAD->name || $candidate == HttpMethod::GET->name)
+                    $requestMethod === HttpMethod::HEAD->name &&
+                    ($candidate === HttpMethod::HEAD->name || $candidate === HttpMethod::GET->name)
                 ) {
                     return true;
                 }
@@ -218,14 +216,14 @@ final class RouteMatcher
         }
 
         // Single method declared: exact, case-sensitive match
-        if ($requestMethod == $routeMethod) {
+        if ($requestMethod === $routeMethod) {
             return true;
         }
 
         // Allow HEAD requests to match routes that declare HEAD or GET
         if (
-            $requestMethod == HttpMethod::HEAD->name &&
-            ($routeMethod == HttpMethod::HEAD->name || $routeMethod == HttpMethod::GET->name)
+            $requestMethod === HttpMethod::HEAD->name &&
+            ($routeMethod === HttpMethod::HEAD->name || $routeMethod === HttpMethod::GET->name)
         ) {
             return true;
         }

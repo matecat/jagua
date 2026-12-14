@@ -68,6 +68,17 @@ class RouteMatcherTest extends TestCase
     /**
      * @throws Throwable
      */
+    public function testAStaticPathMatchesWithItsNamespace(): void
+    {
+        $route = $this->add('/users', 'GET', '/api');
+
+        $this->assertSame([[0 => $route], [0 => []]], $this->match('/api/users', 'GET'));
+        $this->assertSame([[], []], $this->match('/users', 'GET'));
+    }
+
+    /**
+     * @throws Throwable
+     */
     public function testAHeadRequestMatchesAGetRoute(): void
     {
         $this->add('/users', ['POST', 'GET']);
@@ -75,6 +86,40 @@ class RouteMatcherTest extends TestCase
         [, $params] = $this->match('/users', 'HEAD');
 
         $this->assertSame([0 => []], $params);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAHeadRequestMatchesASingleGetRoute(): void
+    {
+        $this->add('/users', 'GET');
+
+        [, $params] = $this->match('/users', 'HEAD');
+
+        $this->assertSame([0 => []], $params);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAMethodInTheRouteListMatches(): void
+    {
+        $this->add('/users', ['POST', 'GET']);
+
+        [, $params] = $this->match('/users', 'GET');
+
+        $this->assertSame([0 => []], $params);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAMethodMissingFromTheRouteListHasNoParams(): void
+    {
+        $route = $this->add('/users', ['POST', 'PUT']);
+
+        $this->assertSame([[0 => $route], []], $this->match('/users', 'GET'));
     }
 
     /**
@@ -129,9 +174,9 @@ class RouteMatcherTest extends TestCase
      *
      * @throws InvalidArgumentException
      */
-    private function add(string $path, string|array|null $method): Route
+    private function add(string $path, string|array|null $method, string $namespace = ''): Route
     {
-        $route = (new RouteFactory())->build(static fn(): null => null, $path, $method);
+        $route = (new RouteFactory($namespace))->build(static fn(): null => null, $path, $method);
         $this->matcher->addRoute($route);
 
         return $route;

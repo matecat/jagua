@@ -24,6 +24,7 @@ use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use InvalidArgumentException;
+use ReflectionMethod;
 use Throwable;
 use TypeError;
 
@@ -35,10 +36,27 @@ use TypeError;
  */
 class LazyCallbackTest extends AbstractJaguaTestCase
 {
+    /**
+     * Any private, non-static method of Router. The rows that need a private Router method use it.
+     * If a refactor moves this method out of Router, pick another one: testThePrivateRouterMethodIsPrivate() fails
+     */
+    private const string PRIVATE_ROUTER_METHOD = 'error';
+
     protected function setUp(): void
     {
         parent::setUp();
         UserController::$instances = 0;
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testThePrivateRouterMethodIsPrivate(): void
+    {
+        $method = new ReflectionMethod(Router::class, self::PRIVATE_ROUTER_METHOD);
+
+        $this->assertTrue($method->isPrivate());
+        $this->assertFalse($method->isStatic());
     }
 
     /**
@@ -145,8 +163,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
             ],
             'private of Router goes to __call() of the subclass' => [
                 MagicCallRouter::class,
-                'error',
-                'call:error',
+                self::PRIVATE_ROUTER_METHOD,
+                'call:' . self::PRIVATE_ROUTER_METHOD,
             ],
         ];
     }
@@ -308,8 +326,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
                 ProtectedStaticRouter::class . '::protectedStatic (method not public)',
             ],
             'private of Router' => [
-                [Router::class, 'error'],
-                Router::class . '::error (method not public)',
+                [Router::class, self::PRIVATE_ROUTER_METHOD],
+                Router::class . '::' . self::PRIVATE_ROUTER_METHOD . ' (method not public)',
             ],
             'scoped name with __call' => [
                 [MagicCallController::class, UserController::class . '::show'],
@@ -452,8 +470,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
                 $protectedStatic,
             ],
             'private of Router' => [
-                [new Router(), 'error'],
-                Router::class . '::error',
+                [new Router(), self::PRIVATE_ROUTER_METHOD],
+                Router::class . '::' . self::PRIVATE_ROUTER_METHOD,
             ],
             'Class::method string' => [$protectedStatic, $protectedStatic],
             'object and method' => [[new ProtectedStaticRouter(), 'protectedStatic'], $protectedStatic],

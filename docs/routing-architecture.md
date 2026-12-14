@@ -44,7 +44,7 @@ Request URI ─┐
              └─ For each candidate:
                   ├─ Static route? → direct string comparison (NO regex)
                   ├─ Dynamic route? → compile regex (lazy, cached) → preg_match
-                  ├─ Method match? → matchesMethod(): exact, case-sensitive, with HEAD/GET special handling
+                  ├─ Method match? → RouteMatcher::matchesMethod(): exact, case-sensitive, HEAD matches GET
                   └─ Record params, mark matched
                   
              Combined: candidates + catch_all_routes, in registration order → run every middleware and the first matching route
