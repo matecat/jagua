@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Matecat\Jagua;
 
 use Matecat\Jagua\DataCollection\RouteCollection;
+use Matecat\Jagua\Dispatch\DispatchOutput;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
 use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
 use Matecat\Jagua\Exceptions\HttpException;
@@ -148,11 +149,11 @@ class Router
     private SplQueue $afterFilterCallbacks;
 
     /**
-     * The output buffer level used by the dispatch process
+     * The output buffers of the running dispatch
      *
-     * @type int
+     * @type DispatchOutput
      */
-    private int $outputBufferLevel;
+    private DispatchOutput $dispatchOutput;
 
 
     /**
@@ -667,8 +668,7 @@ class Router
             $matchedMethods = [];
 
             // Start output buffering
-            ob_start();
-            $this->outputBufferLevel = ob_get_level();
+            $this->dispatchOutput = DispatchOutput::start();
 
             // Per-dispatch match state: route ordinal (the key the route index gives every route)
             // => captured regex params.
@@ -771,68 +771,19 @@ class Router
                 $this->error($e);
             }
 
-            // What the route wrote with echo, still in the buffers opened above: the content of the closed
-            // buffers, or null when they cannot be closed
-            $captured = null;
-            // The output dispatch() returns, or adds after the body of a locked response
-            $output = '';
             // A streamed response has no output buffer left to capture: send what is left of its body
             $streamed = $this->response->isChunked() && $streams;
             if ($streamed) {
                 $this->response->chunk();
             }
-            // The after dispatch callbacks run outside the lock fallback below, so what they throw reaches the
-            // caller. A streamed response sends their output after its body. Otherwise the buffers are still
-            // open, so their output follows the route's output and every capture mode treats both the same way.
+            // The after dispatch callbacks run before the capture, so what they throw reaches the caller.
+            // A streamed response sends their output after its body. Otherwise the buffers are still open,
+            // so their output follows the route's output and every capture mode treats both the same way.
             $this->callAfterDispatchCallbacks();
-            if (!$streamed) {
-                try {
-                    if (!$isHead && !$copiesOutput && !$this->response->isLocked()) {
-                        // DISPATCH_NO_CAPTURE, DISPATCH_CAPTURE_AND_PREPEND and any unknown mode: the output goes
-                        // before the body, so it leaves with the status code and the headers
-                        $this->prependOutputToBody();
-                    } else {
-                        // The output is the whole body only with DISPATCH_CAPTURE_AND_REPLACE on an unlocked
-                        // response, and a HEAD response sends no body. Anywhere else it lands next to other
-                        // bytes or goes back to the caller, so a compression handler must not encode it.
-                        // When a buffer above the dispatch one cannot be removed, every buffer stays open and
-                        // PHP writes their content at the end of the request
-                        $skipUnstartedCompression = !$isHead
-                            && ($capture !== self::DISPATCH_CAPTURE_AND_REPLACE || $this->response->isLocked());
-                        $captured = $this->dispatchBuffersClosable()
-                            ? $this->closeDispatchBuffers($skipUnstartedCompression)
-                            : null;
-                        if ($isHead) {
-                            // A HEAD response has no body. A locked response (the route or an error handler
-                            // locked it) keeps its body, and its output is dropped all the same.
-                            if (!$this->response->isLocked()) {
-                                $this->response->body('');
-                            }
-                        } elseif ($captured !== null
-                            && ($capture === self::DISPATCH_CAPTURE_AND_REPLACE || $capture === self::DISPATCH_CAPTURE_AND_APPEND)
-                        ) {
-                            if ($this->response->isChunked()) {
-                                // A chunk() that could not stream wrote the body and its pieces into the buffers,
-                                // in the order the stream would have sent them: the output comes first, then what
-                                // a handler that unlocked the response wrote after it. The response stays locked.
-                                $this->response->unlock()->prepend($captured)->lock();
-                            } elseif ($capture === self::DISPATCH_CAPTURE_AND_REPLACE) {
-                                $this->response->body($captured);
-                            } else {
-                                $this->response->append($captured);
-                            }
-                        } else {
-                            // Null: the output stays in the buffers, so there is nothing to capture, and the body stays
-                            $output = $captured ?? '';
-                        }
-                        // DISPATCH_CAPTURE_AND_RETURN returns the output below. Any other mode reaches here only
-                        // with a locked response, whose output goes after its body.
-                    }
-                } catch (LockedResponseException) {
-                    // A locked response keeps its body: its output goes after the body, below
-                    $output = $captured ?? '';
-                }
-            }
+            // The output dispatch() returns, or adds after the body of a locked response
+            $output = $streamed
+                ? ''
+                : $this->dispatchOutput->capture($this->response, $capture, $isHead, $copiesOutput);
 
             if ($capture === self::DISPATCH_CAPTURE_AND_RETURN) {
                 return $output;
@@ -855,80 +806,6 @@ class Router
         } finally {
             AbstractResponse::allowStreamingInDispatch($previousRule);
         }
-    }
-
-    /**
-     * Put the dispatch output before the response body, both passed through the same output handlers
-     *
-     * The body is written after the output, into the top buffer. The buffers the route left open
-     * close into the dispatch buffer through their handlers, as PHP closes them at the end of a
-     * request, and the dispatch buffer becomes the body. So ob_start('ob_gzhandler') left open by
-     * a route compresses the output and the body as one stream, matching the header it set.
-     * When a buffer that cannot be removed sits above the dispatch buffer, nothing changes: the
-     * output stays in the buffers, the body is written after it, and PHP ends the buffers.
-     *
-     * @return void
-     * @throws LockedResponseException If the response is locked
-     */
-    private function prependOutputToBody(): void
-    {
-        if ($this->dispatchBuffersClosable()) {
-            echo $this->response->body();
-            $this->response->body($this->closeDispatchBuffers());
-        }
-    }
-
-    /**
-     * Check that the dispatch buffer is still open, and that it and every buffer above it can be removed
-     *
-     * A route can close the dispatch buffer and open another at its level. One without a handler
-     * holds the same bytes; one with a handler would be captured without running it, so its output
-     * is left to PHP, as a buffer that cannot be removed is.
-     *
-     * @return bool
-     */
-    private function dispatchBuffersClosable(): bool
-    {
-        $level = ob_get_level();
-        if ($level < $this->outputBufferLevel) {
-            return false;
-        }
-        // From the dispatch buffer up; ob_get_status(true) only when there are buffers above it
-        $stack = $level === $this->outputBufferLevel
-            ? [ob_get_status()]
-            : array_slice(ob_get_status(true), $this->outputBufferLevel - 1);
-        $flags = PHP_OUTPUT_HANDLER_REMOVABLE;
-        foreach ($stack as $status) {
-            $flags &= $status['flags'];
-        }
-
-        return $stack[0]['name'] === 'default output handler' && $flags !== 0;
-    }
-
-    /**
-     * Close the buffers above the dispatch one through their handlers, then the dispatch one, and return its content
-     *
-     * A buffer the route opened and left open closes into the one below it through its handler,
-     * as PHP closes it at the end of a request: ob_start('strtoupper') keeps its upper case.
-     * The caller has checked that every buffer above the dispatch one can be removed.
-     *
-     * @param bool $skipUnstartedCompression Close a compression buffer that has not compressed anything
-     *                                       yet with ob_get_clean(), so its content stays plain and no
-     *                                       Content-Encoding header is sent
-     * @return string
-     */
-    private function closeDispatchBuffers(bool $skipUnstartedCompression = false): string
-    {
-        while (ob_get_level() > $this->outputBufferLevel) {
-            $status = ob_get_status();
-            if ($skipUnstartedCompression && AbstractResponse::isUnstartedCompressionBuffer($status['name'], $status['flags'])) {
-                echo (string)ob_get_clean();
-            } else {
-                ob_end_flush();
-            }
-        }
-
-        return (string)ob_get_clean();
     }
 
     /**
@@ -1276,12 +1153,8 @@ class Router
                 $this->response->code(500);
             }
             // Discard the buffers opened since dispatch() started, the dispatch one too: this exception
-            // leaves dispatch(). The loop stops at a buffer that cannot be removed: that one and the
-            // buffers below it stay open, and PHP ends them at the end of the request.
-            while (ob_get_level() >= $this->outputBufferLevel
-                && (ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE) !== 0) {
-                ob_end_clean();
-            }
+            // leaves dispatch()
+            $this->dispatchOutput->discard();
             throw $e;
         }
     }
