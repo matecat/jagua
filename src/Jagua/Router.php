@@ -527,6 +527,11 @@ class Router
      */
     private static function findPublicClosure(mixed $callable): ?Closure
     {
+        // Any code can call a closure: skip the bind below, which every respond() of a closure would pay
+        if ($callable instanceof Closure) {
+            return $callable;
+        }
+
         $resolve = Closure::bind(
             // Closure::fromCallable(): $callable(...) fails on scoped names such as 'Parent::method'
             static fn (mixed $callable): ?Closure => is_callable($callable) ? Closure::fromCallable($callable) : null,

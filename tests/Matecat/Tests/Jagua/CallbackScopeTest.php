@@ -187,4 +187,16 @@ class CallbackScopeTest extends AbstractJaguaTestCase
             $router->dispatch(MockRequestFactory::create('/x'), null, false, Router::DISPATCH_CAPTURE_AND_RETURN)
         );
     }
+
+    /**
+     * Any code can call a closure, so the route keeps the closure it was given
+     *
+     * @throws Throwable
+     */
+    public function testAClosureCallbackIsKeptAsGiven(): void
+    {
+        $callback = static fn (): string => 'ok';
+
+        $this->assertSame($callback, $this->router->respond('GET', '/x', $callback)->callback);
+    }
 }
