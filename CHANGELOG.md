@@ -11,6 +11,10 @@
 - `respond()`, the HTTP method helpers and `middleware()` declare their callback as `callable|array|null` (`callable|array` for `middleware()`). A subclass of `Router` that overrides one of them with `?callable` or `callable` no longer compiles: PHP refuses a parameter type narrower than the parent's.
 - A route registered with `[Class::class, 'staticMethod']` runs through the lazy callback factory, so `$route->callback` is a closure, not the array. With the default factory it calls the static method as before.
 
+### CI/CD
+
+- Pushes to `master` now require MSI >= 85 on the whole `src/` (was 84). The MSI on `src/` is 88.45%. Pull requests still require MSI >= 80 on the changed lines.
+
 ## 4.0.0 (2026-12-12)
 
 Changes since 3.3.1. Part of them shipped in 3.4.0 (branch `release/3.x`), where `RadixRouteIndex` was still the default index.

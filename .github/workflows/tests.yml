@@ -81,7 +81,7 @@ jobs:
   #     (--git-diff-lines against the base branch) and fails below 80% MSI.
   #     A PR that touches no src/ line produces no mutants and passes.
   #   • push to master: mutates the whole src/ and fails if the MSI drops
-  #     below the current baseline floor (84%; baseline 85.24%).
+  #     below the current baseline floor (85%; baseline 88.45%).
   #
   # Escaped mutants show up as GitHub annotations; the full reports are
   # uploaded as the "mutation-report" artifact.
@@ -133,7 +133,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           XDEBUG_MODE: coverage
-        run: ./vendor/bin/infection --threads=max --no-progress --min-msi=84
+        run: ./vendor/bin/infection --threads=max --no-progress --min-msi=85
 
       - name: Upload mutation report
         if: always()
