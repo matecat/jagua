@@ -352,7 +352,7 @@ class Router
                 // call without it uses this one
                 $router = ($args[4] ?? null) instanceof self ? $args[4] : $this;
 
-                return ($router->lazyCallbackFactory ?? $router->defaultLazyCallbackFactory(...))(
+                return ($router->lazyCallbackFactory ?? self::defaultLazyCallbackFactory(...))(
                     $class,
                     $classMethod,
                     $args
@@ -443,7 +443,7 @@ class Router
      * @throws InvalidCallableException When there is no such class or public method
      * @throws ReflectionException Declared by ReflectionMethod; not thrown, method_exists() is checked first
      */
-    private function defaultLazyCallbackFactory(string $class, string $method, array $args): mixed
+    private static function defaultLazyCallbackFactory(string $class, string $method, array $args): mixed
     {
         $lazyCallback = 'lazy callback ' . $class . '::' . $method;
         if (!class_exists($class)) {
@@ -1197,7 +1197,7 @@ class Router
      * @param string[] $methods_matched The HTTP methods that were matched in dispatch
      *
      * @return void
-     * @throws LockedResponseException
+     * @throws LockedResponseException|Throwable
      */
     private function httpError(
         HttpExceptionInterface $http_exception,
