@@ -1225,7 +1225,7 @@ class Router
      */
     public function onError(callable|string $callback): void
     {
-        // A string that is not callable is a redirect target
+        // A string that is not callable yet stays a string: error() decides between a function and a redirect target
         $this->errorCallbacks->push(
             is_callable($callback) ? self::publicClosureOrThrow($callback, 'error callback') : $callback
         );
@@ -1246,10 +1246,15 @@ class Router
         try {
             if (!$this->errorCallbacks->isEmpty()) {
                 foreach ($this->errorCallbacks as $callback) {
+                    if (is_string($callback)) {
+                        // onError() kept a string that was not callable then: a function defined since
+                        // then is an error callback, as before onError() checked the visibility
+                        $callback = self::findPublicClosure($callback) ?? $callback;
+                    }
                     if ($callback instanceof Closure) {
                         $callback($this, $message, $exceptionClass, $throwable);
                     } else {
-                        // onError() kept the strings that are not callable: they are redirect targets
+                        // A string that is still not callable is a redirect target
                         $this->service->flash($message);
                         $this->response->redirect($callback);
                     }

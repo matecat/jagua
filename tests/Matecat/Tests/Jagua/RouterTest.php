@@ -367,6 +367,29 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
+    /**
+     * A function defined after onError() is still an error callback: onError() cannot tell it from a
+     * redirect target, so error() decides when the error happens
+     *
+     * @throws InvalidArgumentException
+     * @throws InvalidCallableException
+     */
+    public function testAnErrorCallbackDefinedAfterOnErrorRuns(): void
+    {
+        $this->assertFalse(function_exists('jagua_late_error_handler'));
+        $this->router->onError('jagua_late_error_handler');
+        require_once __DIR__ . '/../../../fixtures/late-error-handler.php';
+
+        $this->router->respond(
+            callback: function (): void {
+                throw new Exception('testing');
+            }
+        );
+
+        $this->assertSame('late:testing', $this->dispatchAndReturnOutput());
+        $this->assertEmpty($this->router->service()->flashes());
+    }
+
     public function out(mixed $a, mixed $b, mixed $c, mixed $d): void
     {
         echo $b;
