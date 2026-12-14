@@ -9,10 +9,13 @@ use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Router;
+use Matecat\Jagua\Routes\FilterRefineRouteIndex;
+use Matecat\Jagua\Tests\Mocks\AdminUserController;
 use Matecat\Jagua\Tests\Mocks\MagicStaticController;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use InvalidArgumentException;
 use Throwable;
 
@@ -91,6 +94,45 @@ class LazyCallbackTest extends AbstractJaguaTestCase
         $this->router->respond('GET', '/facade', [MagicStaticController::class, 'anything']);
 
         $this->assertDispatch('magic:anything:/facade', 200, '/facade');
+    }
+
+    /**
+     * A scoped method name, 'Parent::method', is deprecated since PHP 8.2 but still callable
+     *
+     * @throws Throwable
+     */
+    #[IgnoreDeprecations]
+    public function testAScopedMethodNameRunsAsCallUserFuncDoes(): void
+    {
+        $this->router->respond('GET', '/admins', [AdminUserController::class, UserController::class . '::list']);
+
+        $this->assertDispatch('static:/admins', 200, '/admins');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testTheFactoryOfTheDispatchingRouterIsUsed(): void
+    {
+        $routes = new RouteCollection();
+        $index = new FilterRefineRouteIndex();
+        $registering = new Router(routes: $routes, routeIndex: $index);
+        $dispatching = new Router(routes: $routes, routeIndex: $index);
+        $registering->setLazyCallbackFactory(function (): void {
+            echo 'registering';
+        });
+        $dispatching->setLazyCallbackFactory(function (): void {
+            echo 'dispatching';
+        });
+
+        $registering->respond('GET', '/shared', [UserController::class, 'named']);
+
+        $this->assertSame('dispatching', $dispatching->dispatch(
+            MockRequestFactory::create('/shared'),
+            null,
+            false,
+            Router::DISPATCH_CAPTURE_AND_RETURN
+        ));
     }
 
     /**

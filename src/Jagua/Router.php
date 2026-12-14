@@ -347,8 +347,17 @@ class Router
         if (is_array($callback) && is_callable($callback, true) && is_string($callback[0])) {
             // A lazy callback. Only the shape is checked: a full is_callable() would autoload the class
             [$class, $classMethod] = $callback;
-            $callback = fn(mixed ...$args): mixed
-                => ($this->lazyCallbackFactory ?? $this->defaultLazyCallbackFactory(...))($class, $classMethod, $args);
+            $callback = static function (mixed ...$args) use ($class, $classMethod): mixed {
+                // The Router that runs the route (the fifth callback arg) picks the factory, not this one
+                $router = $args[4];
+                assert($router instanceof self);
+
+                return ($router->lazyCallbackFactory ?? $router->defaultLazyCallbackFactory(...))(
+                    $class,
+                    $classMethod,
+                    $args
+                );
+            };
         } elseif (!is_callable($callback)) {
             throw new InvalidCallableException(gettype($callback));
         }
@@ -436,21 +445,21 @@ class Router
      */
     private function defaultLazyCallbackFactory(string $class, string $method, array $args): mixed
     {
-        $lazyCallback = $class . '::' . $method;
+        $lazyCallback = 'lazy callback ' . $class . '::' . $method;
         if (!class_exists($class)) {
-            throw new InvalidCallableException('lazy callback ' . $lazyCallback . ' (class not found)');
+            throw new InvalidCallableException($lazyCallback . ' (class not found)');
         }
         if (!method_exists($class, $method)) {
-            if (method_exists($class, '__callStatic')) {
-                // As call_user_func() does with [$class, $method]
-                return $class::$method(...$args);
+            if (is_callable([$class, $method])) {
+                // __callStatic(), or a scoped name such as 'ParentClass::method': as PHP calls them
+                return call_user_func([$class, $method], ...$args);
             }
-            throw new InvalidCallableException('lazy callback ' . $lazyCallback . ' (method not found)');
+            throw new InvalidCallableException($lazyCallback . ' (method not found)');
         }
 
         $reflection = new ReflectionMethod($class, $method);
         if (!$reflection->isPublic()) {
-            throw new InvalidCallableException('lazy callback ' . $lazyCallback . ' (method not public)');
+            throw new InvalidCallableException($lazyCallback . ' (method not public)');
         }
         if ($reflection->isStatic()) {
             return $reflection->invoke(null, ...$args);
