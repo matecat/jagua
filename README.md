@@ -328,8 +328,8 @@ $router->get('/users/[i:id]', [UserController::class, 'show']); // the HTTP meth
 ```
 
 A class or a method that does not exist, a method that is not public or is abstract, or a
-non-static method of an abstract class throws `InvalidCallableException` when the route runs, and
-the `onError()` handlers get it.
+non-static method of a class PHP cannot build (abstract, an enum, a constructor that is not
+public) throws `InvalidCallableException` when the route runs, and the `onError()` handlers get it.
 
 `setLazyCallbackFactory()` decides how the lazy callbacks are built and called. The factory gets the
 class, the method and the callback arguments (`$request`, `$response`, `$service`, `$app`,

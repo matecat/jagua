@@ -457,9 +457,9 @@ class Router
                 // __callStatic(), or a scoped name such as 'ParentClass::method': as PHP calls them
                 return call_user_func([$class, $method], ...$args);
             }
-            if (method_exists($class, '__call') && !(new ReflectionClass($class))->isAbstract()) {
-                // __call(): as PHP calls the method on an instance
-                return (new $class())->$method(...$args);
+            if (method_exists($class, '__call') && !str_contains($method, '::')) {
+                // __call(): as PHP calls the method on an instance. A scoped name is not a method name
+                return self::newLazyCallbackInstance($class, $lazyCallback)->$method(...$args);
             }
             throw new InvalidCallableException(
                 $lazyCallback . ($declared ? ' (method not public)' : ' (method not found)')
@@ -471,11 +471,25 @@ class Router
         if ($reflection->isStatic()) {
             return $reflection->invoke(null, ...$args);
         }
-        if ((new ReflectionClass($class))->isAbstract()) {
-            throw new InvalidCallableException($lazyCallback . ' (class is abstract)');
+
+        return $reflection->invoke(self::newLazyCallbackInstance($class, $lazyCallback), ...$args);
+    }
+
+    /**
+     * Builds the class of a lazy callback with no constructor args
+     *
+     * @param class-string $class
+     *
+     * @throws InvalidCallableException When PHP cannot build the class: abstract, an enum, a constructor that is not public
+     * @throws ReflectionException
+     */
+    private static function newLazyCallbackInstance(string $class, string $lazyCallback): object
+    {
+        if (!(new ReflectionClass($class))->isInstantiable()) {
+            throw new InvalidCallableException($lazyCallback . ' (class not instantiable)');
         }
 
-        return $reflection->invoke(new $class(), ...$args);
+        return new $class();
     }
 
     /**

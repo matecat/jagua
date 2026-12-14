@@ -13,6 +13,7 @@ use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Tests\Mocks\AbstractController;
 use Matecat\Jagua\Tests\Mocks\AdminUserController;
 use Matecat\Jagua\Tests\Mocks\MagicCallController;
+use Matecat\Jagua\Tests\Mocks\MagicCallEnum;
 use Matecat\Jagua\Tests\Mocks\MagicStaticController;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use Matecat\Jagua\Tests\Mocks\UserController;
@@ -226,7 +227,12 @@ class LazyCallbackTest extends AbstractJaguaTestCase
             'empty class' => [['', 'show'], '::show (class not found)'],
             'empty method' => [[UserController::class, ''], UserController::class . ':: (method not found)'],
             'abstract method' => [[AbstractController::class, 'run'], AbstractController::class . '::run (method is abstract)'],
-            'abstract class' => [[AbstractController::class, 'show'], AbstractController::class . '::show (class is abstract)'],
+            'abstract class' => [[AbstractController::class, 'show'], AbstractController::class . '::show (class not instantiable)'],
+            'enum with __call' => [[MagicCallEnum::class, 'show'], MagicCallEnum::class . '::show (class not instantiable)'],
+            'scoped name with __call' => [
+                [MagicCallController::class, UserController::class . '::show'],
+                MagicCallController::class . '::' . UserController::class . '::show (method not found)',
+            ],
         ];
     }
 
