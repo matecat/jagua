@@ -1246,10 +1246,10 @@ class Router
         try {
             if (!$this->errorCallbacks->isEmpty()) {
                 foreach ($this->errorCallbacks as $callback) {
-                    if (is_string($callback)) {
-                        // onError() kept a string that was not callable then: a function defined since
-                        // then is an error callback, as before onError() checked the visibility
-                        $callback = self::findPublicClosure($callback) ?? $callback;
+                    if (is_string($callback) && is_callable($callback)) {
+                        // onError() kept a string that was not callable then: what is callable now gets
+                        // the check onError() would have made, so a method that is not public throws
+                        $callback = self::publicClosureOrThrow($callback, 'error callback');
                     }
                     if ($callback instanceof Closure) {
                         $callback($this, $message, $exceptionClass, $throwable);

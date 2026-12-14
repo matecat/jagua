@@ -390,6 +390,36 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $this->assertEmpty($this->router->service()->flashes());
     }
 
+    /**
+     * @throws Throwable
+     */
+    public function testANonPublicErrorCallbackDefinedAfterOnErrorThrows(): void
+    {
+        $this->assertFalse(class_exists('JaguaLateProtectedErrorRouter', false));
+        $this->router->onError('JaguaLateProtectedErrorRouter::handler');
+        require_once __DIR__ . '/../../../fixtures/late-protected-error-handler.php';
+
+        $this->router->respond(
+            callback: function (): void {
+                throw new Exception('testing');
+            }
+        );
+
+        try {
+            $this->dispatchAndReturnOutput();
+            $this->fail('dispatch() should throw');
+        } catch (InvalidCallableException $e) {
+            $this->assertSame(
+                'Expected a callable. Got an uncallable error callback JaguaLateProtectedErrorRouter::handler'
+                . ' (method not public)',
+                $e->getMessage()
+            );
+        }
+        // Not a redirect target: no flash, no redirect
+        $this->assertEmpty($this->router->service()->flashes());
+        $this->assertNull($this->router->response()->headers()->get('Location'));
+    }
+
     public function out(mixed $a, mixed $b, mixed $c, mixed $d): void
     {
         echo $b;
