@@ -12,6 +12,7 @@ use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Tests\Mocks\AbstractController;
 use Matecat\Jagua\Tests\Mocks\AdminUserController;
+use Matecat\Jagua\Tests\Mocks\MagicCallController;
 use Matecat\Jagua\Tests\Mocks\MagicStaticController;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use Matecat\Jagua\Tests\Mocks\UserController;
@@ -105,6 +106,16 @@ class LazyCallbackTest extends AbstractJaguaTestCase
         $this->router->respond('GET', '/facade', [MagicStaticController::class, 'anything']);
 
         $this->assertDispatch('magic:anything:/facade', 200, '/facade');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAMethodFromCallRunsOnANewInstance(): void
+    {
+        $this->router->respond('GET', '/magic', [MagicCallController::class, 'show']);
+
+        $this->assertDispatch('call:show:/magic', 200, '/magic');
     }
 
     /**

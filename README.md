@@ -310,8 +310,9 @@ A route callback can give its class by name: `[UserController::class, 'show']`. 
 callback, and the method can be static or not. Jagua loads and builds the class only when the
 route runs, so registering many routes does not load their classes.
 
-By default, a static method is called as it is. For any other method, Jagua builds the class with
-no constructor arguments and calls the method with the callback arguments:
+By default, a static method (`__callStatic()` included) is called as it is. For any other method
+(`__call()` included), Jagua builds the class with no constructor arguments and calls the method
+with the callback arguments:
 
 ```php
 final class UserController
@@ -326,8 +327,9 @@ $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
 $router->get('/users/[i:id]', [UserController::class, 'show']); // the HTTP method helpers and middleware() take it too
 ```
 
-A class or a method that does not exist, or a method that is not public, throws
-`InvalidCallableException` when the route runs, and the `onError()` handlers get it.
+A class or a method that does not exist, a method that is not public or is abstract, or a
+non-static method of an abstract class throws `InvalidCallableException` when the route runs, and
+the `onError()` handlers get it.
 
 `setLazyCallbackFactory()` decides how the lazy callbacks are built and called. The factory gets the
 class, the method and the callback arguments (`$request`, `$response`, `$service`, `$app`,

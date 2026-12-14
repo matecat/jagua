@@ -457,6 +457,10 @@ class Router
                 // __callStatic(), or a scoped name such as 'ParentClass::method': as PHP calls them
                 return call_user_func([$class, $method], ...$args);
             }
+            if (method_exists($class, '__call') && !(new ReflectionClass($class))->isAbstract()) {
+                // __call(): as PHP calls the method on an instance
+                return (new $class())->$method(...$args);
+            }
             throw new InvalidCallableException(
                 $lazyCallback . ($declared ? ' (method not public)' : ' (method not found)')
             );
