@@ -1,0 +1,363 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Matecat\Jagua\Tests;
+
+use Matecat\Jagua\AbstractResponse;
+use Matecat\Jagua\DataCollection\RouteCollection;
+use Matecat\Jagua\Exceptions\InvalidCallableException;
+use Matecat\Jagua\Request;
+use Matecat\Jagua\Router;
+use Matecat\Jagua\Tests\Mocks\MagicStaticController;
+use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
+use Matecat\Jagua\Tests\Mocks\UserController;
+use PHPUnit\Framework\Attributes\DataProvider;
+use InvalidArgumentException;
+use Throwable;
+
+/**
+ * A lazy callback, [SomeClass::class, 'method'], is a route callback whose class is given by name,
+ * for a static or a non-static method. The class is loaded and built only when the route runs, by
+ * the factory set with Router::setLazyCallbackFactory(), or by the default one: the static method is called as it is,
+ * otherwise the class is built with no constructor args and the method gets the callback args.
+ */
+class LazyCallbackTest extends AbstractJaguaTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        UserController::$instances = 0;
+    }
+
+    /**
+     * @var Throwable[] The exceptions the onError() handler got
+     */
+    private array $caught = [];
+
+    /**
+     * Records the exceptions the onError() handlers get in $caught.
+     */
+    private function catchErrors(): void
+    {
+        $this->caught = [];
+        $this->router->onError(function (Router $router, string $message, string $class, Throwable $e): void {
+            $this->caught[] = $e;
+        });
+    }
+
+    /**
+     * A factory that records each call and echoes "class::method|".
+     *
+     * @param array<int, array{0: string, 1: string, 2: array<int, mixed>}> $calls
+     */
+    private function setRecordingFactory(array &$calls): void
+    {
+        $this->router->setLazyCallbackFactory(
+            function (string $class, string $method, array $args) use (&$calls): void {
+                $calls[] = [$class, $method, $args];
+                echo $class . '::' . $method . '|';
+            }
+        );
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testANonStaticMethodRunsOnANewInstance(): void
+    {
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+
+        $this->assertDispatch('show:42', 200, '/users/42');
+        $this->assertSame(1, UserController::$instances);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAStaticMethodIsCalledWithoutAnInstance(): void
+    {
+        $this->router->respond('GET', '/users', [UserController::class, 'list']);
+
+        $this->assertDispatch('static:/users', 200, '/users');
+        $this->assertSame(0, UserController::$instances);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAMethodFromCallStaticIsCalledStatically(): void
+    {
+        $this->router->respond('GET', '/facade', [MagicStaticController::class, 'anything']);
+
+        $this->assertDispatch('magic:anything:/facade', 200, '/facade');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testRespondDoesNotAutoloadTheClass(): void
+    {
+        $seen = [];
+        $spy = function (string $class) use (&$seen): void {
+            $seen[] = $class;
+        };
+        spl_autoload_register($spy);
+
+        try {
+            $this->router->respond('GET', '/ghost', ['Ghost\\NeverLoaded', 'run']);
+            $this->assertSame([], $seen);
+
+            $this->catchErrors();
+            $this->dispatchAndReturnOutput(MockRequestFactory::create('/ghost'));
+
+            $this->assertSame(['Ghost\\NeverLoaded'], $seen);
+            $this->assertCount(1, $this->caught);
+            $this->assertInstanceOf(InvalidCallableException::class, $this->caught[0]);
+        } finally {
+            spl_autoload_unregister($spy);
+        }
+    }
+
+    /**
+     * @return array<string, array{0: array{0: string, 1: string}, 1: string}>
+     */
+    public static function badLazyCallbackProvider(): array
+    {
+        return [
+            'missing class' => [['Ghost\\Missing', 'run'], 'Ghost\\Missing::run (class not found)'],
+            'missing method' => [[UserController::class, 'nope'], UserController::class . '::nope (method not found)'],
+            'method not public' => [[UserController::class, 'hidden'], UserController::class . '::hidden (method not public)'],
+            'empty class' => [['', 'show'], '::show (class not found)'],
+            'empty method' => [[UserController::class, ''], UserController::class . ':: (method not found)'],
+        ];
+    }
+
+    /**
+     * @param array{0: string, 1: string} $lazyCallback
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('badLazyCallbackProvider')]
+    public function testABadLazyCallbackThrowsAtDispatch(array $lazyCallback, string $reason): void
+    {
+        $this->router->respond('GET', '/bad', $lazyCallback);
+        $this->catchErrors();
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/bad'));
+
+        $this->assertCount(1, $this->caught);
+        $this->assertInstanceOf(InvalidCallableException::class, $this->caught[0]);
+        $this->assertStringEndsWith('lazy callback ' . $reason, $this->caught[0]->getMessage());
+        $this->assertSame(0, UserController::$instances);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testTheFactoryGetsTheClassTheMethodAndTheSevenCallbackArgs(): void
+    {
+        $calls = [];
+        $this->setRecordingFactory($calls);
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+
+        $this->assertDispatch(UserController::class . '::show|', 200, '/users/42');
+
+        $this->assertCount(1, $calls);
+        [$class, $method, $args] = $calls[0];
+        $this->assertSame(UserController::class, $class);
+        $this->assertSame('show', $method);
+        $this->assertCount(7, $args);
+        $this->assertInstanceOf(Request::class, $args[0]);
+        $this->assertSame($this->router->response(), $args[1]);
+        $this->assertSame($this->router->service(), $args[2]);
+        $this->assertSame($this->router->app(), $args[3]);
+        $this->assertSame($this->router, $args[4]);
+        $this->assertInstanceOf(RouteCollection::class, $args[5]);
+        $this->assertIsArray($args[6]);
+        $this->assertSame(0, UserController::$instances);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testWhatTheFactoryReturnsJoinsTheBody(): void
+    {
+        $this->router->setLazyCallbackFactory(fn(string $class, string $method, array $args): string => 'from-factory');
+        $this->router->respond('GET', '/r', [UserController::class, 'show']);
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/r'));
+
+        $this->assertSame('from-factory', $this->router->response()->body());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAStringTheMethodReturnsJoinsTheBody(): void
+    {
+        $this->router->respond('GET', '/named', [UserController::class, 'named']);
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/named'));
+
+        $this->assertSame('returned', $this->router->response()->body());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAResponseTheMethodReturnsReplacesTheResponse(): void
+    {
+        $this->router->respond('GET', '/replace', [UserController::class, 'replace']);
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/replace'));
+
+        $this->assertSame('replaced', $this->router->response()->body());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAFactorySetAfterTheRoutesIsUsed(): void
+    {
+        $calls = [];
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+        $this->setRecordingFactory($calls);
+
+        $this->assertDispatch(UserController::class . '::show|', 200, '/users/42');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAStaticMethodGoesThroughACustomFactory(): void
+    {
+        $calls = [];
+        $this->setRecordingFactory($calls);
+        $this->router->respond('GET', '/users', [UserController::class, 'list']);
+
+        $this->assertDispatch(UserController::class . '::list|', 200, '/users');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testNullRestoresTheDefaultFactory(): void
+    {
+        $calls = [];
+        $this->setRecordingFactory($calls);
+        $this->assertSame($this->router, $this->router->setLazyCallbackFactory(null));
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+
+        $this->assertDispatch('show:42', 200, '/users/42');
+        $this->assertSame([], $calls);
+    }
+
+    /**
+     * @return array<string, array{0: array<mixed>}>
+     */
+    public static function malformedArrayProvider(): array
+    {
+        return [
+            'empty' => [[]],
+            'one element' => [[UserController::class]],
+            'not strings' => [[1, 2]],
+            'three elements' => [[UserController::class, 'show', 'extra']],
+            'string keys' => [['class' => UserController::class, 'method' => 'show']],
+        ];
+    }
+
+    /**
+     * @param array<mixed> $callback
+     *
+     * @throws InvalidArgumentException
+     */
+    #[DataProvider('malformedArrayProvider')]
+    public function testAMalformedArrayIsRefusedAtRegistration(array $callback): void
+    {
+        $this->expectException(InvalidCallableException::class);
+
+        $this->router->respond('GET', '/x', $callback);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAnObjectMethodArrayKeepsWorking(): void
+    {
+        $controller = new UserController();
+        $this->router->respond('GET', '/users/[i:id]', [$controller, 'show']);
+
+        $this->assertDispatch('show:42', 200, '/users/42');
+        $this->assertSame(1, UserController::$instances);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function helperProvider(): array
+    {
+        return [
+            'get' => ['get', 'GET'],
+            'post' => ['post', 'POST'],
+            'put' => ['put', 'PUT'],
+            'delete' => ['delete', 'DELETE'],
+            'patch' => ['patch', 'PATCH'],
+            'head' => ['head', 'HEAD'],
+            'options' => ['options', 'OPTIONS'],
+        ];
+    }
+
+    /**
+     * @throws Throwable
+     */
+    #[DataProvider('helperProvider')]
+    public function testTheHttpMethodHelpersAcceptALazyCallback(string $helper, string $method): void
+    {
+        $calls = [];
+        $this->setRecordingFactory($calls);
+        $this->router->$helper('/users', [UserController::class, 'list']);
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/users', $method));
+
+        $this->assertSame([[UserController::class, 'list']], array_map(fn(array $call): array => [$call[0], $call[1]], $calls));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testMiddlewareAcceptsALazyCallback(): void
+    {
+        $calls = [];
+        $this->setRecordingFactory($calls);
+        $this->router->middleware([UserController::class, 'list']);
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+
+        $this->assertDispatch(UserController::class . '::list|' . UserController::class . '::show|', 200, '/users/42');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testALazyCallbackWorksInsideWith(): void
+    {
+        $this->router->with('/api', function (Router $router): void {
+            $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+        });
+
+        $this->assertDispatch('show:7', 200, '/api/users/7');
+    }
+
+    /**
+     * The route callback stays a valid callable for code that reads it.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testTheRouteCallbackOfALazyCallbackIsCallable(): void
+    {
+        $route = $this->router->respond('GET', '/users', [UserController::class, 'list']);
+
+        $this->assertIsCallable($route->callback);
+        $this->assertNotInstanceOf(AbstractResponse::class, $route->callback);
+    }
+}
