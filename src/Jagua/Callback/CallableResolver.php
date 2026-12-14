@@ -19,7 +19,7 @@ use ReflectionMethod;
 /**
  * Turns the callables given to Router into closures, and runs the lazy callbacks
  *
- * findPublicClosure() checks a callable as code outside any class sees it. callLazy() is the
+ * closureOrThrow() checks a callable as code outside any class sees it. callLazy() is the
  * default lazy callback factory: it runs [SomeClass::class, 'method'] when the route runs.
  *
  * @internal Router uses it; it is not part of the public API
@@ -75,6 +75,32 @@ final class CallableResolver
     }
 
     /**
+     * Returns a closure for a callable that PHP checked from the Router scope, checked again from outside any class
+     *
+     * A callable param type and is_callable() inside Router accept a protected method of a Router subclass.
+     * The closure calls what code outside any class calls: __call() or __callStatic() for a method that is
+     * not public. Calling the closure from Router code no longer reaches the protected method.
+     *
+     * @param callable $callable Checked by the caller in the Router scope; mixed here, where a callable
+     *                           param type would check it from this class
+     * @param string $kind What the callable is for, in the exception message: 'route callback'
+     *
+     * @throws InvalidCallableException When the callable is a method that is not public and no __call() or
+     *                                  __callStatic() takes the call
+     */
+    public static function closureOrThrow(mixed $callable, string $kind): Closure
+    {
+        $closure = self::findPublicClosure($callable);
+        if ($closure === null) {
+            // Syntax only, called for $name: fills in 'Class::method' without checking visibility
+            is_callable($callable, true, $name);
+            throw new InvalidCallableException($kind . ' ' . $name . ' (method not public)');
+        }
+
+        return $closure;
+    }
+
+    /**
      * Returns a closure for the callable, or null when code outside any class cannot call it
      *
      * PHP checks the visibility of a method from the code that calls it. Code inside Router can call the
@@ -86,7 +112,7 @@ final class CallableResolver
      * @param mixed $callable [class or object, method], 'Class::method', or a closure
      * @noinspection PhpClosureCanBeConvertedToFirstClassCallableInspection
      */
-    public static function findPublicClosure(mixed $callable): ?Closure
+    private static function findPublicClosure(mixed $callable): ?Closure
     {
         // Any code can call a closure: skip the bind below, which every respond() of a closure would pay
         if ($callable instanceof Closure) {
