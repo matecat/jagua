@@ -145,8 +145,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
             ],
             'private of Router goes to __call() of the subclass' => [
                 MagicCallRouter::class,
-                'defaultLazyCallbackFactory',
-                'call:defaultLazyCallbackFactory',
+                'matchesMethod',
+                'call:matchesMethod',
             ],
         ];
     }
@@ -307,9 +307,9 @@ class LazyCallbackTest extends AbstractJaguaTestCase
                 [ProtectedStaticRouter::class, 'protectedStatic'],
                 ProtectedStaticRouter::class . '::protectedStatic (method not public)',
             ],
-            'private static of Router' => [
-                [Router::class, 'defaultLazyCallbackFactory'],
-                Router::class . '::defaultLazyCallbackFactory (method not public)',
+            'private of Router' => [
+                [Router::class, 'matchesMethod'],
+                Router::class . '::matchesMethod (method not public)',
             ],
             'scoped name with __call' => [
                 [MagicCallController::class, UserController::class . '::show'],
@@ -451,9 +451,9 @@ class LazyCallbackTest extends AbstractJaguaTestCase
                 [ProtectedStaticRouter::class, 'protectedStatic'],
                 $protectedStatic,
             ],
-            'private static of Router' => [
-                [Router::class, 'defaultLazyCallbackFactory'],
-                Router::class . '::defaultLazyCallbackFactory',
+            'private of Router' => [
+                [new Router(), 'matchesMethod'],
+                Router::class . '::matchesMethod',
             ],
             'Class::method string' => [$protectedStatic, $protectedStatic],
             'object and method' => [[new ProtectedStaticRouter(), 'protectedStatic'], $protectedStatic],

@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua;
 
+use Matecat\Jagua\Callback\CallableResolver;
 use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Dispatch\DispatchOutput;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
@@ -31,9 +32,6 @@ use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Closure;
 use InvalidArgumentException;
 use OutOfBoundsException;
-use ReflectionClass;
-use ReflectionException;
-use ReflectionMethod;
 use RuntimeException;
 use SplQueue;
 use SplStack;
@@ -193,7 +191,7 @@ class Router
     /**
      * Builds and calls the lazy callbacks: [SomeClass::class, 'method'] route callbacks
      *
-     * Null means the default factory: see defaultLazyCallbackFactory().
+     * Null means the default factory: see CallableResolver::callLazy().
      *
      * @var (Closure(string, string, array<mixed>): mixed)|null
      */
@@ -354,14 +352,14 @@ class Router
                 // call without it uses this one
                 $router = ($args[4] ?? null) instanceof self ? $args[4] : $this;
 
-                return ($router->lazyCallbackFactory ?? self::defaultLazyCallbackFactory(...))(
-                    $class,
-                    $classMethod,
-                    $args
-                );
+                $factory = $router->lazyCallbackFactory;
+
+                return $factory !== null
+                    ? $factory($class, $classMethod, $args)
+                    : CallableResolver::callLazy($class, $classMethod, $args);
             };
         } elseif (is_callable($callback)) {
-            $callback = self::publicClosureOrThrow($callback, 'route callback');
+            $callback = CallableResolver::closureOrThrow($callback, 'route callback');
         } else {
             throw new InvalidCallableException(gettype($callback));
         }
@@ -436,129 +434,9 @@ class Router
 
             return $this;
         }
-        $this->lazyCallbackFactory = self::publicClosureOrThrow($factory, 'lazy callback factory');
+        $this->lazyCallbackFactory = CallableResolver::closureOrThrow($factory, 'lazy callback factory');
 
         return $this;
-    }
-
-    /**
-     * Returns a closure for a callable that PHP checked from the Router scope, checked again from outside any class
-     *
-     * A callable param type and is_callable() inside Router accept a protected method of a Router subclass.
-     * The closure calls what code outside any class calls: __call() or __callStatic() for a method that is
-     * not public. Calling the closure from Router code no longer reaches the protected method.
-     *
-     * @param callable $callable
-     * @param string $kind What the callable is for, in the exception message: 'route callback'
-     *
-     * @throws InvalidCallableException When the callable is a method that is not public and no __call() or
-     *                                  __callStatic() takes the call
-     */
-    private static function publicClosureOrThrow(callable $callable, string $kind): Closure
-    {
-        $closure = self::findPublicClosure($callable);
-        if ($closure === null) {
-            // Syntax only, called for $name: fills in 'Class::method' without checking visibility
-            is_callable($callable, true, $name); // @phpstan-ignore function.alreadyNarrowedType
-            throw new InvalidCallableException($kind . ' ' . $name . ' (method not public)');
-        }
-
-        return $closure;
-    }
-
-    /**
-     * The default lazy callback factory, used when setLazyCallbackFactory() set none
-     *
-     * It calls a static method (or __callStatic()) statically, and builds the class with no
-     * constructor args for any other method.
-     *
-     * @param string $class
-     * @param string $method
-     * @param array<mixed> $args The callback args
-     *
-     * @return mixed What the method returns
-     * @throws InvalidCallableException When there is no such class or public method
-     * @throws ReflectionException Declared by ReflectionMethod; not thrown, method_exists() is checked first
-     */
-    private static function defaultLazyCallbackFactory(string $class, string $method, array $args): mixed
-    {
-        $lazyCallback = 'lazy callback ' . $class . '::' . $method;
-        // PHP calls the static methods of a trait as it calls those of a class. class_exists() already ran
-        // the autoloader, which declares a trait too
-        if (!class_exists($class) && !trait_exists($class, false)) {
-            throw new InvalidCallableException($lazyCallback . ' (class not found)');
-        }
-        $declared = method_exists($class, $method);
-        $reflection = $declared ? new ReflectionMethod($class, $method) : null;
-        if ($reflection === null || !$reflection->isPublic()) {
-            // __callStatic(), or a scoped name such as 'ParentClass::method': as PHP calls them
-            $closure = self::findPublicClosure([$class, $method]);
-            if ($closure === null && method_exists($class, '__call') && !str_contains($method, '::')) {
-                // __call(): as PHP calls the method on an instance. A scoped name is not a method name
-                $closure = self::findPublicClosure([self::newLazyCallbackInstance($class, $lazyCallback), $method]);
-            }
-            if ($closure === null) {
-                throw new InvalidCallableException(
-                    $lazyCallback . ($declared ? ' (method not public)' : ' (method not found)')
-                );
-            }
-
-            return $closure(...$args);
-        }
-        if ($reflection->isAbstract()) {
-            throw new InvalidCallableException($lazyCallback . ' (method is abstract)');
-        }
-        $instance = $reflection->isStatic() ? null : self::newLazyCallbackInstance($class, $lazyCallback);
-
-        // A call from this file keeps its strict_types; ReflectionMethod::invoke() would coerce the args
-        return $reflection->getClosure($instance)(...$args);
-    }
-
-    /**
-     * Returns a closure for the callable, or null when code outside any class cannot call it
-     *
-     * PHP checks the visibility of a method from the code that calls it. Code inside Router can call the
-     * protected methods of a Router subclass. It can also call the private methods of Router. This method
-     * checks from outside any class. There, a method that is not public goes to __call() or __callStatic(),
-     * when the class has one. Example: [MyRouter::class, 'secret'] gives null when secret() is protected
-     * and MyRouter has no __callStatic().
-     *
-     * @param mixed $callable [class or object, method], 'Class::method', or a closure
-     * @noinspection PhpClosureCanBeConvertedToFirstClassCallableInspection
-     */
-    private static function findPublicClosure(mixed $callable): ?Closure
-    {
-        // Any code can call a closure: skip the bind below, which every respond() of a closure would pay
-        if ($callable instanceof Closure) {
-            return $callable;
-        }
-
-        $resolve = Closure::bind(
-            // Closure::fromCallable(): $callable(...) fails on scoped names such as 'Parent::method'
-            static fn (mixed $callable): ?Closure => is_callable($callable) ? Closure::fromCallable($callable) : null,
-            null,
-            null
-        );
-
-        return $resolve($callable);
-    }
-
-    /**
-     * Builds the class of a lazy callback with no constructor args
-     *
-     * @param class-string $class
-     *
-     * @throws InvalidCallableException When PHP cannot build the class: abstract, an enum, a constructor that
-     *                                  is not public
-     * @throws ReflectionException
-     */
-    private static function newLazyCallbackInstance(string $class, string $lazyCallback): object
-    {
-        if (!(new ReflectionClass($class))->isInstantiable()) {
-            throw new InvalidCallableException($lazyCallback . ' (class not instantiable)');
-        }
-
-        return new $class();
     }
 
     /**
@@ -597,7 +475,7 @@ class Router
 
         try {
             if (is_callable($routes)) {
-                self::publicClosureOrThrow($routes, 'with() routes')($this);
+                CallableResolver::closureOrThrow($routes, 'with() routes')($this);
             } else {
                 // Plain "require": the same route file may legitimately be mounted under
                 // several namespaces. "require_once" would silently skip every mount but the first.
@@ -1104,7 +982,7 @@ class Router
     {
         // A string that is not callable yet stays a string: error() decides between a function and a redirect target
         $this->errorCallbacks->push(
-            is_callable($callback) ? self::publicClosureOrThrow($callback, 'error callback') : $callback
+            is_callable($callback) ? CallableResolver::closureOrThrow($callback, 'error callback') : $callback
         );
     }
 
@@ -1126,7 +1004,7 @@ class Router
                     if (is_string($callback) && is_callable($callback)) {
                         // onError() kept a string that was not callable then: what is callable now gets
                         // the check onError() would have made, so a method that is not public throws
-                        $callback = self::publicClosureOrThrow($callback, 'error callback');
+                        $callback = CallableResolver::closureOrThrow($callback, 'error callback');
                     }
                     if ($callback instanceof Closure) {
                         $callback($this, $message, $exceptionClass, $throwable);
@@ -1172,7 +1050,7 @@ class Router
     {
         // A Route stays a Route: httpError() runs it as a route, with the route callback args
         $this->httpErrorCallbacks->push(
-            $callback instanceof Route ? $callback : self::publicClosureOrThrow($callback, 'HTTP error callback')
+            $callback instanceof Route ? $callback : CallableResolver::closureOrThrow($callback, 'HTTP error callback')
         );
     }
 
@@ -1217,7 +1095,7 @@ class Router
      */
     public function afterDispatch(callable $callback): void
     {
-        $this->afterFilterCallbacks->enqueue(self::publicClosureOrThrow($callback, 'after dispatch callback'));
+        $this->afterFilterCallbacks->enqueue(CallableResolver::closureOrThrow($callback, 'after dispatch callback'));
     }
 
     /**
