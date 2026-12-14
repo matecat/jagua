@@ -97,6 +97,37 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     }
 
     /**
+     * @throws Throwable
+     */
+    public function testANonPublicMethodGoesToCallStatic(): void
+    {
+        $this->router->respond('GET', '/facade', [MagicStaticController::class, 'hidden']);
+
+        $this->assertDispatch('magic:hidden:/facade', 200, '/facade');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testTheRouteCallbackCanBeCalledWithoutTheRouter(): void
+    {
+        $route = $this->router->respond('GET', '/named', [UserController::class, 'named']);
+
+        $this->assertSame('returned', ($route->callback)());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testACallWithoutTheRouterUsesTheFactoryOfTheRegisteringRouter(): void
+    {
+        $this->router->setLazyCallbackFactory(fn(string $class, string $method, array $args): string => 'registering');
+        $route = $this->router->respond('GET', '/named', [UserController::class, 'named']);
+
+        $this->assertSame('registering', ($route->callback)());
+    }
+
+    /**
      * A scoped method name, 'Parent::method', is deprecated since PHP 8.2 but still callable
      *
      * @throws Throwable

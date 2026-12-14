@@ -18,6 +18,14 @@ use Matecat\Jagua\Request;
 class MagicStaticController
 {
     /**
+     * Not callable from outside: PHP sends [MagicStaticController::class, 'hidden'] to __callStatic()
+     */
+    protected static function hidden(): void
+    {
+        echo 'hidden ran';
+    }
+
+    /**
      * @param array<mixed> $arguments
      */
     public static function __callStatic(string $name, array $arguments): void

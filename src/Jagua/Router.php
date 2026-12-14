@@ -347,10 +347,10 @@ class Router
         if (is_array($callback) && is_callable($callback, true) && is_string($callback[0])) {
             // A lazy callback. Only the shape is checked: a full is_callable() would autoload the class
             [$class, $classMethod] = $callback;
-            $callback = static function (mixed ...$args) use ($class, $classMethod): mixed {
-                // The Router that runs the route (the fifth callback arg) picks the factory, not this one
-                $router = $args[4];
-                assert($router instanceof self);
+            $callback = function (mixed ...$args) use ($class, $classMethod): mixed {
+                // The Router that runs the route (the fifth callback arg) picks the factory; a direct
+                // call without it uses this one
+                $router = ($args[4] ?? null) instanceof self ? $args[4] : $this;
 
                 return ($router->lazyCallbackFactory ?? $router->defaultLazyCallbackFactory(...))(
                     $class,
@@ -449,17 +449,16 @@ class Router
         if (!class_exists($class)) {
             throw new InvalidCallableException($lazyCallback . ' (class not found)');
         }
-        if (!method_exists($class, $method)) {
+        $declared = method_exists($class, $method);
+        $reflection = $declared ? new ReflectionMethod($class, $method) : null;
+        if ($reflection === null || !$reflection->isPublic()) {
             if (is_callable([$class, $method])) {
                 // __callStatic(), or a scoped name such as 'ParentClass::method': as PHP calls them
                 return call_user_func([$class, $method], ...$args);
             }
-            throw new InvalidCallableException($lazyCallback . ' (method not found)');
-        }
-
-        $reflection = new ReflectionMethod($class, $method);
-        if (!$reflection->isPublic()) {
-            throw new InvalidCallableException($lazyCallback . ' (method not public)');
+            throw new InvalidCallableException(
+                $lazyCallback . ($declared ? ' (method not public)' : ' (method not found)')
+            );
         }
         if ($reflection->isStatic()) {
             return $reflection->invoke(null, ...$args);
