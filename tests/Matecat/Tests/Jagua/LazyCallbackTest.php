@@ -10,6 +10,7 @@ use Matecat\Jagua\Exceptions\InvalidCallableException;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
+use Matecat\Jagua\Tests\Mocks\AbstractController;
 use Matecat\Jagua\Tests\Mocks\AdminUserController;
 use Matecat\Jagua\Tests\Mocks\MagicStaticController;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
@@ -73,6 +74,16 @@ class LazyCallbackTest extends AbstractJaguaTestCase
 
         $this->assertDispatch('show:42', 200, '/users/42');
         $this->assertSame(1, UserController::$instances);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAConcreteStaticMethodOfAnAbstractClassRuns(): void
+    {
+        $this->router->respond('GET', '/abstract', [AbstractController::class, 'concrete']);
+
+        $this->assertDispatch('concrete:/abstract', 200, '/abstract');
     }
 
     /**
@@ -203,6 +214,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
             'method not public' => [[UserController::class, 'hidden'], UserController::class . '::hidden (method not public)'],
             'empty class' => [['', 'show'], '::show (class not found)'],
             'empty method' => [[UserController::class, ''], UserController::class . ':: (method not found)'],
+            'abstract method' => [[AbstractController::class, 'run'], AbstractController::class . '::run (method is abstract)'],
+            'abstract class' => [[AbstractController::class, 'show'], AbstractController::class . '::show (class is abstract)'],
         ];
     }
 

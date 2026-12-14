@@ -30,6 +30,7 @@ use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Closure;
 use InvalidArgumentException;
 use OutOfBoundsException;
+use ReflectionClass;
 use ReflectionException;
 use ReflectionMethod;
 use RuntimeException;
@@ -460,8 +461,14 @@ class Router
                 $lazyCallback . ($declared ? ' (method not public)' : ' (method not found)')
             );
         }
+        if ($reflection->isAbstract()) {
+            throw new InvalidCallableException($lazyCallback . ' (method is abstract)');
+        }
         if ($reflection->isStatic()) {
             return $reflection->invoke(null, ...$args);
+        }
+        if ((new ReflectionClass($class))->isAbstract()) {
+            throw new InvalidCallableException($lazyCallback . ' (class is abstract)');
         }
 
         return $reflection->invoke(new $class(), ...$args);
