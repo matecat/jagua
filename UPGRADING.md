@@ -1,5 +1,26 @@
 # Jagua Upgrade Guide
 
+## 4.1.x to 4.2.0
+
+4.2.0 checks every callback as code outside any class would, when it is registered: route callbacks,
+middleware, `with()`, `onError()`, `onHttpError()` and `afterDispatch()`. Before, Jagua called them
+from inside `Router`, so a protected method of a `Router` subclass ran.
+
+- A `Router` subclass that registers one of its protected or private methods as an array or a
+  `'Class::method'` string now gets `InvalidCallableException`. When the class has `__call()` or
+  `__callStatic()`, the callback goes there instead. Hand the method over as a closure:
+
+  ```php
+  // 4.1.x
+  $this->onError([$this, 'handleError']);
+
+  // 4.2.0
+  $this->onError($this->handleError(...));
+  ```
+
+- `$route->callback` is a closure for every callback, not only for lazy callbacks, and a custom
+  `AbstractRouteFactory::build()` gets that closure. A closure passed in stays the same object.
+
 ## 4.0.x to 4.1.0
 
 4.1.0 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.

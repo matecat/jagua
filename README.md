@@ -333,9 +333,13 @@ A class or a method that does not exist, a method that is not public (unless `__
 (abstract, an enum, a constructor that is not public) throws `InvalidCallableException` when the
 route runs, and the `onError()` handlers get it.
 
-Jagua checks visibility as code outside any class would. A protected method is not public even when a
-`Router` subclass registers it: `[self::class, 'handler']` with a protected `handler()` throws. Wrap
-it in a closure to call it from inside the class: `fn(...$args) => $this->handler(...$args)`.
+Jagua checks visibility as code outside any class would, for every callback it takes: route
+callbacks, middleware, `with()`, `onError()`, `onHttpError()`, `afterDispatch()` and the lazy
+callback factory. A method that is not public goes to `__call()` or `__callStatic()` when the class
+has one. Otherwise the registration throws `InvalidCallableException`; a lazy callback throws when the
+route runs. A protected method is not public even when a `Router` subclass registers it:
+`[$this, 'handler']` or `[self::class, 'handler']` with a protected `handler()` throws. Hand it over
+as a closure from inside the class: `$this->handler(...)`.
 
 `setLazyCallbackFactory()` decides how the lazy callbacks are built and called. The factory gets the
 class, the method and the callback arguments (`$request`, `$response`, `$service`, `$app`,

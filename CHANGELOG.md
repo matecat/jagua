@@ -1,10 +1,21 @@
 # CHANGELOG
 
+## 4.2.0 (unreleased)
+
+### Security
+
+- Callbacks no longer run in the `Router` class scope (#9). PHP checks visibility from the calling code, so Jagua, calling from inside `Router`, ran a protected method of a `Router` subclass even when the subclass had a `__call()` for it. Now `respond()`, the HTTP method helpers, `middleware()`, `with()`, `onError()`, `onHttpError()` and `afterDispatch()` check the callback as code outside any class would, when it is registered. A method that is not public goes to `__call()` or `__callStatic()`; without them the registration throws `InvalidCallableException`. Before, `respond()` threw `TypeError` for such a method with no magic method, and the other methods ran it.
+
+### Behavior changes
+
+- A `Router` subclass that registers one of its protected or private methods as `[$this, 'method']` or `'Class::method'` gets `InvalidCallableException`. Pass `$this->method(...)` instead. See UPGRADING.
+- `$route->callback` is a closure for every callback, and a custom `AbstractRouteFactory::build()` gets that closure. A closure passed in stays the same object.
+
 ## 4.1.1 (2026-12-14)
 
 ### Bug fixes
 
-- An `onHttpError()` handler that throws no longer escapes `dispatch()` (#8). The exception goes to the `onError()` handlers, as the exception of a route does, and the `onHttpError()` handlers after it do not run. The dispatch then goes on: the `afterDispatch()` callbacks run and the response is sent. With no `onError()` handler, `dispatch()` throws `UnhandledException` with a 500 code, as for a route. Before, the exception left `dispatch()` as it was, the `onError()` handlers did not get it, and the `afterDispatch()` callbacks did not run.
+- An `onHttpError()` handler that throws no longer escapes `dispatch()` (#8). The exception goes to the `onError()` handlers, as the exception of a route does, and the `onHttpError()` handlers after it do not run. The dispatch then goes on: the `afterDispatch()` callbacks run and the response is sent. With no `onError()` handler, `dispatch()` throws `UnhandledException`, as for a route, and the response code is 500. The `UnhandledException` keeps the code of the exception it wraps. Before, the exception left `dispatch()` as it was, the `onError()` handlers did not get it, and the `afterDispatch()` callbacks did not run.
 
 ## 4.1.0 (2026-12-14)
 

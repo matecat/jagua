@@ -19,6 +19,7 @@ use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 use InvalidArgumentException;
+use Matecat\Jagua\Exceptions\InvalidCallableException;
 
 /**
  * AbstractJaguaTestCase
@@ -84,6 +85,7 @@ abstract class AbstractJaguaTestCase extends TestCase
     /**
      * Makes the shared Router instance echo the HTTP error code (404, 405, ...) it ends with,
      * so a test can assert on the dispatch output alone.
+     * @throws InvalidCallableException
      */
     protected function registerHttpErrorEcho(): void
     {
@@ -164,6 +166,7 @@ abstract class AbstractJaguaTestCase extends TestCase
      *
      * @param Router $app_context The application context to attach the routes to
      * @return array<string>
+     * @throws InvalidCallableException
      */
     protected function loadExternalRoutes(?Router $app_context = null): array
     {

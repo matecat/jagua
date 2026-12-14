@@ -48,6 +48,7 @@ class LazyCallbackTest extends AbstractJaguaTestCase
 
     /**
      * Records the exceptions the onError() handlers get in $caught.
+     * @throws InvalidCallableException
      */
     private function catchErrors(): void
     {
