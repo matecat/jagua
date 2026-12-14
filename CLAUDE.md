@@ -101,6 +101,7 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 |---|---|
 | `Router` | Main router: `respond()` registers routes, `middleware()` registers `*` routes, `dispatch()` runs them |
 | `Dispatch\DispatchOutput` | Internal: the output buffers of one `dispatch()` and the `DISPATCH_*` capture modes |
+| `Callback\CallableResolver` | Internal: the default lazy callback factory, and the check that a callable is public |
 | `FilterRefineRouteIndex` | The route index (4.0.0): stores route paths; one `preg_grep()` per dispatch keeps the candidates |
 | `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`, `$isMiddleware`) computed at construction |
 | `RouteRegexCompiler` | Static utility — compiles route path syntax to regex |

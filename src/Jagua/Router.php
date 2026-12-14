@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua;
 
+use Matecat\Jagua\Callback\CallableResolver;
 use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Dispatch\DispatchOutput;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
@@ -31,9 +32,7 @@ use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Closure;
 use InvalidArgumentException;
 use OutOfBoundsException;
-use ReflectionClass;
 use ReflectionException;
-use ReflectionMethod;
 use RuntimeException;
 use SplQueue;
 use SplStack;
@@ -456,7 +455,7 @@ class Router
      */
     private static function publicClosureOrThrow(callable $callable, string $kind): Closure
     {
-        $closure = self::findPublicClosure($callable);
+        $closure = CallableResolver::findPublicClosure($callable);
         if ($closure === null) {
             // Syntax only, called for $name: fills in 'Class::method' without checking visibility
             is_callable($callable, true, $name); // @phpstan-ignore function.alreadyNarrowedType
@@ -469,8 +468,7 @@ class Router
     /**
      * The default lazy callback factory, used when setLazyCallbackFactory() set none
      *
-     * It calls a static method (or __callStatic()) statically, and builds the class with no
-     * constructor args for any other method.
+     * See CallableResolver::callLazy().
      *
      * @param string $class
      * @param string $method
@@ -482,83 +480,7 @@ class Router
      */
     private static function defaultLazyCallbackFactory(string $class, string $method, array $args): mixed
     {
-        $lazyCallback = 'lazy callback ' . $class . '::' . $method;
-        // PHP calls the static methods of a trait as it calls those of a class. class_exists() already ran
-        // the autoloader, which declares a trait too
-        if (!class_exists($class) && !trait_exists($class, false)) {
-            throw new InvalidCallableException($lazyCallback . ' (class not found)');
-        }
-        $declared = method_exists($class, $method);
-        $reflection = $declared ? new ReflectionMethod($class, $method) : null;
-        if ($reflection === null || !$reflection->isPublic()) {
-            // __callStatic(), or a scoped name such as 'ParentClass::method': as PHP calls them
-            $closure = self::findPublicClosure([$class, $method]);
-            if ($closure === null && method_exists($class, '__call') && !str_contains($method, '::')) {
-                // __call(): as PHP calls the method on an instance. A scoped name is not a method name
-                $closure = self::findPublicClosure([self::newLazyCallbackInstance($class, $lazyCallback), $method]);
-            }
-            if ($closure === null) {
-                throw new InvalidCallableException(
-                    $lazyCallback . ($declared ? ' (method not public)' : ' (method not found)')
-                );
-            }
-
-            return $closure(...$args);
-        }
-        if ($reflection->isAbstract()) {
-            throw new InvalidCallableException($lazyCallback . ' (method is abstract)');
-        }
-        $instance = $reflection->isStatic() ? null : self::newLazyCallbackInstance($class, $lazyCallback);
-
-        // A call from this file keeps its strict_types; ReflectionMethod::invoke() would coerce the args
-        return $reflection->getClosure($instance)(...$args);
-    }
-
-    /**
-     * Returns a closure for the callable, or null when code outside any class cannot call it
-     *
-     * PHP checks the visibility of a method from the code that calls it. Code inside Router can call the
-     * protected methods of a Router subclass. It can also call the private methods of Router. This method
-     * checks from outside any class. There, a method that is not public goes to __call() or __callStatic(),
-     * when the class has one. Example: [MyRouter::class, 'secret'] gives null when secret() is protected
-     * and MyRouter has no __callStatic().
-     *
-     * @param mixed $callable [class or object, method], 'Class::method', or a closure
-     * @noinspection PhpClosureCanBeConvertedToFirstClassCallableInspection
-     */
-    private static function findPublicClosure(mixed $callable): ?Closure
-    {
-        // Any code can call a closure: skip the bind below, which every respond() of a closure would pay
-        if ($callable instanceof Closure) {
-            return $callable;
-        }
-
-        $resolve = Closure::bind(
-            // Closure::fromCallable(): $callable(...) fails on scoped names such as 'Parent::method'
-            static fn (mixed $callable): ?Closure => is_callable($callable) ? Closure::fromCallable($callable) : null,
-            null,
-            null
-        );
-
-        return $resolve($callable);
-    }
-
-    /**
-     * Builds the class of a lazy callback with no constructor args
-     *
-     * @param class-string $class
-     *
-     * @throws InvalidCallableException When PHP cannot build the class: abstract, an enum, a constructor that
-     *                                  is not public
-     * @throws ReflectionException
-     */
-    private static function newLazyCallbackInstance(string $class, string $lazyCallback): object
-    {
-        if (!(new ReflectionClass($class))->isInstantiable()) {
-            throw new InvalidCallableException($lazyCallback . ' (class not instantiable)');
-        }
-
-        return new $class();
+        return CallableResolver::callLazy($class, $method, $args);
     }
 
     /**
