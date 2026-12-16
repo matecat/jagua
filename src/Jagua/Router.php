@@ -246,8 +246,8 @@ class Router
      *
      * The routes registered with respond() join the collection here, and the name keys are
      * built here, not in dispatch(): dispatch never reads them.
-     * A later call keys only the routes registered since, unless the keys went stale:
-     * see RouteCollection::prepareNamed().
+     * A later call keys only the routes registered since, unless a route was stored under another
+     * key (set(), replace(), a keyed or hard merge()): see RouteCollection::prepareNamed().
      *
      * @return RouteCollection
      * @throws DuplicateRouteNameException When two different routes have the same name
@@ -310,16 +310,15 @@ class Router
      * allowing a loose argument format and a standard way of creating
      * Route instances
      *
-     * This method takes its arguments in a very loose format
-     * The only "required" parameter is the callback (which is very strange considering the argument definition order)
+     * The only required argument is the callback: give it by name when the method or the path is left out
      *
      * <code>
      * $router = new Router();
      *
-     * $router->respond( function() {
+     * $router->respond(callback: function() {
      *     echo 'this works';
      * });
-     * $router->respond('/endpoint', function() {
+     * $router->respond(path: '/endpoint', callback: function() {
      *     echo 'this also works';
      * });
      * $router->respond('POST', '/endpoint', function() {
@@ -328,7 +327,7 @@ class Router
      * $router->respond(HttpMethod::POST, '/endpoint', function() {
      *     echo 'the enum works too';
      * });
-     * $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+     * $router->respond('GET', '/users/[i:id]', [UserController::class, 'show'], name: 'user');
      * </code>
      *
      * A lazy callback, [SomeClass::class, 'method'], gives its class by name: the class is not loaded
@@ -339,16 +338,19 @@ class Router
      * @param string|null $path Route URI path to match
      * @param callable|array<mixed>|null $callback Callable callback method to execute on route match,
      *                                             or a lazy callback: [SomeClass::class, 'method']
+     * @param string|null $name Route name, for getPathFor(). Every per-route option is an argument,
+     *                          never a setter on a returned Route: a route served by the route cache
+     *                          is not built when it is registered
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      */
     public function respond(
         HttpMethod|string|array|null $method = null,
         ?string $path = Route::STAR_PATH,
-        callable|array|null $callback = null
-    ): Route {
+        callable|array|null $callback = null,
+        ?string $name = null
+    ): void {
         if (is_array($callback) && is_callable($callback, true) && is_string($callback[0])) {
             // A lazy callback. Only the shape is checked: a full is_callable() would autoload the class
             [$class, $classMethod] = $callback;
@@ -381,12 +383,10 @@ class Router
             $method = $names;
         }
 
-        $route = $this->routeFactory->build($callback, $path ?? Route::STAR_PATH, $method);
+        $route = $this->routeFactory->build($callback, $path ?? Route::STAR_PATH, $method, $name);
         $this->pendingRoutes[] = $route;
 
         $this->routeMatcher->addRoute($route);
-
-        return $route;
     }
 
     /**
@@ -401,13 +401,12 @@ class Router
      *                                        [SomeClass::class, 'method']
      * @param HttpMethod|string|array<HttpMethod|string>|null $method HTTP Method to match; null for every method
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      */
-    public function middleware(callable|array $callback, HttpMethod|string|array|null $method = null): Route
+    public function middleware(callable|array $callback, HttpMethod|string|array|null $method = null): void
     {
-        return $this->respond($method, Route::STAR_PATH, $callback);
+        $this->respond($method, Route::STAR_PATH, $callback);
     }
 
     /**
@@ -454,10 +453,10 @@ class Router
      * $router = new Router();
      *
      * $router->with('/users', function($router) {
-     *     $router->respond('/', function() {
+     *     $router->respond(path: '/', callback: function() {
      *         // do something interesting
      *     });
-     *     $router->respond('/[i:id]', function() {
+     *     $router->respond(path: '/[i:id]', callback: function() {
      *         // do something different
      *     });
      * });
@@ -996,15 +995,18 @@ class Router
      *
      * @param string $path
      * @param callable|array<mixed>|null $callback
+     * @param string|null $name Route name, for getPathFor()
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function options(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
-    {
-        return $this->respond(HttpMethod::OPTIONS->name, $path, $callback);
+    public function options(
+        string $path = Route::STAR_PATH,
+        callable|array|null $callback = null,
+        ?string $name = null
+    ): void {
+        $this->respond(HttpMethod::OPTIONS->name, $path, $callback, $name);
     }
 
     /**
@@ -1012,15 +1014,18 @@ class Router
      *
      * @param string $path
      * @param callable|array<mixed>|null $callback
+     * @param string|null $name Route name, for getPathFor()
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function head(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
-    {
-        return $this->respond(HttpMethod::HEAD->name, $path, $callback);
+    public function head(
+        string $path = Route::STAR_PATH,
+        callable|array|null $callback = null,
+        ?string $name = null
+    ): void {
+        $this->respond(HttpMethod::HEAD->name, $path, $callback, $name);
     }
 
     /**
@@ -1028,15 +1033,18 @@ class Router
      *
      * @param string $path
      * @param callable|array<mixed>|null $callback
+     * @param string|null $name Route name, for getPathFor()
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function get(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
-    {
-        return $this->respond(HttpMethod::GET->name, $path, $callback);
+    public function get(
+        string $path = Route::STAR_PATH,
+        callable|array|null $callback = null,
+        ?string $name = null
+    ): void {
+        $this->respond(HttpMethod::GET->name, $path, $callback, $name);
     }
 
     /**
@@ -1044,15 +1052,18 @@ class Router
      *
      * @param string $path
      * @param callable|array<mixed>|null $callback
+     * @param string|null $name Route name, for getPathFor()
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function post(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
-    {
-        return $this->respond(HttpMethod::POST->name, $path, $callback);
+    public function post(
+        string $path = Route::STAR_PATH,
+        callable|array|null $callback = null,
+        ?string $name = null
+    ): void {
+        $this->respond(HttpMethod::POST->name, $path, $callback, $name);
     }
 
     /**
@@ -1060,15 +1071,18 @@ class Router
      *
      * @param string $path
      * @param callable|array<mixed>|null $callback
+     * @param string|null $name Route name, for getPathFor()
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function put(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
-    {
-        return $this->respond(HttpMethod::PUT->name, $path, $callback);
+    public function put(
+        string $path = Route::STAR_PATH,
+        callable|array|null $callback = null,
+        ?string $name = null
+    ): void {
+        $this->respond(HttpMethod::PUT->name, $path, $callback, $name);
     }
 
     /**
@@ -1076,15 +1090,18 @@ class Router
      *
      * @param string $path
      * @param callable|array<mixed>|null $callback
+     * @param string|null $name Route name, for getPathFor()
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      * @see Router::respond()
      */
-    public function delete(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
-    {
-        return $this->respond(HttpMethod::DELETE->name, $path, $callback);
+    public function delete(
+        string $path = Route::STAR_PATH,
+        callable|array|null $callback = null,
+        ?string $name = null
+    ): void {
+        $this->respond(HttpMethod::DELETE->name, $path, $callback, $name);
     }
 
     /**
@@ -1097,13 +1114,16 @@ class Router
      *
      * @param string $path
      * @param callable|array<mixed>|null $callback
+     * @param string|null $name Route name, for getPathFor()
      *
-     * @return Route
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
      */
-    public function patch(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
-    {
-        return $this->respond(HttpMethod::PATCH->name, $path, $callback);
+    public function patch(
+        string $path = Route::STAR_PATH,
+        callable|array|null $callback = null,
+        ?string $name = null
+    ): void {
+        $this->respond(HttpMethod::PATCH->name, $path, $callback, $name);
     }
 }

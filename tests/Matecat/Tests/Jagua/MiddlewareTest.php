@@ -8,7 +8,6 @@ use Matecat\Jagua\HttpMethod;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
-use Matecat\Jagua\Routes\Route;
 use Throwable;
 
 /**
@@ -22,15 +21,15 @@ class MiddlewareTest extends AbstractJaguaTestCase
      */
     public function testMiddlewareRegistersACatchAllRoute(): void
     {
-        $route = $this->router->middleware(function (): void {
+        $this->router->middleware(function (): void {
             echo 'mw|';
         });
+        $route = $this->lastRoute();
         $this->router->respond('GET', '/r', function (): void {
             echo 'route';
         });
         $this->registerHttpErrorEcho();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('*', $route->originalPath);
         $this->assertNull($route->method);
         $this->assertTrue($route->isMiddleware);
@@ -43,9 +42,10 @@ class MiddlewareTest extends AbstractJaguaTestCase
      */
     public function testMiddlewareTakesAMethod(): void
     {
-        $route = $this->router->middleware(function (Request $request, Response $response): void {
+        $this->router->middleware(function (Request $request, Response $response): void {
             $response->header('X-Preflight', 'yes');
         }, HttpMethod::OPTIONS);
+        $route = $this->lastRoute();
         $this->router->middleware(function (): void {
             echo 'write|';
         }, ['POST', HttpMethod::PUT]);

@@ -210,6 +210,9 @@ class RouteRegexCompiler
      * Generate a URL path for a named route.
      *
      * Looks up a route by name and reconstructs its path by reversing the route definition:
+     * - A plain route rebuilds the path it matches: the namespace of its with() block, then its own
+     *   path. The namespace placeholders are filled like the others. A custom regex, a negated route
+     *   or a namespaced "*" route has no such path: it reverses its own path alone.
      * - Named placeholders (e.g. `[i:id]`, `[a:slug]`, `[h:hex]`, `[s:name]`) are replaced using values from $params.
      * - Optional segments are removed if a placeholder value is not provided.
      * - If no replacement occurs and the route was defined as a custom regex (starts with `@`), the result is:
@@ -230,7 +233,10 @@ class RouteRegexCompiler
      */
     public static function getPathFor(Route $route, ?array $params = null, bool $flatten_regex = true): string
     {
-        $path = $route->originalPath ?? '';
+        // The same split as Route::$processedPath: only a plain route is its namespace plus its path.
+        $path = ($route->isNegated || $route->isCustomRegex || $route->isNamespaceCatchAll)
+            ? $route->originalPath
+            : $route->namespace . $route->originalPath;
 
         // Use our compilation regex to reverse the path's compilation from its definition
         $reversed_path = preg_replace_callback(

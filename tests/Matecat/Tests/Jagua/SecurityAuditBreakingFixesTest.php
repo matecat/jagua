@@ -17,7 +17,6 @@ use Matecat\Jagua\ServiceProvider;
 use Matecat\Jagua\Validator;
 use LogicException;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
-use OutOfBoundsException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use RuntimeException;
@@ -381,8 +380,8 @@ class SecurityAuditBreakingFixesTest extends AbstractJaguaTestCase
      */
     public function testDuplicateRouteNameFailsTheNameLookup(): void
     {
-        $this->router->respond('GET', '/users/[i:id]', fn() => 'users')->setName('profile');
-        $this->router->respond('GET', '/admin/[i:id]', fn() => 'admin')->setName('profile');
+        $this->router->respond('GET', '/users/[i:id]', fn() => 'users', name: 'profile');
+        $this->router->respond('GET', '/admin/[i:id]', fn() => 'admin', name: 'profile');
 
         $this->dispatchAndReturnOutput(MockRequestFactory::create('/users/1'));
         $this->assertSame('users', $this->router->response()->body());
@@ -404,11 +403,12 @@ class SecurityAuditBreakingFixesTest extends AbstractJaguaTestCase
     {
         $routes = new RouteCollection();
         $router = new Router(routes: $routes);
-        $route = $router->respond('GET', '/users/[i:id]', fn() => 'users')->setName('profile');
+        $router->respond('GET', '/users/[i:id]', fn() => 'users', name: 'profile');
 
         $router->dispatch(MockRequestFactory::create('/users/1'), null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
 
         $this->assertNull($routes->get('profile'));
+        $route = $this->lastRoute($router);
         $this->assertSame($route, $router->routes()->get('profile'));
     }
 
@@ -417,63 +417,12 @@ class SecurityAuditBreakingFixesTest extends AbstractJaguaTestCase
      */
     public function testRoutesRefusesDuplicateRouteNames(): void
     {
-        $this->router->respond('GET', '/users/[i:id]', fn() => 'users')->setName('profile');
-        $this->router->respond('GET', '/admin/[i:id]', fn() => 'admin')->setName('profile');
+        $this->router->respond('GET', '/users/[i:id]', fn() => 'users', name: 'profile');
+        $this->router->respond('GET', '/admin/[i:id]', fn() => 'admin', name: 'profile');
 
         $this->expectException(DuplicateRouteNameException::class);
 
         $this->router->routes();
-    }
-
-    /**
-     * A route named after the name keys were built is keyed at the next lookup.
-     *
-     * @throws Throwable
-     */
-    public function testRouteNamedAfterTheNameKeysWereBuiltIsFound(): void
-    {
-        $route = $this->router->respond('GET', '/users/[i:id]', fn() => 'users');
-        $this->router->routes();
-
-        $route->setName('profile');
-
-        $this->assertSame('/users/7', $this->router->getPathFor('profile', ['id' => '7']));
-    }
-
-    /**
-     * A route renamed after the name keys were built loses its old name.
-     *
-     * @throws Throwable
-     */
-    public function testRouteRenamedAfterTheNameKeysWereBuiltLosesItsOldName(): void
-    {
-        $route = $this->router->respond('GET', '/users/[i:id]', fn() => 'users')->setName('old');
-        $this->assertSame('/users/1', $this->router->getPathFor('old', ['id' => '1']));
-
-        $route->setName('new');
-
-        $this->assertSame('/users/2', $this->router->getPathFor('new', ['id' => '2']));
-        $this->expectException(OutOfBoundsException::class);
-        $this->expectExceptionMessage('No such route with name: old');
-        $this->router->getPathFor('old');
-    }
-
-    /**
-     * A duplicate made by setName() after the name keys were built is still refused.
-     *
-     * @throws Throwable
-     */
-    public function testDuplicateRouteNameSetAfterTheNameKeysWereBuiltIsRefused(): void
-    {
-        $this->router->respond('GET', '/users/[i:id]', fn() => 'users')->setName('profile');
-        $admin = $this->router->respond('GET', '/admin/[i:id]', fn() => 'admin');
-        $this->router->routes();
-
-        $admin->setName('profile');
-
-        $this->expectException(DuplicateRouteNameException::class);
-
-        $this->router->getPathFor('profile', ['id' => '1']);
     }
 
     /**

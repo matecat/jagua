@@ -35,11 +35,6 @@ class RouteCollection extends DataCollection
     protected bool $isNamePrepared = false;
 
     /**
-     * @var int $preparedNameChanges Route::nameChanges() at the last prepareNamed() build
-     */
-    protected int $preparedNameChanges = 0;
-
-    /**
      * Methods
      */
 
@@ -106,7 +101,7 @@ class RouteCollection extends DataCollection
     /**
      * Add a route instance to the collection
      *
-     * With the name keys built and valid, the route is keyed at once by its name, or by its
+     * With the name keys built, the route is keyed at once by its name, or by its
      * object hash when unnamed. Otherwise it is keyed by its object hash until the next
      * prepareNamed(), which also reports a name that another route holds.
      *
@@ -117,7 +112,7 @@ class RouteCollection extends DataCollection
      */
     public function addRoute(Route $route): static
     {
-        if ($this->hasValidNameKeys() && $this->keyRoute($route)) {
+        if ($this->isNamePrepared && $this->keyRoute($route)) {
             return $this;
         }
 
@@ -156,9 +151,9 @@ class RouteCollection extends DataCollection
     /**
      * Merge routes into the collection
      *
-     * A value may either be a callable or a Route instance, as in set(). With the name keys built
-     * and valid, a list of routes goes through addRoute(), so merging a few routes into a built
-     * collection costs only those routes. Any other merge keeps the keys DataCollection::merge()
+     * A value may either be a callable or a Route instance, as in set(). With the name keys built,
+     * a list of routes goes through addRoute(), so merging a few routes into a built collection
+     * costs only those routes. Any other merge keeps the keys DataCollection::merge()
      * gives until the next prepareNamed().
      *
      * @param array<array-key, mixed> $attributes The routes to merge
@@ -173,7 +168,7 @@ class RouteCollection extends DataCollection
     {
         $routes = self::toRoutes($attributes);
 
-        if (!$hard && array_is_list($routes) && $this->hasValidNameKeys()) {
+        if (!$hard && array_is_list($routes) && $this->isNamePrepared) {
             foreach ($routes as $route) {
                 $this->addRoute($route);
             }
@@ -185,16 +180,6 @@ class RouteCollection extends DataCollection
         $this->isNamePrepared = false;
 
         return parent::merge($routes, $hard);
-    }
-
-    /**
-     * Whether every key is still the one the last build gave, so a new route can be keyed alone
-     *
-     * @return bool
-     */
-    private function hasValidNameKeys(): bool
-    {
-        return $this->isNamePrepared && $this->preparedNameChanges === Route::nameChanges();
     }
 
     /**
@@ -212,7 +197,6 @@ class RouteCollection extends DataCollection
             return false;
         }
 
-        $route->markNameIndexed();
         $this->attributes[$key] = $route;
 
         return true;
@@ -260,8 +244,7 @@ class RouteCollection extends DataCollection
      * Prepare the named routes in the collection
      *
      * This builds the name keys. They hold until a route is stored under another key (set(),
-     * replace(), merge() with string keys or a hard merge) or a route they hold is renamed: the
-     * next call builds them again.
+     * replace(), merge() with string keys or a hard merge): the next call builds them again.
      *
      * Thankfully, because routes are all objects, this
      * takes little memory as it's simply moving references around
@@ -275,7 +258,7 @@ class RouteCollection extends DataCollection
      */
     public function prepareNamed(): static
     {
-        if ($this->hasValidNameKeys()) {
+        if ($this->isNamePrepared) {
             return $this;
         }
 
@@ -289,8 +272,6 @@ class RouteCollection extends DataCollection
                 throw DuplicateRouteNameException::create($key, $existing, $route);
             }
 
-            // A later rename of this route must mark the keys stale
-            $route->markNameIndexed();
             $prepared[$key] = $route;
         }
 
@@ -300,7 +281,6 @@ class RouteCollection extends DataCollection
         // Mark the collection as having processed/normalized named routes so we don't
         // repeat the preparation work on further calls to prepareNamed()
         $this->isNamePrepared = true;
-        $this->preparedNameChanges = Route::nameChanges();
 
         return $this;
     }

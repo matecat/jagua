@@ -509,63 +509,7 @@ class RouteCollectionTest extends AbstractJaguaTestCase
     }
 
     /**
-     * Renaming a route the collection indexed by name leaves the next merge() to a full build, which keys the new name.
-     *
-     * @throws InvalidArgumentException
-     * @throws DuplicateRouteNameException
-     */
-    public function testRenamingANameIndexedRouteLeavesTheNextMergeToAFullBuild(): void
-    {
-        $held = new Route(fn() => null, '/held', name: 'old');
-        $routes = new RouteCollection();
-        $routes->addRoute($held);
-        $routes->prepareNamed();
-        $held->setName('new');
-        $merged = new Route(fn() => null, '/merged', name: 'merged');
-
-        $routes->merge([$merged]);
-
-        $this->assertSame(['old' => $held, 0 => $merged], $routes->all());
-        $this->assertSame(['new' => $held, 'merged' => $merged], $routes->prepareNamed()->all());
-    }
-
-    /**
-     * Only a route a collection indexed by its name counts as a name change: until then the next build reads its name.
-     *
-     * @throws DuplicateRouteNameException
-     * @throws InvalidArgumentException
-     */
-    public function testOnlyANameIndexedRouteCountsAsANameChange(): void
-    {
-        $stores = [
-            'set()' => static fn(RouteCollection $routes, Route $route) => $routes->set('key', $route),
-            'replace()' => static fn(RouteCollection $routes, Route $route) => $routes->replace(['key' => $route]),
-            'merge() before the build' => static fn(RouteCollection $routes, Route $route) => $routes->merge([$route]),
-            'hard merge()' => static fn(RouteCollection $routes, Route $route) => $routes->merge([$route], true),
-            'addRoute() before the build' => static fn(RouteCollection $routes, Route $route) => $routes->addRoute($route),
-            'set() after the build' => static fn(RouteCollection $routes, Route $route) => $routes->prepareNamed()->set('key', $route),
-            'addRoute() on cloneEmpty()' => static fn(RouteCollection $routes, Route $route) => $routes->prepareNamed()->cloneEmpty()->addRoute($route),
-        ];
-        $keys = [
-            'prepareNamed() after addRoute()' => static fn(RouteCollection $routes, Route $route) => $routes->addRoute($route)->prepareNamed(),
-            'addRoute() after the build' => static fn(RouteCollection $routes, Route $route) => $routes->prepareNamed()->addRoute($route),
-            'merge() after the build' => static fn(RouteCollection $routes, Route $route) => $routes->prepareNamed()->merge([$route]),
-        ];
-
-        foreach ([0 => $stores, 1 => $keys] as $counted => $calls) {
-            foreach ($calls as $case => $call) {
-                $route = new Route(fn() => null, '/route');
-                $call(new RouteCollection(), $route);
-                $before = Route::nameChanges();
-                $route->setName('route');
-                $this->assertSame($before + $counted, Route::nameChanges(), $case);
-            }
-        }
-    }
-
-    /**
-     * cloneEmpty() gives a collection with no name keys built: addRoute() keys a route by its hash there
-     * and never indexes it by its name.
+     * cloneEmpty() gives a collection with no name keys built: addRoute() keys a route by its hash there.
      *
      * @throws DuplicateRouteNameException
      * @throws InvalidArgumentException
@@ -580,9 +524,6 @@ class RouteCollectionTest extends AbstractJaguaTestCase
         $matched->addRoute($route);
 
         $this->assertSame([spl_object_hash($route) => $route], $matched->all());
-        $before = Route::nameChanges();
-        $route->setName('renamed');
-        $this->assertSame($before, Route::nameChanges());
     }
 
     /**

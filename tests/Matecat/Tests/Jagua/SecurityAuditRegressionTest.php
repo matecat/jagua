@@ -483,12 +483,13 @@ class SecurityAuditRegressionTest extends AbstractJaguaTestCase
             $this->assertSame('boom', $e->getMessage());
         }
 
-        $route = $this->router->respond(
+        $this->router->respond(
             path: '/ping',
             callback: function (): void {
                 echo 'pong';
             }
         );
+        $route = $this->lastRoute();
 
         $this->assertSame('', $route->namespace);
         $this->assertSame('pong', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ping')));

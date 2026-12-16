@@ -125,12 +125,6 @@ class RouteTest extends AbstractJaguaTestCase
         $route = new Route($test_callable, '', null, '', $test_name);
 
         $this->assertSame($test_name, $route->getName());
-
-        // Set in method
-        $route = new Route($test_callable);
-        $route->setName($test_name);
-
-        $this->assertSame($test_name, $route->getName());
     }
 
     /**

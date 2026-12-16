@@ -88,29 +88,12 @@ class Route
     /**
      * The name of the route
      *
-     * Mostly used for reverse routing
+     * Mostly used for reverse routing. Fixed when the route is built: give it through the name
+     * argument of Router::respond()
      *
      * @type ?string
      */
-    protected ?string $name = null;
-
-    /**
-     * How many times setName() ran on a route whose name a RouteCollection indexed
-     *
-     * RouteCollection::prepareNamed() compares it with the count of its last build, so a route
-     * named or renamed after that build is keyed again. A route not yet in a collection, such as
-     * one Router::respond() returns, is keyed with its current name when it joins one.
-     */
-    private static int $nameChanges = 0;
-
-    /**
-     * Whether a RouteCollection holds this route in its name keys (by its name, or by its object hash
-     * when unnamed), so setName() must mark the name keys stale
-     *
-     * The flag stays set when the route leaves the collection, and a clone copies it: a later
-     * setName() then only makes the next prepareNamed() build the keys again.
-     */
-    private bool $isNameIndexed = false;
+    protected readonly ?string $name;
 
     /**
      * The regular expression pattern used for matching
@@ -177,7 +160,8 @@ class Route
      * @param string|string[]|null $method
      * @param string|null $namespace
      * @param string|null $name
-     * @throws InvalidArgumentException If the provided HTTP method is not valid, or the path is "!*"
+     * @throws InvalidArgumentException If the provided HTTP method is not valid, the path is "!*", or the
+     *                                  name is empty
      */
     public function __construct(
         callable $callback,
@@ -191,6 +175,11 @@ class Route
         $this->namespace = $namespace ?? '';
         $this->name = $name;
         $this->originalPath = $path ?? '';
+
+        // An empty name would key the route by '' in RouteCollection: leave the name out instead.
+        if ($name === '') {
+            throw new InvalidArgumentException('A route name cannot be empty: leave it out, or pass null.');
+        }
 
         // Validate the method (a string such as 'POST', or an array of them) against the HttpMethod enum.
         // Names are case-sensitive: 'get' throws InvalidArgumentException, like any invalid method.
@@ -265,50 +254,14 @@ class Route
     /**
      * Get the name
      *
+     * Final: RouteCollection keys a route by this name once, when the route joins it, so it must
+     * stay the name given to the constructor.
+     *
      * @return string|null
      */
-    public function getName(): ?string
+    final public function getName(): ?string
     {
         return $this->name;
-    }
-
-    /**
-     * Set the name
-     *
-     * An override must call parent::setName(), or RouteCollection::prepareNamed() keeps stale name keys.
-     *
-     * @param ?string $name
-     *
-     * @return static
-     */
-    public function setName(?string $name = null): static
-    {
-        $this->name = $name;
-        if ($this->isNameIndexed) {
-            self::$nameChanges++;
-        }
-        return $this;
-    }
-
-    /**
-     * How many times setName() ran on a route whose name a RouteCollection indexed
-     *
-     * @return int
-     */
-    public static function nameChanges(): int
-    {
-        return self::$nameChanges;
-    }
-
-    /**
-     * Mark the route as held in the name keys of a RouteCollection, so a later setName() marks them stale
-     *
-     * @internal Called by RouteCollection when it keys the route by its name, or by its object hash when unnamed
-     * @return void
-     */
-    public function markNameIndexed(): void
-    {
-        $this->isNameIndexed = true;
     }
 
     /**

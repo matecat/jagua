@@ -513,47 +513,6 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     /**
      * @throws InvalidArgumentException
      */
-    public function testRespondReturn(): void
-    {
-        $return_one = $this->router->respond(
-            callback: function () {
-                return 1337;
-            }
-        );
-        $return_two = $this->router->respond(
-            callback: function () {
-                return 'dog';
-            }
-        );
-
-        $this->router->dispatch(null, null, false);
-
-        $this->assertInstanceOf(Route::class, $return_one);
-        $this->assertInstanceOf(Route::class, $return_two);
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    public function testRespondReturnChaining(): void
-    {
-        $return_one = $this->router->respond(
-            callback: function () {
-                return 1337;
-            }
-        );
-        $return_two = $this->router->respond(
-            callback: function () {
-                return 1337;
-            }
-        )->path;
-
-        $this->assertSame($return_one->path, $return_two);
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
     public function testCatchallImplicit(): void
     {
         $this->expectOutputString('b');
@@ -2010,56 +1969,65 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $this->router->respond(
             path: '/dogs',
             callback: function () {
-            }
-        )->setName('dogs');
+            },
+            name: 'dogs'
+        );
 
         $this->router->respond(
             path: '/dogs/[i:dog_id]/collars',
             callback: function () {
-            }
-        )->setName('dog-collars');
+            },
+            name: 'dog-collars'
+        );
 
         $this->router->respond(
             path: '/dogs/[i:dog_id]/collars/[a:collar_slug]/?',
             callback: function () {
-            }
-        )->setName('dog-collar-details');
+            },
+            name: 'dog-collar-details'
+        );
 
         $this->router->respond(
             path: '/dog/foo',
             callback: function () {
-            }
-        )->setName('dog-foo');
+            },
+            name: 'dog-foo'
+        );
 
         $this->router->respond(
             path: '/dog/[i:dog_id]?',
             callback: function () {
-            }
-        )->setName('dog-optional-details');
+            },
+            name: 'dog-optional-details'
+        );
 
         $this->router->respond(
             path: '@/dog/regex',
             callback: function () {
-            }
-        )->setName('dog-regex');
+            },
+            name: 'dog-regex'
+        );
 
         $this->router->respond(
             path: '!@/dog/regex',
             callback: function () {
-            }
-        )->setName('dog-neg-regex');
+            },
+            name: 'dog-neg-regex'
+        );
 
         $this->router->respond(
             path: '@\.(json|csv)$',
             callback: function () {
-            }
-        )->setName('complex-regex');
+            },
+            name: 'complex-regex'
+        );
 
         $this->router->respond(
             path: '!@^/admin/',
             callback: function () {
-            }
-        )->setName('complex-neg-regex');
+            },
+            name: 'complex-neg-regex'
+        );
 
         $this->router->dispatch(
             MockRequestFactory::create('/', 'HEAD')
@@ -2915,17 +2883,19 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testRespondAcceptsHttpMethodCases(): void
     {
         $ran = [];
-        $single = $this->router->respond(HttpMethod::GET, '/', function () use (&$ran): void {
+        $this->router->respond(HttpMethod::GET, '/', function () use (&$ran): void {
             $ran[] = 'get';
         });
-        $list = $this->router->respond([HttpMethod::PUT, 'POST'], '/', function () use (&$ran): void {
+        $single = $this->lastRoute();
+        $this->router->respond([HttpMethod::PUT, 'POST'], '/', function () use (&$ran): void {
             $ran[] = 'put-post';
         });
+        $list = $this->lastRoute();
 
         $this->assertSame('GET', $single->method);
         $this->assertSame(['PUT', 'POST'], $list->method);

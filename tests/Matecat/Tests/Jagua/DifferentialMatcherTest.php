@@ -10,6 +10,7 @@ use JsonException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\Route;
+use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Tests\Support\Differential\ReferenceMatcher;
 use Matecat\Jagua\Tests\Support\Differential\RouteCorpus;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -190,6 +191,9 @@ final class DifferentialMatcherTest extends TestCase
     /**
      * Registers the table on a new Router, with no method and a no-op callback.
      *
+     * The routes come from a factory that records each one it builds: routes() is never called, so
+     * every match runs on a Router that holds only pending routes, as in production.
+     *
      * @param list<array{string, string}> $table
      *
      * @return array{Router, list<Route>}
@@ -198,11 +202,23 @@ final class DifferentialMatcherTest extends TestCase
      */
     private static function register(array $table): array
     {
-        $router = new Router();
-        $routes = [];
+        $factory = new class extends RouteFactory {
+            /** @var list<Route> */
+            public array $built = [];
+
+            public function build(
+                callable $callback,
+                ?string $path = Route::STAR_PATH,
+                string|array|null $method = null,
+                ?string $name = null
+            ): Route {
+                return $this->built[] = parent::build($callback, $path, $method, $name);
+            }
+        };
+        $router = new Router(routeFactory: $factory);
         foreach ($table as [$namespace, $path]) {
-            $register = static function (Router $k) use ($path, &$routes): void {
-                $routes[] = $k->respond(null, $path, static fn() => null);
+            $register = static function (Router $k) use ($path): void {
+                $k->respond(null, $path, static fn() => null);
             };
             if ($namespace === '') {
                 $register($router);
@@ -211,7 +227,7 @@ final class DifferentialMatcherTest extends TestCase
             }
         }
 
-        return [$router, $routes];
+        return [$router, $factory->built];
     }
 
     /**

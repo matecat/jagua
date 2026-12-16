@@ -202,7 +202,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
      */
     public function testTheRouteCallbackCanBeCalledWithoutTheRouter(): void
     {
-        $route = $this->router->respond('GET', '/named', [UserController::class, 'named']);
+        $this->router->respond('GET', '/named', [UserController::class, 'named']);
+        $route = $this->lastRoute();
 
         $this->assertSame('returned', ($route->callback)());
     }
@@ -213,7 +214,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     public function testACallWithoutTheRouterUsesTheFactoryOfTheRegisteringRouter(): void
     {
         $this->router->setLazyCallbackFactory(fn(string $class, string $method, array $args): string => 'registering');
-        $route = $this->router->respond('GET', '/named', [UserController::class, 'named']);
+        $this->router->respond('GET', '/named', [UserController::class, 'named']);
+        $route = $this->lastRoute();
 
         $this->assertSame('registering', ($route->callback)());
     }
@@ -225,7 +227,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
      */
     public function testALazyCallbackKeepsTheStrictTypesOfTheRouter(): void
     {
-        $route = $this->router->respond('GET', '/doubled', [UserController::class, 'doubled']);
+        $this->router->respond('GET', '/doubled', [UserController::class, 'doubled']);
+        $route = $this->lastRoute();
 
         $this->expectException(TypeError::class);
 
@@ -594,7 +597,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
      */
     public function testTheRouteCallbackOfALazyCallbackIsCallable(): void
     {
-        $route = $this->router->respond('GET', '/users', [UserController::class, 'list']);
+        $this->router->respond('GET', '/users', [UserController::class, 'list']);
+        $route = $this->lastRoute();
 
         $this->assertIsCallable($route->callback);
         $this->assertNotInstanceOf(AbstractResponse::class, $route->callback);
