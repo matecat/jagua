@@ -98,7 +98,6 @@ abstract class AbstractRouteFactory
      * @param callable $callback Callable callback method to execute on route match
      * @param string $path Route URI path to match
      * @param string|array<string>|null $method HTTP Method to match
-     * @param boolean $count_match Whether to count the route as a match when counting total matches
      * @param string|null $name The name of the route
      *
      * @return Route
@@ -107,7 +106,6 @@ abstract class AbstractRouteFactory
         callable $callback,
         string $path = '',
         string|array|null $method = null,
-        bool $count_match = true,
         ?string $name = null
     ): Route;
 }

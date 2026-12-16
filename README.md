@@ -269,10 +269,9 @@ next matching route with `$router->skipThis()`.
 Middleware is different: it runs on every request it matches, with that
 route, in registration order. Use it for logic shared by many routes, such
 as user authentication or view layouts. A negated route (the `!` operator,
-described just below) is middleware too. A negated route that runs counts as a
-match, so a negated guard such as `!/login` makes an unknown URI answer 200
-instead of 404; for a guard that keeps the 404, use `middleware()`. As a basic
-example, the following code will wrap other routes with a header and footer
+described just below) is middleware too. Middleware never answers the request:
+a URI that only middleware matches, `*` or negated, answers 404 after it ran.
+As a basic example, the following code will wrap other routes with a header and footer
 
 ```php
 $router->middleware(function ($request, $response, $service) { $service->render('header.phtml'); });

@@ -50,7 +50,7 @@ class RouteFactoryTest extends Tests\AbstractJaguaTestCase
         ?string $test_namespace = null,
         ?string $test_path = null,
         bool $test_paths_match = true,
-        bool $should_match = true
+        bool $is_middleware = false
     ): void {
         // Test data
         $test_path = is_string($test_path) ? $test_path : '/test';
@@ -69,7 +69,7 @@ class RouteFactoryTest extends Tests\AbstractJaguaTestCase
         $this->assertNull($route->getName());
         $this->assertSame($test_callable(), $route());
 
-        $this->assertSame($should_match, $route->countMatch);
+        $this->assertSame($is_middleware, $route->isMiddleware);
 
         if ($test_paths_match) {
             $this->assertStringContainsString($route->path, $test_path);
@@ -97,7 +97,7 @@ class RouteFactoryTest extends Tests\AbstractJaguaTestCase
         $test_namespace = '/users';
         $test_path = '*';
 
-        $this->testBuildBasic($test_namespace, $test_path, false, false);
+        $this->testBuildBasic($test_namespace, $test_path, false, true);
     }
 
     /**
@@ -120,7 +120,7 @@ class RouteFactoryTest extends Tests\AbstractJaguaTestCase
         $test_namespace = '/users';
         $test_path = '';
 
-        $this->testBuildBasic($test_namespace, $test_path, false, true);
+        $this->testBuildBasic($test_namespace, $test_path, false);
     }
 
     /**
@@ -154,7 +154,7 @@ class RouteFactoryTest extends Tests\AbstractJaguaTestCase
         // Test data
         $test_path = '!@/test';
 
-        $this->testBuildBasic(null, $test_path, false);
+        $this->testBuildBasic(null, $test_path, false, true);
     }
 
     /**
@@ -165,6 +165,6 @@ class RouteFactoryTest extends Tests\AbstractJaguaTestCase
         // Test data
         $test_path = '!@^/test';
 
-        $this->testBuildBasic(null, $test_path, false);
+        $this->testBuildBasic(null, $test_path, false, true);
     }
 }

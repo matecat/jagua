@@ -86,13 +86,6 @@ class Route
     public readonly string|array|null $method;
 
     /**
-     * Whether to count this route as a match when counting total matches
-     *
-     * @type boolean
-     */
-    public readonly bool $countMatch;
-
-    /**
      * The name of the route
      *
      * Mostly used for reverse routing
@@ -183,7 +176,6 @@ class Route
      * @param string|null $path
      * @param string|string[]|null $method
      * @param string|null $namespace
-     * @param bool|null $count_match
      * @param string|null $name
      * @throws InvalidArgumentException If the provided HTTP method is not valid, or the path is "!*"
      */
@@ -192,7 +184,6 @@ class Route
         ?string $path = self::STAR_PATH,
         string|array|null $method = null,
         ?string $namespace = '',
-        ?bool $count_match = true,
         ?string $name = null
     ) {
         // Initialize some properties (do not use setter and getter, for fast access use public readonly properties)
@@ -200,12 +191,6 @@ class Route
         $this->namespace = $namespace ?? '';
         $this->name = $name;
         $this->originalPath = $path ?? '';
-
-        // Determine whether there is a "countable" match condition for this route.
-        // Prefer an explicitly provided $count_match flag if set;
-        // otherwise, consider the given $path (or a STAR_PATH fallback) and
-        // set countMatch to true only when it is not the STAR_PATH.
-        $this->countMatch = $count_match ?? ($path ?? self::STAR_PATH) !== static::STAR_PATH;
 
         // Validate the method (a string such as 'POST', or an array of them) against the HttpMethod enum.
         // Names are case-sensitive: 'get' throws InvalidArgumentException, like any invalid method.

@@ -60,7 +60,6 @@ class RouteCollectionTest extends AbstractJaguaTestCase
             '/trevor/is/weird',
             'OPTIONS',
             null,
-            false,
             'trevor'
         );
 

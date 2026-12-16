@@ -34,7 +34,6 @@ class MiddlewareTest extends AbstractJaguaTestCase
         $this->assertSame('*', $route->originalPath);
         $this->assertNull($route->method);
         $this->assertTrue($route->isMiddleware);
-        $this->assertFalse($route->countMatch);
         $this->assertDispatch('mw|route', 200, '/r');
         $this->assertDispatch('mw|404', 404, '/nothing');
     }

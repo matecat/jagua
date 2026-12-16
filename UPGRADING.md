@@ -20,6 +20,21 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
 
 - `$route->callback` is a closure for every callback, not only for lazy callbacks, and a custom
   `AbstractRouteFactory::build()` gets that closure. A closure passed in stays the same object.
+- A negated route no longer answers the request. A URI that only negated routes match answers 404
+  after they ran, as with `*` middleware. Before, it answered 200. To answer such URIs, add a real
+  route, such as a catch-all `[*:path]` registered last.
+- `count_match` is gone. Drop the `$count_match` param from a custom `AbstractRouteFactory::build()`
+  and from every `new Route(...)` call: `$name` is now the fifth param. Read `!$route->isMiddleware`
+  where you read `$route->countMatch`. Middleware is a route whose path is `*` or negated; for
+  middleware limited to a path prefix, register `middleware()` inside `with()`:
+
+  ```php
+  // 4.1.x
+  new Route($callback, '/users', 'GET', '', true, 'users');
+
+  // 4.2.0
+  new Route($callback, '/users', 'GET', '', 'users');
+  ```
 
 ## 4.0.x to 4.1.0
 

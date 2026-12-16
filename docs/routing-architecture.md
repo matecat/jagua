@@ -63,7 +63,7 @@ $router->respond('GET', '/users/new', function () { echo 'new-form|'; });
 $router->middleware(function () { echo 'after'; });
 ```
 
-`GET /users/new` prints `before|profile|after`. The later plain route does not run and does not set its named params. `skipThis()` in a plain route means "this route does not answer": the next plain route whose path and method match runs. `skipThis()` in middleware does not use up the one plain route of the request. Middleware with path `*` alone is no match (404); a negated route that runs counts as a match (200). A route built with `count_match` false (custom route factory) runs like middleware.
+`GET /users/new` prints `before|profile|after`. The later plain route does not run and does not set its named params. `skipThis()` in a plain route means "this route does not answer": the next plain route whose path and method match runs. `skipThis()` in middleware does not use up the one plain route of the request. Middleware never answers the request: a URI that only middleware matches, `*` or negated, answers 404 after it ran.
 
 ### Key Optimizations in v3
 
@@ -179,7 +179,7 @@ These are past measurements, taken before 4.0.0 removed `RadixRouteIndex` (the 3
 
 The `Route` class was heavily refactored from v2:
 
-- **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$countMatch`, `$isNegated`, `$isCustomRegex`, `$isNegatedCustomRegex`, `$isDynamic`, `$isNamespaceCatchAll`, `$isMiddleware`
+- **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$isNegated`, `$isCustomRegex`, `$isNegatedCustomRegex`, `$isDynamic`, `$isNamespaceCatchAll`, `$isMiddleware`
 - **No match state on the route**: `Router::dispatch()` keeps the captured params per dispatch call, keyed by the ordinal the route index gives every route. 4.0.0 removed `Route::setRouteMatchedAgainstUri()`, `getRegexMatchingParams()`, `routeMatchedAgainstUri()` and `Route::$hash`: the per-URI state they stored was never reset, so it leaked from one dispatch to the next.
 - **Method validation via enum**: `HttpMethod::tryFrom()` validates at construction, not dispatch
 - **Construction-time path analysis**: `$isDynamic`, `$isCustomRegex`, `$isNegated` all computed once, checked cheaply at dispatch

@@ -7,8 +7,6 @@ namespace Matecat\Jagua\Tests;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
-use Matecat\Jagua\Routes\Route;
-use Matecat\Jagua\Routes\RouteFactory;
 use Throwable;
 
 /**
@@ -220,8 +218,8 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
     }
 
     /**
-     * A negated route is middleware: it runs with the first matching route, and it counts as a
-     * match, so a URI that only a negated route matches answers 200.
+     * A negated route is middleware: it runs with the first matching route, but it does not answer
+     * the request, so a URI that only a negated route matches answers 404, as with a "*" route.
      *
      * @throws Throwable
      */
@@ -243,7 +241,7 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
 
         $this->assertDispatch('not-admin|not-admin-regex|home', 200, '/home');
         $this->assertDispatch('admin', 200, '/admin');
-        $this->assertDispatch('not-admin|not-admin-regex|', 200, '/other');
+        $this->assertDispatch('not-admin|not-admin-regex|404', 404, '/other');
     }
 
     /**
@@ -389,39 +387,5 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
         $this->assertDispatch('health', 200, '/health');
         $this->assertDispatch('slash-star', 200, '/*');
         $this->assertDispatch('404', 404, '/other');
-    }
-
-    /**
-     * A route that does not count as a match (count_match false, from a custom route factory)
-     * runs like middleware: it does not take the place of the route that answers.
-     *
-     * @throws Throwable
-     */
-    public function testARouteThatDoesNotCountRunsWithoutTakingThePlaceOfTheRouteThatAnswers(): void
-    {
-        $factory = new class extends RouteFactory {
-            public function build(
-                callable $callback,
-                ?string $path = Route::STAR_PATH,
-                string|array|null $method = null,
-                bool $count_match = true,
-                ?string $name = null
-            ): Route {
-                return new Route($callback, $path, $method, $this->namespace, $path !== '/[:page]', $name);
-            }
-        };
-        $this->router = new Router(routeFactory: $factory);
-        $this->router->respond('GET', '/[:page]', function (): void {
-            echo 'log;';
-        });
-        $this->router->respond('GET', '/log', function (): void {
-            echo 'answer;';
-        });
-        $this->router->respond('GET', '/log', function (): void {
-            echo 'second;';
-        });
-        $this->registerHttpErrorEcho();
-
-        $this->assertDispatch('log;answer;', 200, '/log');
     }
 }

@@ -570,10 +570,8 @@ class Router
 
                 foreach ($routes as $ordinal => $route) {
                     // The route matched both path (negation already applied) and method in this dispatch.
-                    // Middleware, and a route that does not count as a match, always runs; of the other
-                    // routes, only the first one runs.
-                    $runsAlways = $route->isMiddleware || !$route->countMatch;
-                    if (isset($matchedParams[$ordinal]) && ($runsAlways || !$routeRan)) {
+                    // Middleware always runs; of the other routes, only the first one runs.
+                    if (isset($matchedParams[$ordinal]) && ($route->isMiddleware || !$routeRan)) {
                         // If the pattern captured params, decode per RFC 3986 and merge into request.
                         if (!empty($matchedParams[$ordinal])) {
                             // RFC 3986: decode percent-encoded octets without converting '+' to space.
@@ -610,16 +608,15 @@ class Router
                             }
                         }
 
-                        // The callback returned without skipThis(): this request has its route.
-                        if (!$runsAlways) {
+                        // The callback returned without skipThis(): this request has its route. Middleware
+                        // ("*" or negated) never answers the request, so it is not a match: alone it gives 404.
+                        if (!$route->isMiddleware) {
                             $routeRan = true;
+                            $matched->addRoute($route);
                         }
-
-                        // Record this route as matched unless it's the catch-all '*'.
-                        $route->countMatch && $matched->addRoute($route);
                     }
 
-                    if ($route->countMatch ^ $route->isNegated) {
+                    if (!$route->isMiddleware) {
                         // Aggregate all methods from regex-matching routes into $matchedMethods.
                         // This is useful for reporting which methods are allowed when no exact method match is found.
                         $merged = array_merge($matchedMethods, (array)$route->method);

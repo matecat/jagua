@@ -8,6 +8,8 @@
 
 ### Behavior changes
 
+- A negated route (`!/admin`, `!@^/admin`) no longer answers the request. It still runs as middleware, but a URI that only negated routes match now answers 404, as a URI that only `*` middleware matches does. Before, it answered 200. See UPGRADING.
+- The `count_match` option is gone. `Route::__construct()` and `AbstractRouteFactory::build()` lose their `$count_match` param, so `$name` moves up one place in `Route::__construct()`, and `Route::$countMatch` is removed: read `!$route->isMiddleware` instead. Only middleware (path `*` or negated) runs on every request it matches. Before, a custom route factory could build a route with another path that ran like middleware. See UPGRADING.
 - A `Router` subclass that registers one of its protected or private methods as `[$this, 'method']` or `'Class::method'` gets `InvalidCallableException`. Pass `$this->method(...)` instead. See UPGRADING.
 - `$route->callback` is a closure for every callback, and a custom `AbstractRouteFactory::build()` gets that closure. A closure passed in stays the same object.
 

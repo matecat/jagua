@@ -107,7 +107,8 @@ class MutationCoverageTest extends AbstractJaguaTestCase
         $this->registerHttpErrorEcho();
 
         $this->assertSame('404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/users/5')));
-        $this->assertSame('not-user', $this->dispatchAndReturnOutput(MockRequestFactory::create('/other')));
+        // A negated route alone does not answer the request
+        $this->assertSame('not-user404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/other')));
     }
 
     /**
@@ -146,12 +147,12 @@ class MutationCoverageTest extends AbstractJaguaTestCase
 
         // "@^..." anchors right after the namespace
         $this->assertSame('anchored;not-foo;', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/posts')));
-        $this->assertSame('not-foo;', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/a/posts')));
+        $this->assertSame('not-foo;404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/a/posts')));
         // "@/..." may appear deeper, but the leading "/" of the pattern is kept
         $this->assertSame('floating;not-foo;', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/a/tags')));
-        $this->assertSame('not-foo;', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/atags')));
-        // "!@/foo" keeps its leading "/" too: "/ns/xfoo" does not match, so the route fires
-        $this->assertSame('not-foo;', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/xfoo')));
+        $this->assertSame('not-foo;404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/atags')));
+        // "!@/foo" keeps its leading "/" too: "/ns/xfoo" does not match, so the route fires (alone: 404)
+        $this->assertSame('not-foo;404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/xfoo')));
         $this->assertSame('404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/foo')));
     }
 

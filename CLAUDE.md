@@ -94,7 +94,7 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 3. Static routes use `===`; dynamic routes compile regex lazily via `Route::getCompiledRegex()` and `preg_match`
 4. Method checked only after the path matched (`RouteMatcher::matchesMethod()`, HEAD inherits GET handlers);
    a path match with another method gives 405 with `Allow`
-5. Of the routes whose path and method match, every middleware runs (`Route::$isMiddleware`: path `*`, also in a namespace, or negated), as does every route a custom factory built with `count_match` false, and only the first of the other routes; `skipThis()` hands the request to the next one.
+5. Of the routes whose path and method match, every middleware runs (`Route::$isMiddleware`: path `*`, also in a namespace, or negated), and only the first of the other routes; middleware alone gives 404; `skipThis()` hands the request to the next one.
 
 ### Key Classes
 
