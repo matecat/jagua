@@ -564,8 +564,8 @@ class RouteCollectionTest extends AbstractJaguaTestCase
     }
 
     /**
-     * cloneEmpty() gives a collection with no name keys built, as Router::dispatch() uses for the matched
-     * routes: addRoute() keys a route by its hash there and never indexes it by its name.
+     * cloneEmpty() gives a collection with no name keys built: addRoute() keys a route by its hash there
+     * and never indexes it by its name.
      *
      * @throws DuplicateRouteNameException
      * @throws InvalidArgumentException

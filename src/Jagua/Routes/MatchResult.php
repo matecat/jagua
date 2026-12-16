@@ -14,7 +14,8 @@ namespace Matecat\Jagua\Routes;
  * The routes that match one request, as Router::match() finds them
  *
  * Router::dispatch() runs every route in $middleware first, then the first route of $routes that has
- * params: inRunOrder() gives that order. A consumer that runs the routes itself follows the same rule.
+ * params; skipThis() hands over to the next one. inRunOrder() gives that order. A consumer that runs
+ * the routes itself follows the same rule.
  *
  * Example: with "*" (ordinal 0), "GET /users/[i:id]" (1) and "POST /users/[i:id]" (2), a request
  * "GET /users/7" gives $middleware [0 => "*"], $routes [1 => GET route, 2 => POST route] and

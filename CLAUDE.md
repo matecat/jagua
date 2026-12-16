@@ -87,23 +87,25 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 
 ### Core Dispatch Pipeline
 
-`Router::dispatch()` → `RouteMatcher::match()`:
+`Router::dispatch()` → `Router::match()` → `RouteMatcher::match()`:
 
 1. `findPossibleRoutes($uri)` on the index, `FilterRefineRouteIndex`: every route whose path can match (one `preg_grep()`), in registration order.
 2. `getMiddleware()` (path `*`, also in a namespace, and negated routes) and `getRegexRoutes()` (custom regex) on the index; always checked
 3. Static routes use `===`; dynamic routes compile regex lazily via `Route::getCompiledRegex()` and `preg_match`
 4. Method checked only after the path matched (`RouteMatcher::matchesMethod()`, HEAD inherits GET handlers);
-   a path match with another method gives 405 with `Allow`
+   a path match with another method gives 405 with `Allow`, thrown as `HttpException::methodNotAllowed()`
+   (`getAllowedMethods()`)
 5. `RouteMatcher::match()` returns a `MatchResult`: the middleware whose path and method match, the other routes whose path matches, and the params. Every middleware runs first (`Route::$isMiddleware`: path `*`, also in a namespace, or negated), then only the first of the other routes whose path and method match; middleware alone gives 404; `skipThis()` hands the request to the next one. `Router::match()` exposes the same result without running anything.
 
 ### Key Classes
 
 | Class | Role |
 |---|---|
-| `Router` | Main router: `respond()` registers routes, `middleware()` registers `*` routes, `dispatch()` runs them |
+| `Router` | Main router: `respond()` registers routes, `middleware()` registers `*` routes, `match()` finds the routes of a request, `dispatch()` runs them. Callbacks get `($request, $response, $service, $app, $router)`; an `onHttpError()` callable gets `($code, $router, $http_exception)` |
 | `Dispatch\DispatchOutput` | Internal: the output buffers of one `dispatch()` and the `DISPATCH_*` capture modes |
 | `Callback\CallableResolver` | Internal: the default lazy callback factory, and the check that a callable is public |
-| `Routes\RouteMatcher` | Internal: owns the route index; `match()` keeps the routes whose path matches, with the params of those whose method matches too |
+| `Routes\RouteMatcher` | Internal: owns the route index; `match()` returns a `MatchResult` with the routes whose path matches, and the params of those whose method matches too |
+| `Routes\MatchResult` | Public result of `Router::match()`: `$middleware`, `$routes`, `$params`, keyed by registration ordinal; `inRunOrder()` puts the middleware first |
 | `FilterRefineRouteIndex` | The route index (4.0.0): stores route paths; one `preg_grep()` per dispatch keeps the candidates |
 | `Route` | Immutable (`readonly` props): path, method, callback, flags (`$isDynamic`, `$isCustomRegex`, `$isNegated`, `$isMiddleware`) computed at construction |
 | `RouteRegexCompiler` | Static utility — compiles route path syntax to regex |

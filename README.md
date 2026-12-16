@@ -157,6 +157,21 @@ $router->respond('POST', '/users/[i:id]/edit', function ($request, $response, $s
 <title><?php echo $this->escape($this->title) ?></title>
 ```
 
+*Example 6* - HTTP errors
+
+```php
+use Matecat\Jagua\Exceptions\HttpExceptionInterface;
+use Matecat\Jagua\Router;
+
+// Answer a 404 or a 405 with JSON. On a 405 the Allow header is already set.
+$router->onHttpError(function (int $code, Router $router, HttpExceptionInterface $e) {
+    $router->response()->json([
+        'error' => $code,
+        'allowed' => $e->getAllowedMethods(), // e.g. ['GET', 'POST'] on a 405, [] otherwise
+    ]);
+});
+```
+
 ## Route namespaces
 
 ```php
@@ -350,10 +365,9 @@ as a closure from inside the class: `$this->handler(...)`.
 
 `setLazyCallbackFactory()` decides how the lazy callbacks are built and called. The factory gets the
 class, the method and the callback arguments (`$request`, `$response`, `$service`, `$app`,
-`$router`, `$matched`, `$methodsMatched`), and what it returns is handled like the return value of
-a callback. It is read when the route runs, so you can set it before or after the routes, and
-`setLazyCallbackFactory(null)` restores the default. A factory that is a method must be public, or
-taken by `__call()` or `__callStatic()`. A method that `Router` code could call, such as a protected
+`$router`), and what it returns is handled like the return value of a callback. It is read when the
+route runs, so you can set it before or after the routes, and `setLazyCallbackFactory(null)` restores
+the default. A factory that is a method must be public, or taken by `__call()` or `__callStatic()`. A method that `Router` code could call, such as a protected
 method of a `Router` subclass, throws `InvalidCallableException`; any other method that is not public
 fails the `?callable` parameter type, and PHP throws `TypeError`.
 
@@ -427,14 +441,15 @@ $router->
     service()                                       // Return the service provider
     app()                                           // Return the app
     onError($callback)                              // Handle an exception: callback($router, $message, $exception_class, $exception)
-    onHttpError($callback)                          // Handle an HTTP error: callback($code, $router, $matched, $methods_matched, $http_exception)
+    onHttpError($callback)                          // Handle an HTTP error: callback($code, $router, $http_exception)
     afterDispatch($callback)                        // Run a callback after the dispatch: callback($router)
     skipThis()                                      // Hand the request to the next matching route
     skipRemaining()                                 // Run no more routes for this request
     abort($code = null)                             // Stop the dispatch; with $code, answer with that HTTP error
 
 // Route callbacks receive, in order:
-//     $request, $response, $service, $app, $router, $matched (RouteCollection), $methods_matched (string[])
+//     $request, $response, $service, $app, $router
+// A Route passed to onHttpError() gets the same args, and no exception. On a 405 the Allow header is set.
 // dispatch() capture modes, for the route output (echo):
 //     Router::DISPATCH_NO_CAPTURE (default; same as PREPEND), DISPATCH_CAPTURE_AND_RETURN,
 //     DISPATCH_CAPTURE_AND_REPLACE, DISPATCH_CAPTURE_AND_PREPEND, DISPATCH_CAPTURE_AND_APPEND

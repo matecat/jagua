@@ -16,7 +16,6 @@ use Closure;
 use Exception;
 use InvalidArgumentException;
 use Matecat\Jagua\App;
-use Matecat\Jagua\DataCollection\DataCollection;
 use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
 use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
@@ -462,8 +461,6 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $expected_arguments = [
             'code' => null,
             'router' => null,
-            'matched' => null,
-            'methods_matched' => null,
         ];
 
         $this->router->onHttpError(
@@ -473,9 +470,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
                     Response $response,
                     ServiceProvider $serviceProvider,
                     App $app,
-                    Router $router,
-                    DataCollection $matched,
-                    array $methods_matched
+                    Router $router
                 ) use (
                     &$num_of_args,
                     &$expected_arguments
@@ -484,8 +479,6 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
                     $num_of_args = func_num_args();
                     $expected_arguments['code'] = $response->code();
                     $expected_arguments['router'] = $router;
-                    $expected_arguments['matched'] = $matched;
-                    $expected_arguments['methods_matched'] = $methods_matched;
                     $router->response()->body($expected_arguments['code'] . ' error');
                 }
             )
@@ -498,13 +491,11 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             $this->router->response()->body()
         );
 
-        $this->assertEquals(7, $num_of_args);
-        $this->assertEquals(4, count($expected_arguments));
+        // A Route handler gets the route callback args, and no more
+        $this->assertSame(5, $num_of_args);
 
         $this->assertTrue(is_int($expected_arguments['code']));
         $this->assertInstanceOf(Router::class, $expected_arguments['router']);
-        $this->assertInstanceOf(RouteCollection::class, $expected_arguments['matched']);
-        $this->assertTrue(is_array($expected_arguments['methods_matched']));
 
         $this->assertSame($expected_arguments['router'], $this->router);
     }
@@ -520,19 +511,15 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $expected_arguments = [
             'code' => null,
             'router' => null,
-            'matched' => null,
-            'methods_matched' => null,
             'exception' => null,
         ];
 
         $this->router->onHttpError(
-            function ($code, $router, $matched, $methods_matched, $exception) use (&$num_of_args, &$expected_arguments) {
+            function ($code, $router, $exception) use (&$num_of_args, &$expected_arguments) {
                 // Keep track of our arguments
                 $num_of_args = func_num_args();
                 $expected_arguments['code'] = $code;
                 $expected_arguments['router'] = $router;
-                $expected_arguments['matched'] = $matched;
-                $expected_arguments['methods_matched'] = $methods_matched;
                 $expected_arguments['exception'] = $exception;
 
                 $router->response()->body($code . ' error');
@@ -550,8 +537,6 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->assertTrue(is_int($expected_arguments['code']));
         $this->assertInstanceOf(Router::class, $expected_arguments['router']);
-        $this->assertInstanceOf(RouteCollection::class, $expected_arguments['matched']);
-        $this->assertTrue(is_array($expected_arguments['methods_matched']));
         $this->assertInstanceOf(HttpExceptionInterface::class, $expected_arguments['exception']);
 
         $this->assertSame($expected_arguments['router'], $this->router);
@@ -564,8 +549,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     {
         $this->router->onHttpError('test_num_args_wrapper');
 
+        // A callable gets ($code, $router, $http_exception)
         $this->assertSame(
-            '5',
+            '3',
             $this->dispatchAndReturnOutput()
         );
     }

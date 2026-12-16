@@ -15,7 +15,7 @@ use Matecat\Jagua\HttpMethod;
 use RuntimeException;
 
 /**
- * Finds the routes that match each Router::dispatch() call
+ * Finds the routes that match a URI, for Router::match() (which Router::dispatch() calls)
  *
  * addRoute() puts a route in the route index. match() keeps the middleware whose path and method match,
  * asks the index for the routes whose path can match the URI, adds the custom-regex routes, and keeps

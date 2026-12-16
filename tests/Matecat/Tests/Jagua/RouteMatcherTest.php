@@ -175,7 +175,8 @@ class RouteMatcherTest extends TestCase
 
         $this->assertSame([0 => $star, 2 => $negated], $result->middleware);
         $this->assertSame([1 => $get, 3 => $post], $result->routes);
-        $this->assertSame([0 => [], 2 => [], 1 => []], $result->params);
+        // $params is a lookup by ordinal: its key order is not part of the contract
+        $this->assertEquals([0 => [], 1 => [], 2 => []], $result->params);
     }
 
     /**

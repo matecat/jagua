@@ -9,19 +9,23 @@
 ### Features
 
 - `Router::match(string $uri, string $method): MatchResult` finds the routes of a request and runs none of them. The new `Matecat\Jagua\Routes\MatchResult` holds the middleware whose path and method match, the other routes whose path matches, and the params of every route whose path and method match, each keyed by registration ordinal. A URI with a NUL byte throws `HttpException` 400, as in `dispatch()`.
+- `HttpException::methodNotAllowed(array $allowedMethods)` builds a 405 that carries the methods the URI allows, and `getAllowedMethods()`, on `HttpExceptionInterface`, returns them. On a 405 the router throws such an exception, so an `onHttpError()` callable reads the methods from it. Any other `HttpException` allows no method.
 
 ### Behavior changes
 
 - Middleware (path `*`, global or inside `with()`, or negated) runs before every other route, wherever it is registered. Among middleware, the registration order holds. Before, middleware ran in registration order with the routes, so middleware registered after the routes ran after the route. To run code after the route, use `afterDispatch()`. See UPGRADING.
+- Route callbacks, middleware, lazy callbacks and an `onHttpError()` `Route` get five args: `$request`, `$response`, `$service`, `$app`, `$router`. The `$matched` and `$methods_matched` args are gone. With middleware first, `$matched` was always empty, and `$methods_matched` held only the methods of the routes on the same path registered before the running one, which did not run. A route that read `$methods_matched` reads the routes of the request from `$router->match($uri, $method)`. An `onHttpError()` callable gets `($code, $router, $http_exception)` instead of `($code, $router, $matched, $methods_matched, $http_exception)`; on a 405 read `$http_exception->getAllowedMethods()`. See UPGRADING.
+- `HttpExceptionInterface` declares `getAllowedMethods(): array`. A class that implements it must add the method: return `[]` when the error has no allowed methods.
 - A negated route (`!/admin`, `!@^/admin`) no longer answers the request. It still runs as middleware, but a URI that only negated routes match now answers 404, as a URI that only `*` middleware matches does. Before, it answered 200. See UPGRADING.
 - The `count_match` option is gone. `Route::__construct()` and `AbstractRouteFactory::build()` lose their `$count_match` param, so `$name` moves up one place in `Route::__construct()`, and `Route::$countMatch` is removed: read `!$route->isMiddleware` instead. Only middleware (path `*` or negated) runs on every request it matches. Before, a custom route factory could build a route with another path that ran like middleware. See UPGRADING.
 - A `Router` subclass that registers one of its protected or private methods as `[$this, 'method']` or `'Class::method'` gets `InvalidCallableException`. Pass `$this->method(...)` instead. See UPGRADING.
 - `$route->callback` is a closure for every callback, and a custom `AbstractRouteFactory::build()` gets that closure. A closure passed in stays the same object.
+- `FilterRefineRouteIndex::getCatchAllRoute()` is replaced by `getMiddleware()` and `getRegexRoutes()`.
 
 ### Internal
 
 - `Router` private logic moves into internal collaborator classes (#10). The public API and the behavior do not change. The output buffers of a dispatch, and what each `DISPATCH_*` mode does with them, are in `Matecat\Jagua\Dispatch\DispatchOutput`. The default lazy callback factory, and the check that a callable is public, are in `Matecat\Jagua\Callback\CallableResolver`. The route index, and the search for the routes that match a request, are in `Matecat\Jagua\Routes\RouteMatcher`.
-- `FilterRefineRouteIndex::getCatchAllRoute()` is replaced by `getMiddleware()` and `getRegexRoutes()`, and `RouteMatcher::match()` returns a `MatchResult` instead of filling an array passed by reference. Both classes are internal.
+- `RouteMatcher::match()` returns a `MatchResult` instead of filling an array passed by reference.
 
 ## 4.1.1 (2026-12-14)
 

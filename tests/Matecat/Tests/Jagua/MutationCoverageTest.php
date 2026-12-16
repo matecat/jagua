@@ -150,7 +150,10 @@ class MutationCoverageTest extends AbstractJaguaTestCase
         $this->assertSame('not-foo;anchored;', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/posts')));
         $this->assertSame('not-foo;404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/a/posts')));
         // "@/..." may appear deeper, but the leading "/" of the pattern is kept
-        $this->assertSame('not-foo;floating;', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/a/tags')));
+        $this->assertSame(
+            'not-foo;floating;',
+            $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/a/tags'))
+        );
         $this->assertSame('not-foo;404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/atags')));
         // "!@/foo" keeps its leading "/" too: "/ns/xfoo" does not match, so the route fires (alone: 404)
         $this->assertSame('not-foo;404', $this->dispatchAndReturnOutput(MockRequestFactory::create('/ns/xfoo')));

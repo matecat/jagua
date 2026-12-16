@@ -33,6 +33,33 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   ```
 
   `afterDispatch()` callbacks also run on a 404 or a 405, after the error handlers.
+
+  Two more effects of the new order:
+
+  - Middleware no longer sees the params a route captured, or what the route wrote to the response.
+    Code that reads them, such as an output filter or a header that depends on the body, moves to
+    `afterDispatch()`.
+  - `skipRemaining()` in a route no longer stops middleware registered after it: that middleware has
+    already run. `skipRemaining()` in middleware stops every route, wherever the route is registered.
+
+- Route callbacks, middleware, lazy callbacks and a `Route` passed to `onHttpError()` get five args.
+  `$matched` and `$methods_matched` are gone. An `onHttpError()` callable gets the exception third,
+  and on a 405 it holds the methods the URI allows:
+
+  ```php
+  // 4.1.x
+  $router->onHttpError(function ($code, $router, $matched, $methods_matched, $exception) {
+      $router->response()->json(['allowed' => $methods_matched]);
+  });
+
+  // 4.2.0
+  $router->onHttpError(function ($code, $router, $exception) {
+      $router->response()->json(['allowed' => $exception->getAllowedMethods()]);
+  });
+  ```
+
+  `getAllowedMethods()` is on `HttpExceptionInterface`; it returns `[]` for any HTTP error but a 405
+  the router built. The `Allow` header of a 405 is set before the handlers run, as before.
 - A negated route no longer answers the request. A URI that only negated routes match answers 404
   after they ran, as with `*` middleware. Before, it answered 200. To answer such URIs, add a real
   route, such as a catch-all `[*:path]` registered last.

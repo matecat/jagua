@@ -358,7 +358,7 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     /**
      * @throws Throwable
      */
-    public function testTheFactoryGetsTheClassTheMethodAndTheSevenCallbackArgs(): void
+    public function testTheFactoryGetsTheClassTheMethodAndTheFiveCallbackArgs(): void
     {
         $calls = [];
         $this->setRecordingFactory($calls);
@@ -370,14 +370,12 @@ class LazyCallbackTest extends AbstractJaguaTestCase
         [$class, $method, $args] = $calls[0];
         $this->assertSame(UserController::class, $class);
         $this->assertSame('show', $method);
-        $this->assertCount(7, $args);
+        $this->assertCount(5, $args);
         $this->assertInstanceOf(Request::class, $args[0]);
         $this->assertSame($this->router->response(), $args[1]);
         $this->assertSame($this->router->service(), $args[2]);
         $this->assertSame($this->router->app(), $args[3]);
         $this->assertSame($this->router, $args[4]);
-        $this->assertInstanceOf(RouteCollection::class, $args[5]);
-        $this->assertIsArray($args[6]);
         $this->assertSame(0, UserController::$instances);
     }
 

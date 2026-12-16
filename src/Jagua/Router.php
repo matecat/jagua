@@ -26,10 +26,10 @@ use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
+use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Routes\RouteMatcher;
-use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Closure;
 use InvalidArgumentException;
@@ -413,10 +413,10 @@ class Router
     /**
      * Set how the lazy callbacks, [SomeClass::class, 'method'], are built and called
      *
-     * The factory gets the class, the method and the seven callback args ($request, $response,
-     * $service, $app, $router, $matched, $methodsMatched), and what it returns is handled as the
-     * return value of a route callback. It is read when the route runs, so it can be set before
-     * or after the routes. Null restores the default: a static method is called as it is,
+     * The factory gets the class, the method and the five callback args ($request, $response,
+     * $service, $app, $router), and what it returns is handled as the return value of a route
+     * callback. It is read when the route runs, so it can be set before or after the routes.
+     * Null restores the default: a static method is called as it is,
      * otherwise the class is built with no constructor args and the method gets the callback args.
      *
      * <code>
@@ -576,8 +576,9 @@ class Router
 
             // Set up some variables for matching
             $routeRan = false;
-            $matched = $this->routes->cloneEmpty(); // Get a clone of the route's collection, as it may have been injected
-            $matchedMethods = [];
+            // The methods of the routes whose path matches, as keys: the Allow header of a 405
+            /** @var array<string, true> $allowedMethods */
+            $allowedMethods = [];
 
             // Start output buffering
             $this->dispatchOutput = DispatchOutput::start();
@@ -592,8 +593,9 @@ class Router
                 // The middleware runs first, then the other routes.
                 foreach ($result->inRunOrder() as $ordinal => $route) {
                     // The route matched both path (negation already applied) and method in this dispatch.
-                    // Middleware always runs; of the other routes, only the first one runs.
-                    if (isset($matchedParams[$ordinal]) && ($route->isMiddleware || !$routeRan)) {
+                    // Middleware always runs; of the other routes, only the first one runs (the loop
+                    // stops after it).
+                    if (isset($matchedParams[$ordinal])) {
                         // If the pattern captured params, decode per RFC 3986 and merge into request.
                         if (!empty($matchedParams[$ordinal])) {
                             // RFC 3986: decode percent-encoded octets without converting '+' to space.
@@ -614,7 +616,7 @@ class Router
 
                         try {
                             // Execute the route callback/middleware chain.
-                            $this->handleRouteCallback($route, $matched, $matchedMethods);
+                            $this->handleRouteCallback($route);
                         } catch (DispatchHaltedException $e) {
                             // Control-flow exceptions to alter dispatch:
                             switch ($e->getCode()) {
@@ -630,31 +632,32 @@ class Router
                             }
                         }
 
-                        // The callback returned without skipThis(): this request has its route. Middleware
-                        // ("*" or negated) never answers the request, so it is not a match: alone it gives 404.
+                        // The callback returned without skipThis(): this request has its route, and no later
+                        // route runs. Middleware ("*" or negated) never answers the request: alone it gives 404.
                         if (!$route->isMiddleware) {
                             $routeRan = true;
-                            $matched->addRoute($route);
+                            break;
                         }
                     }
 
                     if (!$route->isMiddleware) {
-                        // Aggregate all methods from regex-matching routes into $matchedMethods.
-                        // This is useful for reporting which methods are allowed when no exact method match is found.
-                        $merged = array_merge($matchedMethods, (array)$route->method);
-                        $matchedMethods = array_values(array_unique(array_filter($merged)));
+                        // The methods of the path-matching routes that did not skipThis(), for a 405
+                        foreach ((array)$route->method as $method) {
+                            $allowedMethods[$method] = true;
+                        }
                     }
                 }
 
                 // Handle our 404/405 conditions. A chunked response has answered the request already
                 // (its status line may be on the wire, and it is locked), so it gets neither.
-                if ($matched->isEmpty() && !$this->response->isChunked()) {
-                    if (count($matchedMethods) > 0) {
+                if (!$routeRan && !$this->response->isChunked()) {
+                    if ($allowedMethods) {
+                        $allowed = array_keys($allowedMethods);
                         // Add our methods to our allowed headers
-                        $this->response->header('Allow', implode(', ', $matchedMethods));
+                        $this->response->header('Allow', implode(', ', $allowed));
 
                         if ($requestMethod != HttpMethod::OPTIONS->name) {
-                            throw HttpException::createFromCode(405);
+                            throw HttpException::methodNotAllowed($allowed);
                         }
                     } else {
                         throw HttpException::createFromCode(404);
@@ -663,7 +666,7 @@ class Router
             } catch (HttpExceptionInterface $e) {
                 try {
                     // Call our http error handlers
-                    $this->httpError($e, $matched, $matchedMethods);
+                    $this->httpError($e);
                 } catch (Throwable $handlerError) {
                     // A handler that throws goes to the error handlers, as a route that throws does
                     $this->error($handlerError);
@@ -754,14 +757,12 @@ class Router
      * to keep the "dispatch()" method DRY
      *
      * @param Route $route
-     * @param RouteCollection $matched
-     * @param string[] $methods_matched
      *
      * @return void
      * @throws Throwable What the callback throws, or LockedResponseException if it returns another
      *                   response after the current one was chunked
      */
-    private function handleRouteCallback(Route $route, RouteCollection $matched, array $methods_matched): void
+    private function handleRouteCallback(Route $route): void
     {
         // Handle the callback
         $returned = call_user_func(
@@ -770,9 +771,7 @@ class Router
             $this->response,
             $this->service,
             $this->app,
-            $this, // Pass the Router instance
-            $matched,
-            $methods_matched
+            $this // Pass the Router instance
         );
 
         if ($returned instanceof AbstractResponse) {
@@ -874,6 +873,10 @@ class Router
     /**
      * Adds an HTTP error callback to the stack of HTTP error handlers
      *
+     * A callable gets ($code, $router, $http_exception); on a 405 built by the router,
+     * $http_exception->getAllowedMethods() lists the methods the URI allows. A Route gets the
+     * route callback args.
+     *
      * @param callable $callback The callable function to execute in the error handling chain
      *
      * @return void
@@ -892,26 +895,21 @@ class Router
      * Handles an HTTP error exception through our HTTP error callbacks
      *
      * @param HttpExceptionInterface $http_exception The exception that occurred
-     * @param RouteCollection $matched The collection of routes that were matched in dispatch
-     * @param string[] $methods_matched The HTTP methods that were matched in dispatch
      *
      * @return void
      * @throws LockedResponseException|Throwable
      */
-    private function httpError(
-        HttpExceptionInterface $http_exception,
-        RouteCollection $matched,
-        array $methods_matched
-    ): void {
+    private function httpError(HttpExceptionInterface $http_exception): void
+    {
         if (!$this->response->isLocked()) {
             $this->response->code($http_exception->getCode());
         }
 
         foreach ($this->httpErrorCallbacks as $callback) {
             if ($callback instanceof Route) {
-                $this->handleRouteCallback($callback, $matched, $methods_matched);
+                $this->handleRouteCallback($callback);
             } else {
-                $callback($http_exception->getCode(), $this, $matched, $methods_matched, $http_exception);
+                $callback($http_exception->getCode(), $this, $http_exception);
             }
         }
     }

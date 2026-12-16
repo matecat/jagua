@@ -11,9 +11,9 @@ use Throwable;
 
 /**
  * Dispatch runs one route per request: the first one, in registration order, whose path and
- * method match. Middleware runs on every request it matches, in registration order, before or
- * after that route. A route is middleware when its path is "*" (global or inside a namespace)
- * or negated ("!...").
+ * method match. Middleware runs on every request it matches, before that route, wherever it is
+ * registered; among middleware, the registration order holds. A route is middleware when its
+ * path is "*" (global or inside a namespace) or negated ("!...").
  */
 class FirstMatchDispatchTest extends AbstractJaguaTestCase
 {
@@ -140,8 +140,7 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
     }
 
     /**
-     * Middleware keeps its place in the registration order: one registered after the routes
-     * runs after the route that answered.
+     * Middleware runs before the route that answers, even when it is registered after the routes.
      *
      * @throws Throwable
      */
@@ -215,6 +214,45 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
         $this->assertDispatch('api|users', 200, '/api/users');
         $this->assertDispatch('home', 200, '/home');
         $this->assertDispatch('api|404', 404, '/api/nothing');
+    }
+
+    /**
+     * A namespaced "*" registered after a route of its namespace still runs before that route.
+     *
+     * @throws Throwable
+     */
+    public function testNamespacedMiddlewareRegisteredLastRunsBeforeTheRoute(): void
+    {
+        $this->router->with('/api', function (Router $router): void {
+            $router->respond('GET', '/users', function (): void {
+                echo 'users';
+            });
+            $router->respond(null, '*', function (): void {
+                echo 'api|';
+            });
+        });
+
+        $this->assertDispatch('api|users', 200, '/api/users');
+    }
+
+    /**
+     * skipRemaining() in a middleware registered after the route stops the route: the middleware
+     * ran first, so no route answers and the request gives 404.
+     *
+     * @throws Throwable
+     */
+    public function testSkipRemainingInMiddlewareRegisteredLastStopsTheRoute(): void
+    {
+        $this->router->respond('GET', '/x', function (): void {
+            echo 'route|';
+        });
+        $this->router->respond(null, '*', function ($rq, $rs, $service, $app, Router $router): void {
+            echo 'mw|';
+            $router->skipRemaining();
+        });
+        $this->registerHttpErrorEcho();
+
+        $this->assertDispatch('mw|404', 404, '/x');
     }
 
     /**
@@ -351,7 +389,8 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
     }
 
     /**
-     * skipThis() in the last plain route still lets the middleware registered after it run.
+     * skipThis() in the only plain route gives 404; the middleware, registered after the route,
+     * ran before it.
      *
      * @throws Throwable
      */
