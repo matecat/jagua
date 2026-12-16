@@ -20,6 +20,19 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
 
 - `$route->callback` is a closure for every callback, not only for lazy callbacks, and a custom
   `AbstractRouteFactory::build()` gets that closure. A closure passed in stays the same object.
+- Middleware runs before every other route, wherever it is registered. Before, it ran in
+  registration order with the routes, so middleware registered after the routes ran after the
+  route. Code that must run after the route moves to `afterDispatch()`:
+
+  ```php
+  // 4.1.x: the footer is middleware registered after the routes
+  $router->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
+
+  // 4.2.0
+  $router->afterDispatch(function (Router $router) { $router->service()->render('footer.phtml'); });
+  ```
+
+  `afterDispatch()` callbacks also run on a 404 or a 405, after the error handlers.
 - A negated route no longer answers the request. A URI that only negated routes match answers 404
   after they ran, as with `*` middleware. Before, it answered 200. To answer such URIs, add a real
   route, such as a catch-all `[*:path]` registered last.

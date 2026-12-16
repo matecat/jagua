@@ -15,7 +15,7 @@ The original `klein/klein.php` is abandoned. Matecat maintains its own fork with
 
 The original Klein (v1/v2) dispatched by **linear scan**: every request iterated through every registered route, compiling regex and testing each one. With ~365 routes in Matecat, that's expensive.
 
-The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `RouteMatcher::match()` then tests those candidates. The index is **`FilterRefineRouteIndex`**. One `preg_grep()` keeps the candidates: over every route path on the first search, over the prefix groups of the URI after it (see "Route FRP Algorithm" below). Dispatch then runs the middleware and the first route whose path and method match, in registration order.
+The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `RouteMatcher::match()` then tests those candidates. The index is **`FilterRefineRouteIndex`**. One `preg_grep()` keeps the candidates: over every route path on the first search, over the prefix groups of the URI after it (see "Route FRP Algorithm" below). Dispatch then runs every middleware whose path and method match, then the first route whose path and method match.
 
 Until 3.x the index was `RadixRouteIndex`, a radix tree by longest literal prefix that ran only the routes of the deepest bucket with a path match. It was deprecated in 3.4.0 and removed in 4.0.0.
 
@@ -30,40 +30,43 @@ src/Jagua/
 │   ├── RouteFactory.php          ← Default factory (namespace-aware)
 │   ├── RouteRegexCompiler.php    ← Extracted regex compilation logic
 │   ├── FilterRefineRouteIndex.php ← The route index: one preg_grep over the route paths
-│   └── RouteMatcher.php          ← Internal: the routes whose path matches, with their params
+│   ├── RouteMatcher.php          ← Internal: the routes whose path matches, with their params
+│   └── MatchResult.php           ← What Router::match() returns: middleware, routes, params
 ```
 
-### The Dispatch Pipeline (`Router::dispatch()` → `RouteMatcher::match()`)
+### The Dispatch Pipeline (`Router::dispatch()` → `Router::match()` → `RouteMatcher::match()`)
 
 ```
 Request URI ─┐
+             ├─ index->getMiddleware() ────────── "*" (global or namespaced) and negated routes
+             │     └─ kept when the method matches and, for a namespaced "*" or a negated route, the path
+             │
              ├─ index->findPossibleRoutes(uri) ── every route whose path can match
+             ├─ index->getRegexRoutes() ──────── custom-regex routes ("@...")
              │
-             ├─ index->getCatchAllRoute() ─────── catch-all routes (regex/wildcard)
-             │
-             └─ For each candidate:
+             └─ For each candidate, in registration order:
                   ├─ Static route? → direct string comparison (NO regex)
-                  ├─ Dynamic route? → compile regex (lazy, cached) → preg_match
+                  ├─ Dynamic or custom-regex route? → compile regex (lazy, cached) → preg_match
                   ├─ Method match? → RouteMatcher::matchesMethod(): exact, case-sensitive, HEAD matches GET
                   └─ Record params, mark matched
-                  
-             Combined: candidates + catch_all_routes, in registration order → run every middleware and the first matching route
+
+             MatchResult(middleware, routes, params) → run every middleware, then the first route with params
 ```
 
 ### Middleware
 
 Terms: a **route** is a `Route` made by `respond()`. **Middleware** is a route whose path is `*` (global, or inside a `with()` namespace) or negated (`!/admin`, `!@^/admin`). A **plain route** is every other route; a custom regex route (`@^/users/\d+$`) is a plain route. `Route::$isMiddleware` flags middleware at construction. `Router::middleware($callback, $method = null)` is `respond($method, '*', $callback)`.
 
-`RouteMatcher::match()` finds every route whose path matches. Dispatch then runs every middleware whose path and method match, and only the first plain route whose path and method match, in registration order. Middleware registered before the routes runs before the route; middleware registered after them runs after it. Example with the routes in this order:
+`RouteMatcher::match()` returns a `MatchResult`: the middleware whose path and method match, apart from the plain routes whose path matches. Dispatch runs every middleware first, in registration order, then only the first plain route whose path and method match. Middleware runs before the route wherever it is registered; code that must run after the route goes in `afterDispatch()`. Example with the routes in this order:
 
 ```php
-$router->middleware(function () { echo 'before|'; });
+$router->middleware(function () { echo 'first|'; });
 $router->respond('GET', '/users/[:name]', function () { echo 'profile|'; });
 $router->respond('GET', '/users/new', function () { echo 'new-form|'; });
-$router->middleware(function () { echo 'after'; });
+$router->middleware(function () { echo 'second|'; });
 ```
 
-`GET /users/new` prints `before|profile|after`. The later plain route does not run and does not set its named params. `skipThis()` in a plain route means "this route does not answer": the next plain route whose path and method match runs. `skipThis()` in middleware does not use up the one plain route of the request. Middleware never answers the request: a URI that only middleware matches, `*` or negated, answers 404 after it ran.
+`GET /users/new` prints `first|second|profile|`. The later plain route does not run and does not set its named params. `skipThis()` in a plain route means "this route does not answer": the next plain route whose path and method match runs. `skipThis()` in middleware does not use up the one plain route of the request. Middleware never answers the request: a URI that only middleware matches, `*` or negated, answers 404 after it ran.
 
 ### Key Optimizations in v3
 
@@ -84,7 +87,7 @@ $router->middleware(function () { echo 'after'; });
 
 1. **Filter**: one `preg_grep()` over the route paths keeps the routes whose path can match the URI. The first search reads every path; the searches after it read only the prefix groups of the URI.
 2. **Refine**: `RouteMatcher::match()` tests those candidates with their own regex, as before.
-3. **Pick**: the middleware and the first route whose path and method match run, in registration order.
+3. **Pick**: every middleware whose path and method match runs, then the first route whose path and method match.
 
 The filter never drops a route whose path matches the URI. It may keep a route that does not match: the refine step drops it.
 
@@ -92,7 +95,7 @@ The filter never drops a route whose path matches the URI. It may keep a route t
 
 `addRoute(Route $route)`:
 
-- Catch-all routes are tested on every dispatch: the path `*` as declared, a custom regex, a namespaced `*`, and a negated route. A declared `/*` is a plain path, which matches only the URI `/*`. `getCatchAllRoute()` returns them.
+- Middleware and custom-regex routes are tested on every dispatch. `getMiddleware()` returns the middleware: the path `*` as declared, global or namespaced, and the negated routes. `getRegexRoutes()` returns the custom-regex routes (`@...`); a negated custom regex (`!@...`) is middleware. A declared `/*` is a plain path, which matches only the URI `/*`.
 - Every other route: `$route->namespace . $route->originalPath` goes into the list `$paths`, and the `Route` into the list `$filterable`. The two lists share their integer keys, in registration order.
 
 Registration does no other work: no tree, no regex. Once the paths are grouped by prefix (see "Prefix groups"), a new route also goes to its group.
@@ -284,7 +287,8 @@ Central error handling in `router.php`:
 
 ```php
 respond(method, path, callback): Route   // Register a route; method: HttpMethod case(s) or uppercase name(s), e.g. HttpMethod::GET
-middleware(callback, method?): Route     // Register a "*" route: runs on every request it matches
+middleware(callback, method?): Route     // Register a "*" route: runs before the route, on every request it matches
+match(uri, method): MatchResult          // The middleware, routes and params of a request; runs nothing
 with(namespace, routes): void            // Group routes under a prefix
 dispatch(request?, response?, send?, capture?): void|string  // capture: DISPATCH_*; the default puts echo output before the body
 onError(callback): void                  // Register error handler
@@ -390,4 +394,4 @@ register(name, callback): void   // Lazy service registration
 
 ## Summary
 
-Jagua replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Dispatch then runs the middleware and the first route whose path and method match, in registration order. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0.
+Jagua replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Dispatch then runs every middleware whose path and method match, then the first route whose path and method match. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0.

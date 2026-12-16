@@ -266,17 +266,19 @@ order, whose path and method match. Register the more specific route first
 (`/users/new` before `/users/[:name]`). A route can hand the request to the
 next matching route with `$router->skipThis()`.
 
-Middleware is different: it runs on every request it matches, with that
-route, in registration order. Use it for logic shared by many routes, such
-as user authentication or view layouts. A negated route (the `!` operator,
-described just below) is middleware too. Middleware never answers the request:
-a URI that only middleware matches, `*` or negated, answers 404 after it ran.
-As a basic example, the following code will wrap other routes with a header and footer
+Middleware is different: it runs on every request it matches, before the
+route, wherever it is registered. Among middleware, the registration order
+holds. Use it for logic shared by many routes, such as user authentication or
+view layouts. A negated route (the `!` operator, described just below) is
+middleware too. Middleware never answers the request: a URI that only
+middleware matches, `*` or negated, answers 404 after it ran.
+To run code after the route, use `afterDispatch()`. As a basic example, the
+following code wraps the other routes with a header and a footer:
 
 ```php
 $router->middleware(function ($request, $response, $service) { $service->render('header.phtml'); });
+$router->afterDispatch(function (Router $router) { $router->service()->render('footer.phtml'); });
 //other routes
-$router->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
 ```
 
 `middleware($callback)` is the same as `respond(path: '*', callback: $callback)`.
@@ -303,6 +305,12 @@ $router->respond(path: '!@^/admin/', ...
 
 A custom regex route (`@...`) is a plain route, so it answers only when it is
 the first route that matches; a negated route (`!...`) is middleware.
+
+`$router->match($uri, $method)` finds the routes of a request and runs none of
+them. It returns a `MatchResult`: the middleware, the other routes whose path
+matches, and the params of every route whose path and method match, each keyed
+by registration ordinal. `dispatch()` runs every middleware of it, then the
+first route that has params.
 
 ## Lazy callbacks
 
@@ -408,8 +416,9 @@ $router->
                                                     // $callback: a callable, or a lazy callback: [SomeClass::class, 'method']
     setLazyCallbackFactory($factory)                // Build and call the lazy callbacks: $factory($class, $method, $args); null for the default
     get($path = '*', $callback = null)              // Same as respond('GET', ...); also post, put, delete, head, options, patch
-    middleware($callback, $method = null)           // Add a callback that runs on every request it matches (respond($method, '*', $callback))
+    middleware($callback, $method = null)           // Add a callback that runs before the route, on every request it matches (respond($method, '*', $callback))
     with($namespace, $routes)                       // Add the routes of a callable or of a file under a namespace
+    match($uri, $method)                            // Return the MatchResult of a request: middleware, routes, params; runs nothing
     dispatch($request = null, $response = null, $send_response = true, $capture = Router::DISPATCH_NO_CAPTURE) // Run the matching routes
     routes()                                        // Return the route collection, named routes keyed by name
     getPathFor($route_name, $params = null, $flatten_regex = true) // Build the path of a named route

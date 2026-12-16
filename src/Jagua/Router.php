@@ -29,6 +29,7 @@ use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Routes\RouteMatcher;
+use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Closure;
 use InvalidArgumentException;
@@ -392,9 +393,9 @@ class Router
      * Register middleware: a callback that runs on every request whose method it accepts
      *
      * It is the same as respond($method, '*', $callback). Inside with(), the middleware runs only
-     * for the URIs of that namespace (every request under it). Middleware runs in registration
-     * order with the routes: register it before the routes to run before them, after the routes
-     * to run after them.
+     * for the URIs of that namespace (every request under it). Middleware runs before every other
+     * route, wherever it is registered; among middleware, the registration order holds. To run code
+     * after the route, use afterDispatch().
      *
      * @param callable|array<mixed> $callback Callable callback method to execute, or a lazy callback:
      *                                        [SomeClass::class, 'method']
@@ -493,6 +494,35 @@ class Router
     }
 
     /**
+     * Find the routes that match a request, and run none of them
+     *
+     * dispatch() calls it: it runs every middleware of the result, then the first route that has
+     * params. See MatchResult.
+     *
+     * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 middleware must find the
+     * route of a ServerRequestInterface without dispatch(), which runs Jagua's own Request and Response.
+     *
+     * @param string $uri    The path of the request, as Request::pathname() gives it: no query string
+     * @param string $method The method of the request, compared as the server sent it: "get" matches no route
+     *
+     * @return MatchResult
+     * @throws HttpException With code 400 when the URI holds a NUL byte, raw or as "%00"
+     * @throws RoutePathCompilationException
+     * @throws RuntimeException
+     */
+    public function match(string $uri, string $method): MatchResult
+    {
+        // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
+        // it can truncate the value in C-based sinks (file system, some DB drivers).
+        // Reject the request before any route runs.
+        if (str_contains($uri, "\0") || str_contains($uri, '%00')) {
+            throw HttpException::createFromCode(400);
+        }
+
+        return $this->routeMatcher->match($uri, $method);
+    }
+
+    /**
      * Dispatch the request to the appropriate route(s)
      *
      * Dispatch with optionally injected dependencies
@@ -552,23 +582,15 @@ class Router
             // Start output buffering
             $this->dispatchOutput = DispatchOutput::start();
 
-            // Per-dispatch match state: route ordinal (the key the route index gives every route)
-            // => captured regex params.
-            // Kept local to this call so that no match result can survive into a later
-            // dispatch (long-running workers reuse the same Router instance).
-            $matchedParams = [];
-
             try {
-                // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
-                // it can truncate the value in C-based sinks (file system, some DB drivers).
-                // Reject the request before any route runs.
-                if (str_contains($uri, "\0") || str_contains($uri, '%00')) {
-                    throw HttpException::createFromCode(400);
-                }
+                // Kept local to this call so that no match result can survive into a later
+                // dispatch (long-running workers reuse the same Router instance).
+                $result = $this->match($uri, $requestMethod);
+                // Route ordinal (the key the route index gives every route) => captured regex params
+                $matchedParams = $result->params;
 
-                $routes = $this->routeMatcher->match($uri, $requestMethod, $matchedParams);
-
-                foreach ($routes as $ordinal => $route) {
+                // The middleware runs first, then the other routes.
+                foreach ($result->inRunOrder() as $ordinal => $route) {
                     // The route matched both path (negation already applied) and method in this dispatch.
                     // Middleware always runs; of the other routes, only the first one runs.
                     if (isset($matchedParams[$ordinal]) && ($route->isMiddleware || !$routeRan)) {

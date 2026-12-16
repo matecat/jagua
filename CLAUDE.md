@@ -90,11 +90,11 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 `Router::dispatch()` → `RouteMatcher::match()`:
 
 1. `findPossibleRoutes($uri)` on the index, `FilterRefineRouteIndex`: every route whose path can match (one `preg_grep()`), in registration order.
-2. `getCatchAllRoute()` on the index: wildcards, custom regex, negated routes, namespaced `*`; always checked
+2. `getMiddleware()` (path `*`, also in a namespace, and negated routes) and `getRegexRoutes()` (custom regex) on the index; always checked
 3. Static routes use `===`; dynamic routes compile regex lazily via `Route::getCompiledRegex()` and `preg_match`
 4. Method checked only after the path matched (`RouteMatcher::matchesMethod()`, HEAD inherits GET handlers);
    a path match with another method gives 405 with `Allow`
-5. Of the routes whose path and method match, every middleware runs (`Route::$isMiddleware`: path `*`, also in a namespace, or negated), and only the first of the other routes; middleware alone gives 404; `skipThis()` hands the request to the next one.
+5. `RouteMatcher::match()` returns a `MatchResult`: the middleware whose path and method match, the other routes whose path matches, and the params. Every middleware runs first (`Route::$isMiddleware`: path `*`, also in a namespace, or negated), then only the first of the other routes whose path and method match; middleware alone gives 404; `skipThis()` hands the request to the next one. `Router::match()` exposes the same result without running anything.
 
 ### Key Classes
 
@@ -114,7 +114,7 @@ Fork of abandoned `klein/klein.php` router. Heavy refactor for PHP 8.3+. Dispatc
 
 ### Route FRP Internals (`Routes/FilterRefineRouteIndex.php`)
 
-- **Registration**: the path `*` (as declared: `/*` is a plain path), custom-regex, negated (`!...`) and namespaced `*` routes go to the catch-all set (always checked); every other route appends `namespace . originalPath` to `$paths` and the `Route` to `$filterable` (same keys)
+- **Registration**: middleware (the path `*` as declared, global or namespaced, and negated `!...` routes) goes to `$middleware`, custom-regex routes to `$regexRoutes` (both always checked; `/*` is a plain path); every other route appends `namespace . originalPath` to `$paths` and the `Route` to `$filterable` (same keys)
 - **Dispatch**: key = first 12 URI segments + `/`, prepended to every path; one `preg_grep()` with the pattern for that depth (13 patterns, static cache) keeps routes whose segments equal the URI segment or are a plain param; routes it cannot read segment by segment are kept for the refine step
 - **Prefix groups**: from the second search on, `preg_grep()` reads only the paths whose literal prefix (leading whole literal segments, `api/v3/`) is a prefix of the URI segments; the second search builds the groups, so a single dispatch per request pays nothing
 - **Fallbacks**: a PCRE error or a key over 1024 bytes returns every filterable route

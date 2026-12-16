@@ -1552,4 +1552,43 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->assertSame('', $returned);
     }
+
+    /**
+     * match() finds the routes of a URI and runs none of them.
+     *
+     * @throws Throwable
+     */
+    public function testMatchFindsTheRoutesOfAUriAndRunsNone(): void
+    {
+        $ran = false;
+        $run = function () use (&$ran): void {
+            $ran = true;
+        };
+        $middleware = $this->router->middleware($run);
+        $route = $this->router->respond('GET', '/users/[i:id]', $run);
+
+        $result = $this->router->match('/users/7', 'GET');
+
+        $this->assertSame([0 => $middleware], $result->middleware);
+        $this->assertSame([1 => $route], $result->routes);
+        $this->assertSame('7', $result->params[1]['id']);
+        $this->assertFalse($ran);
+    }
+
+    /**
+     * match() rejects a NUL byte as dispatch() does: with a 400.
+     *
+     * @throws Throwable
+     */
+    public function testMatchRejectsANulByte(): void
+    {
+        $this->router->respond('GET', '/[:name]', $this->getTestCallable());
+
+        try {
+            $this->router->match('/a%00b', 'GET');
+            $this->fail('match() accepted a NUL byte');
+        } catch (HttpExceptionInterface $e) {
+            $this->assertSame(400, $e->getCode());
+        }
+    }
 }

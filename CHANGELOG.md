@@ -6,8 +6,13 @@
 
 - Callbacks no longer run in the `Router` class scope (#9). PHP checks visibility from the calling code, so Jagua, calling from inside `Router`, ran a protected method of a `Router` subclass even when the subclass had a `__call()` for it. Now `respond()`, the HTTP method helpers, `middleware()`, `with()`, `onError()`, `onHttpError()` and `afterDispatch()` check the callback as code outside any class would, when it is registered. A method that is not public goes to `__call()` or `__callStatic()`; without them the registration throws `InvalidCallableException`. Before, `respond()` threw `TypeError` for such a method with no magic method, and the other methods ran it. An `onError()` string that is not callable when it is registered is checked again when an error happens, as before: a function defined since then runs, a method that is not public throws `InvalidCallableException` (before, `Router` ran it), and any other string is a redirect target.
 
+### Features
+
+- `Router::match(string $uri, string $method): MatchResult` finds the routes of a request and runs none of them. The new `Matecat\Jagua\Routes\MatchResult` holds the middleware whose path and method match, the other routes whose path matches, and the params of every route whose path and method match, each keyed by registration ordinal. A URI with a NUL byte throws `HttpException` 400, as in `dispatch()`.
+
 ### Behavior changes
 
+- Middleware (path `*`, global or inside `with()`, or negated) runs before every other route, wherever it is registered. Among middleware, the registration order holds. Before, middleware ran in registration order with the routes, so middleware registered after the routes ran after the route. To run code after the route, use `afterDispatch()`. See UPGRADING.
 - A negated route (`!/admin`, `!@^/admin`) no longer answers the request. It still runs as middleware, but a URI that only negated routes match now answers 404, as a URI that only `*` middleware matches does. Before, it answered 200. See UPGRADING.
 - The `count_match` option is gone. `Route::__construct()` and `AbstractRouteFactory::build()` lose their `$count_match` param, so `$name` moves up one place in `Route::__construct()`, and `Route::$countMatch` is removed: read `!$route->isMiddleware` instead. Only middleware (path `*` or negated) runs on every request it matches. Before, a custom route factory could build a route with another path that ran like middleware. See UPGRADING.
 - A `Router` subclass that registers one of its protected or private methods as `[$this, 'method']` or `'Class::method'` gets `InvalidCallableException`. Pass `$this->method(...)` instead. See UPGRADING.
@@ -16,6 +21,7 @@
 ### Internal
 
 - `Router` private logic moves into internal collaborator classes (#10). The public API and the behavior do not change. The output buffers of a dispatch, and what each `DISPATCH_*` mode does with them, are in `Matecat\Jagua\Dispatch\DispatchOutput`. The default lazy callback factory, and the check that a callable is public, are in `Matecat\Jagua\Callback\CallableResolver`. The route index, and the search for the routes that match a request, are in `Matecat\Jagua\Routes\RouteMatcher`.
+- `FilterRefineRouteIndex::getCatchAllRoute()` is replaced by `getMiddleware()` and `getRegexRoutes()`, and `RouteMatcher::match()` returns a `MatchResult` instead of filling an array passed by reference. Both classes are internal.
 
 ## 4.1.1 (2026-12-14)
 

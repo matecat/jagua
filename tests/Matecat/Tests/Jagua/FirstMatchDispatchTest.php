@@ -145,10 +145,10 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
      *
      * @throws Throwable
      */
-    public function testMiddlewareRunsAroundTheFirstMatchingRoute(): void
+    public function testMiddlewareRunsBeforeTheFirstMatchingRoute(): void
     {
         $this->router->respond(null, '*', function (): void {
-            echo 'before|';
+            echo 'first-mw|';
         });
         $this->router->respond('GET', '/users/[:name]', function (): void {
             echo 'profile|';
@@ -157,10 +157,10 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
             echo 'new-form|';
         });
         $this->router->respond(null, '*', function (): void {
-            echo 'after';
+            echo 'second-mw|';
         });
 
-        $this->assertDispatch('before|profile|after', 200, '/users/new');
+        $this->assertDispatch('first-mw|second-mw|profile|', 200, '/users/new');
     }
 
     /**
@@ -355,18 +355,18 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
      *
      * @throws Throwable
      */
-    public function testSkipThisInTheLastRouteStillRunsTheLaterMiddleware(): void
+    public function testSkipThisInTheOnlyRouteGives404AfterTheMiddleware(): void
     {
         $this->router->respond('GET', '/x', function ($rq, $rs, $service, $app, Router $router): void {
             echo 'first|';
             $router->skipThis();
         });
         $this->router->respond(null, '*', function (): void {
-            echo 'after';
+            echo 'mw|';
         });
         $this->registerHttpErrorEcho();
 
-        $this->assertDispatch('first|after404', 404, '/x');
+        $this->assertDispatch('mw|first|404', 404, '/x');
     }
     /**
      * A declared "/*" is a plain path, as in klein.php: it matches only the URI "/*", and never

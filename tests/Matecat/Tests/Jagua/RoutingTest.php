@@ -503,9 +503,10 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
 
-        // Make sure our response body and code match up
+        // The middleware runs first and writes to the first response; the route then replaces it,
+        // so neither the code 569 nor the appended text survives
         $this->assertSame(
-            $expected_body . $expected_append,
+            $expected_body,
             $this->router->response()->body()
         );
         $this->assertSame(
@@ -662,9 +663,10 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      *
      * @throws InvalidArgumentException
      */
-    public function testCatchallRegisteredLastRunsAfterConcreteRoute(): void
+    public function testCatchallRegisteredLastRunsBeforeConcreteRoute(): void
     {
-        $this->expectOutputString('BA');
+        // Middleware runs before every other route, wherever it is registered
+        $this->expectOutputString('AB');
 
         $this->router->respond(
             method: 'GET',
@@ -2348,7 +2350,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testOptionsAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->options(
@@ -2409,7 +2412,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testGetAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->get(
@@ -2436,7 +2440,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testPostAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->post(
@@ -2463,7 +2468,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testPutAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->put(
@@ -2490,7 +2496,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testDeleteAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->delete(

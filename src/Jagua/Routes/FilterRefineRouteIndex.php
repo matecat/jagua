@@ -52,8 +52,11 @@ namespace Matecat\Jagua\Routes;
  * special chars. A change to that syntax must change PIECES too; FilterRefineRouteIndexTest and
  * DifferentialMatcherTest compare the filter with the compiled route regex.
  *
- * Every route, candidate or catch-all, is keyed by its registration ordinal: Router merges the two
- * sets and restores registration order with ksort().
+ * The filter does not cover the middleware and the custom-regex routes: the index keeps them in two
+ * lists of their own, and RouteMatcher::match() tests them on every dispatch.
+ *
+ * Every route, in any of the three sets, is keyed by its registration ordinal: RouteMatcher::match()
+ * merges the candidates with the custom-regex routes and restores registration order with ksort().
  */
 final class FilterRefineRouteIndex
 {
@@ -99,8 +102,11 @@ final class FilterRefineRouteIndex
     /** @var array<int, Route> the routes the filter compares with the URI, by registration ordinal */
     private array $filterable = [];
 
-    /** @var array<int, Route> the routes tested on every dispatch, by registration ordinal */
-    private array $catchAllRoute = [];
+    /** @var array<int, Route> the middleware ("*" or negated), by registration ordinal */
+    private array $middleware = [];
+
+    /** @var array<int, Route> the custom-regex routes that are not middleware, by registration ordinal */
+    private array $regexRoutes = [];
 
     /** @var array<string, array<int, string>>|null the paths by literal prefix; null until the second search */
     private ?array $pathsByPrefix = null;
@@ -108,7 +114,7 @@ final class FilterRefineRouteIndex
     /** Whether findPossibleRoutes() already read every path once. */
     private bool $searchedOnce = false;
 
-    /** The registration ordinal of the next route; it keys both $filterable and $catchAllRoute. */
+    /** The registration ordinal of the next route; it keys $filterable, $middleware and $regexRoutes. */
     private int $nextOrdinal = 0;
 
     /** @var array<int, string> pattern by depth; MAX_DEPTH + 1 for a URI longer than MAX_DEPTH segments */
@@ -118,11 +124,16 @@ final class FilterRefineRouteIndex
     {
         $ordinal = $this->nextOrdinal++;
 
-        // The routes the filter does not cover: the path "*" (a middleware, as a negated route is),
-        // a custom regex and a "*" inside a namespace. RouteMatcher::match() tests them on
+        // The routes the filter does not cover: the middleware (the path "*", global or inside a
+        // namespace, and a negated route) and a custom regex. RouteMatcher::match() tests them on
         // every dispatch. A declared "/*" is a plain path: it matches only the URI "/*".
-        if ($route->isMiddleware || $route->isCustomRegex || $route->isNamespaceCatchAll) {
-            $this->catchAllRoute[$ordinal] = $route;
+        if ($route->isMiddleware) {
+            $this->middleware[$ordinal] = $route;
+
+            return;
+        }
+        if ($route->isCustomRegex) {
+            $this->regexRoutes[$ordinal] = $route;
 
             return;
         }
@@ -193,17 +204,28 @@ final class FilterRefineRouteIndex
     }
 
     /**
-     * @return array<int, Route> The routes the filter does not cover: "*", custom regex, negated
-     *                           routes and a "*" inside a namespace, keyed by registration ordinal.
+     * @return array<int, Route> The middleware: the path "*", global or inside a namespace, and the
+     *                           negated routes, keyed by registration ordinal, in registration order.
      */
-    public function getCatchAllRoute(): array
+    public function getMiddleware(): array
     {
-        return $this->catchAllRoute;
+        return $this->middleware;
+    }
+
+    /**
+     * @return array<int, Route> The custom-regex routes ("@...") that are not middleware, keyed by
+     *                           registration ordinal, in registration order. A negated custom regex
+     *                           ("!@...") is middleware.
+     */
+    public function getRegexRoutes(): array
+    {
+        return $this->regexRoutes;
     }
 
     /**
      * @return array<int, Route> The routes whose path can match the URI, in registration order. It
-     *                           holds every route whose path matches; the catch-all routes are not in it.
+     *                           holds every route whose path matches; the middleware and the
+     *                           custom-regex routes are not in it.
      */
     public function findPossibleRoutes(string $uri): array
     {

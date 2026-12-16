@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Matecat\Jagua\Tests;
 
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
+use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Routes\RouteMatcher;
@@ -13,7 +14,8 @@ use InvalidArgumentException;
 use Throwable;
 
 /**
- * RouteMatcher keeps the routes whose path matches a URI, and the params of those whose method matches too.
+ * RouteMatcher keeps the middleware whose path and method match a URI, the other routes whose path matches,
+ * and the params of the routes whose path and method both match.
  * The dispatch tests cover it through Router; DifferentialMatcherTest checks it against a reference matcher
  */
 class RouteMatcherTest extends TestCase
@@ -32,10 +34,10 @@ class RouteMatcherTest extends TestCase
     {
         $route = $this->add('/users', 'GET');
 
-        [$routes, $params] = $this->match('/users', 'GET');
+        $result = $this->match('/users', 'GET');
 
-        $this->assertSame([0 => $route], $routes);
-        $this->assertSame([0 => []], $params);
+        $this->assertSame([0 => $route], $result->routes);
+        $this->assertSame([0 => []], $result->params);
     }
 
     /**
@@ -45,7 +47,7 @@ class RouteMatcherTest extends TestCase
     {
         $this->add('/users/[i:id]', 'GET');
 
-        [, $params] = $this->match('/users/7', 'GET');
+        $params = $this->match('/users/7', 'GET')->params;
 
         $this->assertSame('7', $params[0]['id']);
     }
@@ -59,10 +61,10 @@ class RouteMatcherTest extends TestCase
     {
         $route = $this->add('/users', 'POST');
 
-        [$routes, $params] = $this->match('/users', 'GET');
+        $result = $this->match('/users', 'GET');
 
-        $this->assertSame([0 => $route], $routes);
-        $this->assertSame([], $params);
+        $this->assertSame([0 => $route], $result->routes);
+        $this->assertSame([], $result->params);
     }
 
     /**
@@ -72,8 +74,12 @@ class RouteMatcherTest extends TestCase
     {
         $route = $this->add('/users', 'GET', '/api');
 
-        $this->assertSame([[0 => $route], [0 => []]], $this->match('/api/users', 'GET'));
-        $this->assertSame([[], []], $this->match('/users', 'GET'));
+        $result = $this->match('/api/users', 'GET');
+        $this->assertSame([0 => $route], $result->routes);
+        $this->assertSame([0 => []], $result->params);
+        $result = $this->match('/users', 'GET');
+        $this->assertSame([], $result->routes);
+        $this->assertSame([], $result->params);
     }
 
     /**
@@ -83,7 +89,7 @@ class RouteMatcherTest extends TestCase
     {
         $this->add('/users', ['POST', 'GET']);
 
-        [, $params] = $this->match('/users', 'HEAD');
+        $params = $this->match('/users', 'HEAD')->params;
 
         $this->assertSame([0 => []], $params);
     }
@@ -95,7 +101,7 @@ class RouteMatcherTest extends TestCase
     {
         $this->add('/users', 'GET');
 
-        [, $params] = $this->match('/users', 'HEAD');
+        $params = $this->match('/users', 'HEAD')->params;
 
         $this->assertSame([0 => []], $params);
     }
@@ -107,7 +113,7 @@ class RouteMatcherTest extends TestCase
     {
         $this->add('/users', ['POST', 'GET']);
 
-        [, $params] = $this->match('/users', 'GET');
+        $params = $this->match('/users', 'GET')->params;
 
         $this->assertSame([0 => []], $params);
     }
@@ -119,7 +125,9 @@ class RouteMatcherTest extends TestCase
     {
         $route = $this->add('/users', ['POST', 'PUT']);
 
-        $this->assertSame([[0 => $route], []], $this->match('/users', 'GET'));
+        $result = $this->match('/users', 'GET');
+        $this->assertSame([0 => $route], $result->routes);
+        $this->assertSame([], $result->params);
     }
 
     /**
@@ -129,7 +137,7 @@ class RouteMatcherTest extends TestCase
     {
         $this->add('/users', 'GET');
 
-        [, $params] = $this->match('/users', 'get');
+        $params = $this->match('/users', 'get')->params;
 
         $this->assertSame([], $params);
     }
@@ -139,34 +147,65 @@ class RouteMatcherTest extends TestCase
      */
     public function testANegatedRouteMatchesAnotherPath(): void
     {
-        $this->add('!/admin', 'GET');
+        $route = $this->add('!/admin', 'GET');
 
-        $this->assertSame([0 => []], $this->match('/users', 'GET')[1]);
-        $this->assertSame([[], []], $this->match('/admin', 'GET'));
+        $result = $this->match('/users', 'GET');
+        $this->assertSame([0 => $route], $result->middleware);
+        $this->assertSame([0 => []], $result->params);
+
+        $result = $this->match('/admin', 'GET');
+        $this->assertSame([], $result->middleware);
+        $this->assertSame([], $result->params);
     }
 
     /**
+     * Middleware ("*" or negated) comes back apart from the other routes, so dispatch() can run it
+     * first. Each list keeps the registration order and the registration ordinals as keys.
+     *
      * @throws Throwable
      */
-    public function testTheRoutesComeBackInRegistrationOrder(): void
+    public function testTheMiddlewareComesBackApartFromTheRoutes(): void
     {
-        $first = $this->add('*', null);
-        $second = $this->add('/users', 'GET');
-        $third = $this->add('*', 'GET');
+        $star = $this->add('*', null);
+        $get = $this->add('/users', 'GET');
+        $negated = $this->add('!/admin', null);
+        $post = $this->add('/users', 'POST');
 
-        [$routes] = $this->match('/users', 'GET');
+        $result = $this->match('/users', 'GET');
 
-        $this->assertSame([0 => $first, 1 => $second, 2 => $third], $routes);
+        $this->assertSame([0 => $star, 2 => $negated], $result->middleware);
+        $this->assertSame([1 => $get, 3 => $post], $result->routes);
+        $this->assertSame([0 => [], 2 => [], 1 => []], $result->params);
     }
 
     /**
+     * A custom-regex route keeps its place in the registration order among the other routes.
+     *
      * @throws Throwable
      */
-    public function testACatchAllWithAnotherMethodIsDropped(): void
+    public function testACustomRegexRouteKeepsItsRegistrationOrder(): void
+    {
+        $regex = $this->add('@^/users$', 'GET');
+        $static = $this->add('/users', 'GET');
+
+        $this->assertSame([0 => $regex, 1 => $static], $this->match('/users', 'GET')->routes);
+    }
+
+    /**
+     * Middleware with another method does not run, and it never feeds the 405 answer: it is dropped.
+     *
+     * @throws Throwable
+     */
+    public function testAMiddlewareWithAnotherMethodIsDropped(): void
     {
         $this->add('*', 'POST');
+        $this->add('!/admin', 'POST');
 
-        $this->assertSame([[], []], $this->match('/users', 'GET'));
+        $result = $this->match('/users', 'GET');
+
+        $this->assertSame([], $result->middleware);
+        $this->assertSame([], $result->routes);
+        $this->assertSame([], $result->params);
     }
 
     /**
@@ -183,14 +222,10 @@ class RouteMatcherTest extends TestCase
     }
 
     /**
-     * @return array{array<int, Route>, array<int, array<int|string, string|null>>}
      * @throws Throwable
      */
-    private function match(string $uri, string $requestMethod): array
+    private function match(string $uri, string $requestMethod): MatchResult
     {
-        $params = [];
-        $routes = $this->matcher->match($uri, $requestMethod, $params);
-
-        return [$routes, $params];
+        return $this->matcher->match($uri, $requestMethod);
     }
 }

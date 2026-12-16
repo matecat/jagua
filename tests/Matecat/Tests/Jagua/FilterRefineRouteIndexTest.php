@@ -27,7 +27,7 @@ final class FilterRefineRouteIndexTest extends TestCase
     /**
      * @throws InvalidArgumentException
      */
-    public function testTheCatchAllRule(): void
+    public function testTheRoutesTheFilterDoesNotCover(): void
     {
         $index = new FilterRefineRouteIndex();
         $router = new Router(routeIndex: $index);
@@ -39,11 +39,16 @@ final class FilterRefineRouteIndexTest extends TestCase
             $k->respond(null, '/in', static fn() => null);
         });
 
-        $catchAll = $index->getCatchAllRoute();
-        // A declared "/*" is a plain path, filtered like "/plain"
-        $this->assertSame(['*', '@^/re/\d+$', '!/login', '/ns*'], self::fullPaths($catchAll));
-        // One registration ordinal keys both sets: "/*" is 1, "/plain" is 4, "/ns/in" is 6.
-        $this->assertSame([0, 2, 3, 5], array_keys($catchAll));
+        // Middleware: a "*" path, global or inside a namespace, and a negated route. A declared "/*" is
+        // a plain path, filtered like "/plain"
+        $middleware = $index->getMiddleware();
+        $this->assertSame(['*', '!/login', '/ns*'], self::fullPaths($middleware));
+        $this->assertSame([0, 3, 5], array_keys($middleware));
+        // A custom regex is not middleware, and the filter cannot read it
+        $regexRoutes = $index->getRegexRoutes();
+        $this->assertSame(['@^/re/\d+$'], self::fullPaths($regexRoutes));
+        // One registration ordinal keys every set: "/*" is 1, "/plain" is 4, "/ns/in" is 6.
+        $this->assertSame([2], array_keys($regexRoutes));
         // The filter cannot read "/*" segment by segment, so it keeps it for the refine step
         $candidates = self::search($index, '/ns/in');
         $this->assertSame(['/*', '/ns/in'], self::fullPaths($candidates));
@@ -275,7 +280,8 @@ final class FilterRefineRouteIndexTest extends TestCase
         $index = new FilterRefineRouteIndex();
         (new MateCatRouteTable())->build($index);
 
-        $this->assertCount(2, $index->getCatchAllRoute());
+        $this->assertCount(2, $index->getMiddleware());
+        $this->assertSame([], $index->getRegexRoutes());
         $this->assertLessThanOrEqual($most, count(self::search($index, $uri)));
     }
 

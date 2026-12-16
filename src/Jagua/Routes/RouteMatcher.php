@@ -17,8 +17,9 @@ use RuntimeException;
 /**
  * Finds the routes that match each Router::dispatch() call
  *
- * addRoute() puts a route in the route index. match() asks the index for the routes whose path can
- * match the URI, adds the catch-all routes, and keeps the routes whose path matches.
+ * addRoute() puts a route in the route index. match() keeps the middleware whose path and method match,
+ * asks the index for the routes whose path can match the URI, adds the custom-regex routes, and keeps
+ * the routes whose path matches.
  *
  * A RouteMatcher lives as long as its Router, and its index keeps state between searches.
  *
@@ -47,128 +48,110 @@ final class RouteMatcher
     }
 
     /**
-     * Filters and returns the routes that match a given URI. This method combines
-     * the candidates of the route index and the catch-all routes, applying
-     * regex matching to determine matches for the specified URI.
+     * Finds the routes that match a request
      *
-     * @param string $uri The URI to be matched against the routes.
-     * @param string $requestMethod
-     * @param array<int, array<int|string, string|null>> $matchedParams Filled with route ordinal => captured
-     *                                                                params for every route whose path AND
-     *                                                                method both match this request.
-     * @return array<int, Route> The routes whose path matches the URI, keyed by registration ordinal,
-     *                           in registration order
+     * The middleware comes back apart from the other routes, so Router::dispatch() can run it first.
+     * A middleware is kept only when its path and method both match: it never feeds the 405 answer.
+     * Another route is kept when its path matches, whatever the method: a route that matches the
+     * path with another method leads to the 405 answer and its Allow header.
+     *
+     * @param string $uri           The path of the request
+     * @param string $requestMethod The method of the request, compared as the server sent it
+     *
+     * @return MatchResult The middleware and the routes keyed by registration ordinal, in registration
+     *                     order, and the params of every route whose path and method both match
      * @throws RoutePathCompilationException
      * @throws RuntimeException
      */
-    public function match(string $uri, string $requestMethod, array &$matchedParams): array
+    public function match(string $uri, string $requestMethod): MatchResult
     {
-        /**
-         * Applies the path rule to a route once its path was tested against the incoming $uri,
-         * for the index candidates and for the regex catch-all routes alike.
-         *
-         * Returns whether the route matches the PATH (whatever the method). Routes that match the
-         * path with another method are kept: they feed the "405 Method Not Allowed" handling.
-         * It also records the captured params for the routes whose path AND method both match,
-         * so the dispatch loop knows which routes to run.
-         *
-         * @param array<int|string, string|null> $params
-         */
-        $acceptPathMatch = function (
-            Route $route,
-            int $ordinal,
-            bool $matched,
-            array $params
-        ) use (
-            $requestMethod,
-            &$matchedParams
-        ): bool {
-            // If the regex match result equals the route's negation flag, the route should not match:
-            // - When $matched is true and the route is negated (isNegated = true), reject it.
-            // - When $matched is false and the route is not negated (isNegated = false), reject it.
-            // Only the opposite combinations are considered a valid path match.
-            if ($matched === $route->isNegated) {
-                return false;
+        $params = [];
+
+        $middleware = [];
+        foreach ($this->index->getMiddleware() as $ordinal => $route) {
+            if (!self::matchesMethod($requestMethod, $route->method)) {
+                continue;
             }
-
-            // If the method matches too, record params and mark this URI as matched for the route.
-            // matchesMethod(...) returns true if $requestMethod is permitted by $route->method
-            // (supports arrays of methods and special HEAD/GET handling). It is checked only
-            // after the path matched, so the routes rejected by path skip this work.
-            if (self::matchesMethod($requestMethod, $route->method)) {
-                $matchedParams[$ordinal] = $params;
+            // A global "*" matches every path, with no params. A namespaced "*" and a negated route
+            // ("!/path" or "!@regex") test their compiled regex.
+            $captured = [];
+            if (($route->isNegated || $route->isNamespaceCatchAll) && !self::pathMatches($route, $uri, $captured)) {
+                continue;
             }
+            $middleware[$ordinal] = $route;
+            $params[$ordinal] = $captured;
+        }
 
-            return true;
-        };
-
-        // Keep the index candidates whose PATH matches the incoming $uri.
-        $pathFilter = function (Route $route, int $ordinal) use ($uri, $acceptPathMatch) {
-            // A route that is NOT dynamic (it has no parameter placeholders like [id]) matches when
-            // its path, namespace included, equals the URI (===): no regex is compiled.
-            // Negated routes are never index candidates: the index stores them as catch-alls.
-            if ($route->isDynamic) {
-                // Test the route's compiled regex against the URI and capture params if it matches.
+        // The index returns every route whose path can match the URI, and may return some that
+        // cannot: the loop keeps those whose path matches.
+        $routes = [];
+        foreach ($this->index->findPossibleRoutes($uri) as $ordinal => $route) {
+            $captured = [];
+            $matched = $route->isDynamic
                 // An optional group absent from the URI is captured as null, whatever its position.
-                $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params, PREG_UNMATCHED_AS_NULL);
-            } else {
-                $params = [];
-                $matched = $route->namespace ?
-                    $route->namespace . $route->originalPath === $uri :
-                    $route->originalPath === $uri;
+                ? self::pathMatches($route, $uri, $captured)
+                // A static path matches when it equals the URI, namespace included: no regex is compiled.
+                : $route->namespace . $route->originalPath === $uri;
+            if ($matched) {
+                self::keep($route, $ordinal, $captured, $requestMethod, $routes, $params);
             }
-
-            return $acceptPathMatch($route, $ordinal, $matched, $params);
-        };
-
-        // The index returns every route whose path can match the URI (and may return some that
-        // cannot). Keep every candidate whose PATH matches. The method is checked only after the
-        // path matched: a route that matches the path with another method is kept and leads to a 405.
-        $pathMatches = array_filter($this->index->findPossibleRoutes($uri), $pathFilter, ARRAY_FILTER_USE_BOTH);
-
-        // Fetch the routes the filter does not cover; they are tested on every dispatch.
-        $catchAllRoutes = $this->index->getCatchAllRoute();
-        // Keep the catch-all routes that match:
-        // - a custom-regex, negated or namespaced "*" route is kept when its PATH matches, whatever the
-        //   method; its regex params are recorded when the method matches too;
-        // - a "*" route matches every path, so it is kept only when the method matches, with no params.
-        $catchAllRoutes = array_filter(
-            $catchAllRoutes,
-            function (Route $route, int $ordinal) use ($uri, $requestMethod, &$matchedParams, $acceptPathMatch) {
-                if ($route->isCustomRegex || $route->isNamespaceCatchAll || $route->isNegated) {
-                    // Test the route's compiled regex against the URI and capture params if it matches.
-                    // Same path rule as the index candidates: a plain route needs a match, a negated
-                    // ("!/path" or "!@regex") route needs a non-match.
-                    $matched = (bool)preg_match($route->getCompiledRegex(), $uri, $params, PREG_UNMATCHED_AS_NULL);
-
-                    return $acceptPathMatch($route, $ordinal, $matched, $params);
-                }
-
-                // matchesMethod(...) returns true if $requestMethod is permitted by $route->method
-                // (supports arrays of methods and special HEAD/GET handling).
-                $methodMatches = self::matchesMethod($requestMethod, $route->method);
-                if ($methodMatches) {
-                    $matchedParams[$ordinal] = [];
-                }
-                return $methodMatches;
-            },
-            ARRAY_FILTER_USE_BOTH
-        );
-
-        // Jagua, like klein.php, dispatches matched routes in the order they were registered: a catch-all
-        // registered first runs first. Both sets are keyed by the registration ordinal the index
-        // gives every route, so the keys never collide and ksort() restores that order.
-        if ($catchAllRoutes === []) {
-            return $pathMatches;
-        }
-        if ($pathMatches === []) {
-            return $catchAllRoutes;
         }
 
-        $matched = $pathMatches + $catchAllRoutes;
-        ksort($matched);
+        // The custom-regex routes are tested on every dispatch.
+        $candidateMatched = $routes !== [];
+        $regexMatched = false;
+        foreach ($this->index->getRegexRoutes() as $ordinal => $route) {
+            $captured = [];
+            if (self::pathMatches($route, $uri, $captured)) {
+                $regexMatched = true;
+                self::keep($route, $ordinal, $captured, $requestMethod, $routes, $params);
+            }
+        }
+        if ($candidateMatched && $regexMatched) {
+            // Both sets are keyed by the registration ordinal the index gives every route, so the keys
+            // never collide and ksort() restores the registration order. It sorts the matches only.
+            ksort($routes);
+        }
 
-        return $matched;
+        return new MatchResult($middleware, $routes, $params);
+    }
+
+    /**
+     * Keeps a route whose path matches, and its params when the method matches too. The method is
+     * checked only after the path matched, so the routes rejected by path skip it.
+     *
+     * @param array<int|string, string|null>             $captured
+     * @param array<int, Route>                          $routes
+     * @param array<int, array<int|string, string|null>> $params
+     */
+    private static function keep(
+        Route $route,
+        int $ordinal,
+        array $captured,
+        string $requestMethod,
+        array &$routes,
+        array &$params
+    ): void {
+        $routes[$ordinal] = $route;
+        if (self::matchesMethod($requestMethod, $route->method)) {
+            $params[$ordinal] = $captured;
+        }
+    }
+
+    /**
+     * Tests the compiled regex of a route against the URI. A negated route ("!/path" or "!@regex")
+     * matches when its regex does not.
+     *
+     * @param array<int|string, string|null>     $captured Filled with the params the regex captured
+     * @param-out array<int|string, string|null> $captured
+     *
+     * @throws RoutePathCompilationException
+     * @throws RuntimeException
+     */
+    private static function pathMatches(Route $route, string $uri, array &$captured): bool
+    {
+        return (bool)preg_match($route->getCompiledRegex(), $uri, $captured, PREG_UNMATCHED_AS_NULL)
+            !== $route->isNegated;
     }
 
     /**

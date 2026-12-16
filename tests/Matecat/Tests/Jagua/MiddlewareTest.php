@@ -88,22 +88,26 @@ class MiddlewareTest extends AbstractJaguaTestCase
     }
 
     /**
-     * Middleware keeps its place in the registration order.
+     * Middleware runs before every other route, whatever the registration order. Among
+     * themselves, middleware keeps the registration order.
      *
      * @throws Throwable
      */
-    public function testMiddlewareRunsInRegistrationOrder(): void
+    public function testMiddlewareRunsBeforeTheRoutes(): void
     {
         $this->router->middleware(function (): void {
-            echo 'before|';
+            echo 'first|';
         });
         $this->router->respond('GET', '/r', function (): void {
-            echo 'route|';
+            echo 'route';
         });
         $this->router->middleware(function (): void {
-            echo 'after';
+            echo 'second|';
+        });
+        $this->router->respond('GET', '!/admin', function (): void {
+            echo 'not-admin|';
         });
 
-        $this->assertDispatch('before|route|after', 200, '/r');
+        $this->assertDispatch('first|second|not-admin|route', 200, '/r');
     }
 }
