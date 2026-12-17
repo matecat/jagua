@@ -393,11 +393,11 @@ final class RouteCache implements LoggerAwareInterface
     /**
      * Removes a file with no PHP error, and drops it from OPcache
      *
-     * @param string $file The file
-     *
      * The file is gone when unlink() removed it, or when it is missing from a directory this process can search
      * (or from a missing directory). In a directory with no search (x) permission file_exists() is false too,
      * though the file is still there.
+     *
+     * @param string $file The file
      *
      * @return string|null Why the file is still there, or null when it is gone (it was missing too)
      */
@@ -405,7 +405,7 @@ final class RouteCache implements LoggerAwareInterface
     {
         $dir = dirname($file);
         [$removed, $error] = self::silently(
-            static fn(): bool => unlink($file) || !file_exists($file) && (is_dir($dir . '/.') || !is_dir($dir))
+            static fn(): bool => unlink($file) || (!file_exists($file) && (is_dir($dir . '/.') || !is_dir($dir)))
         );
         self::invalidate($file);
 
@@ -447,7 +447,7 @@ final class RouteCache implements LoggerAwareInterface
     }
 
     /**
-     * Logs through warning() or notice(), which unlike log() throw nothing for an unknown level
+     * Logs through warning() or notice(), which unlike log() declare no Psr\Log\InvalidArgumentException
      *
      * @param LoggerInterface $logger The logger
      * @param LogLevel::WARNING|LogLevel::NOTICE $level The level

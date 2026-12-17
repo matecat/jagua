@@ -32,7 +32,7 @@
     "infection/infection": "^0.35.15"
   },
   "suggest": {
-    "ext-zend-opcache": "Lets the route cache drop a rewritten cache file from OPcache"
+    "ext-zend-opcache": "Caches the compiled route file in shared memory; lets a rewrite drop the stale copy"
   },
   "autoload": {
     "psr-4": {

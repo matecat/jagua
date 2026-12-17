@@ -34,7 +34,8 @@ enum RouteCachePhase
     case Written;
 
     /**
-     * The record is over and no file stays from it: not written, or removed
+     * The record is over and nothing more is written: the file was not written, or a late route removed it
+     * (a failed removal is logged as a warning and not retried)
      */
     case Closed;
 }
