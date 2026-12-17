@@ -80,9 +80,12 @@ class ErrorLogLoggerTest extends TestCase
 
         (new ErrorLogLogger())->log(LogLevel::WARNING, $message, $context);
 
-        $this->assertSame([$line], $this->lines());
+        $this->assertSame(['[warning] ' . $line], $this->lines());
     }
 
+    /**
+     * The level leads the line, so the error log can be filtered by severity
+     */
     public function testEveryLevelWritesOneLine(): void
     {
         ini_set('error_log', $this->log);
@@ -91,7 +94,23 @@ class ErrorLogLoggerTest extends TestCase
         $logger->notice('a');
         $logger->warning('b');
 
-        $this->assertSame(['a', 'b'], $this->lines());
+        $this->assertSame(['[notice] a', '[warning] b'], $this->lines());
+    }
+
+    /**
+     * PSR-3: a level the specification does not define throws, and writes nothing
+     */
+    public function testAnUnknownLevelThrows(): void
+    {
+        ini_set('error_log', $this->log);
+
+        try {
+            (new ErrorLogLogger())->log('verbose', 'a');
+            $this->fail('An unknown level must throw');
+        } catch (InvalidArgumentException $e) {
+            $this->assertSame('Unknown log level: verbose', $e->getMessage());
+        }
+        $this->assertSame([], $this->lines());
     }
 
     /**

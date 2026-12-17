@@ -29,9 +29,12 @@ use Matecat\Jagua\Tests\Mocks\RecordingLogger;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\LoggerAwareInterface;
+use Psr\Log\AbstractLogger;
 use Psr\Log\LogLevel;
+use RuntimeException;
+use Stringable;
 use Throwable;
+use WeakReference;
 
 /**
  * The route cache in record mode: Router::useRouteCache() with no valid cache file registers the routes as
@@ -206,7 +209,7 @@ class RouteCacheTest extends TestCase
     public function testCloseWritesTheFileOnce(): void
     {
         $logger = new RecordingLogger();
-        $cache = new RouteCache($this->file, static fn(): RecordingLogger => $logger);
+        $cache = new RouteCache($this->file, $logger);
 
         $cache->close(new FilterRefineRouteIndex());
         $this->assertSame(0, $this->cached()['count']);
@@ -399,8 +402,9 @@ class RouteCacheTest extends TestCase
         chmod($this->file, 0000);
 
         $this->underThrowingErrorHandler(function (): void {
+            $this->assertNull((new RouteCache($this->file))->load());
             $router = new Router();
-            $this->assertFalse($router->useRouteCache($this->file));
+            $router->useRouteCache($this->file);
             $router->respond('GET', '/a', [UserController::class, 'show']);
             $router->match('/a', 'GET');
         });
@@ -408,19 +412,26 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * tempnam() falls back to the system temp dir when the directory is missing: that temp file is removed
+     * tempnam() falls back to the system temp dir when it cannot make the temp file in the directory: that temp
+     * file is removed
+     *
+     * The system temp dir is shared: another process that makes or removes a "jagua*" file there between the
+     * two glob() calls fails this test. Nothing in this suite does.
      *
      * @throws Throwable
      */
-    public function testFailedWriteInAMissingDirectoryLeavesNoTempFile(): void
+    public function testFailedWriteInAnUnwritableDirectoryLeavesNoTempFile(): void
     {
+        $this->skipAsRoot();
         $this->logToFile();
+        $dir = $this->dir . '/read-only';
+        mkdir($dir, 0500);
         // The temp files of the write, not the "jagua-route-cache-" test directories
         $pattern = sys_get_temp_dir() . '/jagua[!-]*';
         $before = glob($pattern) ?: [];
 
         $router = new Router();
-        $router->useRouteCache($this->dir . '/missing/routes.php');
+        $router->useRouteCache($dir . '/routes.php');
         $router->respond('GET', '/a', [UserController::class, 'show']);
         $router->match('/a', 'GET');
 
@@ -494,11 +505,35 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * @throws InvalidArgumentException
+     * The warning names the cause for a directory that does not exist
+     *
+     * @throws Throwable
      */
-    public function testRouterTakesAPsr3Logger(): void
+    public function testFailedWriteNamesTheMissingDirectory(): void
     {
-        $this->assertInstanceOf(LoggerAwareInterface::class, new Router());
+        $file = $this->dir . '/missing/routes.php';
+
+        $this->assertSame(
+            [['file' => $file, 'reason' => 'the directory does not exist']],
+            array_column($this->recordWith($file), 'context')
+        );
+    }
+
+    /**
+     * The warning names the cause for a directory the app user cannot write, not the tempnam() notice
+     *
+     * @throws Throwable
+     */
+    public function testFailedWriteNamesTheUnwritableDirectory(): void
+    {
+        $this->skipAsRoot();
+        $dir = $this->dir . '/read-only';
+        mkdir($dir, 0500);
+
+        $this->assertSame(
+            [['file' => $dir . '/routes.php', 'reason' => 'the directory is not writable']],
+            array_column($this->recordWith($dir . '/routes.php'), 'context')
+        );
     }
 
     /**
@@ -554,11 +589,37 @@ class RouteCacheTest extends TestCase
         $this->assertSame(
             [[
                 'level' => LogLevel::WARNING,
-                'message' => 'Jagua route cache: {file} not written: a respond() threw while the routes were recorded',
+                'message' => 'Jagua route cache: {file} not written: a route registration threw while the routes '
+                    . 'were recorded',
                 'context' => ['file' => $this->file],
             ]],
             $logger->records
         );
+    }
+
+    /**
+     * A with() block that threw (the app caught it) may have registered only part of its routes: no write
+     *
+     * @throws Throwable
+     */
+    public function testAWithBlockThatThrewSkipsTheWrite(): void
+    {
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        try {
+            $router->with('/x', function (Router $router): void {
+                $router->respond('GET', '/a', [UserController::class, 'show']);
+                throw new RuntimeException('the route block failed before /b');
+            });
+        } catch (RuntimeException) {
+            // The app goes on without /x/b
+        }
+        $router->match('/x/a', 'GET');
+
+        $this->assertFileDoesNotExist($this->file);
+        $this->assertSame([LogLevel::WARNING], array_column($logger->records, 'level'));
     }
 
     /**
@@ -593,15 +654,212 @@ class RouteCacheTest extends TestCase
     }
 
     /**
+     * A setup call after the first match() is missing from the written file, which says no setup is needed:
+     * the file is removed
+     *
+     * @param Closure(Router): mixed $call
+     * @throws Throwable
+     */
+    #[DataProvider('setupCalls')]
+    public function testSetupCallAfterTheWriteRemovesTheFile(Closure $call): void
+    {
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        $call($router);
+
+        $this->assertFileDoesNotExist($this->file);
+        $this->assertSame(
+            [[
+                'level' => LogLevel::NOTICE,
+                'message' => 'Jagua route cache: {file} removed: a setup call (onError() and the like) was made after '
+                    . 'the first match()',
+                'context' => ['file' => $this->file],
+            ]],
+            $logger->records
+        );
+    }
+
+    /**
+     * A written file that cannot be removed is reported as a warning, not as removed
+     *
+     * @throws Throwable
+     */
+    public function testAFileThatCannotBeRemovedIsLoggedAsAWarning(): void
+    {
+        $this->skipAsRoot();
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        chmod($this->dir, 0500);
+        try {
+            $router->respond('GET', '/b', [UserController::class, 'show']);
+        } finally {
+            chmod($this->dir, 0700);
+        }
+
+        $this->assertFileExists($this->file);
+        $this->assertCount(1, $logger->records);
+        [$record] = $logger->records;
+        $this->assertSame(LogLevel::WARNING, $record['level']);
+        $this->assertSame(
+            'Jagua route cache: cannot remove {file}, which lacks a route registered after the first match(): '
+            . '{reason}',
+            $record['message']
+        );
+        $this->assertSame($this->file, $record['context']['file']);
+        $this->assertIsString($record['context']['reason']);
+        $this->assertStringStartsWith('unlink(', $record['context']['reason']);
+    }
+
+    /**
+     * A setup call after the write that cannot remove the file names the setup call in its warning
+     *
+     * @throws Throwable
+     */
+    public function testAFileThatCannotBeRemovedAfterASetupCallIsLoggedAsAWarning(): void
+    {
+        $this->skipAsRoot();
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        chmod($this->dir, 0500);
+        try {
+            $router->onError(fn() => null);
+        } finally {
+            chmod($this->dir, 0700);
+        }
+
+        $this->assertFileExists($this->file);
+        $this->assertCount(1, $logger->records);
+        [$record] = $logger->records;
+        $this->assertSame(LogLevel::WARNING, $record['level']);
+        $this->assertSame(
+            'Jagua route cache: cannot remove {file}, which lacks a setup call made after the first match(): '
+            . '{reason}',
+            $record['message']
+        );
+        $this->assertStringStartsWith('unlink(', $record['context']['reason']);
+    }
+
+    /**
+     * An app logger that throws (Monolog rethrows a handler error) does not turn a cache problem into an
+     * exception: the line goes to error_log(), with what the logger threw
+     *
+     * @throws Throwable
+     */
+    public function testAThrowingLoggerDoesNotBreakTheRequest(): void
+    {
+        $this->logToFile();
+        $logger = new class extends AbstractLogger {
+            /**
+             * @param mixed $level
+             * @param array<mixed> $context
+             *
+             * @throws RuntimeException Always: the log stream cannot be written
+             */
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                throw new RuntimeException('logger down');
+            }
+        };
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+        // The late route removes the file and logs a notice: the logger throws again
+        $router->respond('GET', '/b', [UserController::class, 'show']);
+
+        $this->assertFileDoesNotExist($this->file);
+        $lines = $this->logLines();
+        $this->assertCount(1, $lines);
+        $this->assertStringContainsString(
+            '[notice] Jagua route cache: ' . $this->file . ' removed: a route was registered after the first match() '
+            . '(the app logger threw: logger down)',
+            $lines[0]
+        );
+    }
+
+    /**
+     * A Router with a route cache and a logger is freed as soon as the app drops it: it is in no reference
+     * cycle, which only the cycle collector frees (late, in a long-running worker)
+     *
+     * @throws Throwable
+     */
+    public function testARouterWithARouteCacheIsFreedWithoutTheCycleCollector(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->setLogger(new RecordingLogger());
+        $router->respond('GET', '/a', 'phpversion');
+        $router->match('/a', 'GET');
+        $weak = WeakReference::create($router);
+
+        gc_disable();
+        try {
+            unset($router);
+            $this->assertNull($weak->get());
+        } finally {
+            gc_enable();
+        }
+    }
+
+    /**
      * @throws Throwable
      */
     public function testClearRouteCacheRemovesTheFile(): void
     {
         $this->record();
 
-        Router::clearRouteCache($this->file);
-
+        $this->assertTrue(Router::clearRouteCache($this->file));
         $this->assertFileDoesNotExist($this->file);
+    }
+
+    /**
+     * A file it cannot remove (a deploy script that runs as another user) returns false
+     *
+     * @throws Throwable
+     */
+    public function testClearRouteCacheOfAFileItCannotRemoveReturnsFalse(): void
+    {
+        $this->skipAsRoot();
+        $this->record();
+
+        chmod($this->dir, 0500);
+        try {
+            $this->underThrowingErrorHandler(function (): void {
+                $this->assertFalse(Router::clearRouteCache($this->file));
+            });
+        } finally {
+            chmod($this->dir, 0700);
+        }
+        $this->assertFileExists($this->file);
+    }
+
+    /**
+     * The path rules of useRouteCache(): a relative path would remove a file under the working directory
+     *
+     * @throws InvalidArgumentException
+     */
+    #[DataProvider('badPaths')]
+    public function testClearRouteCacheRejectsRelativeOrNulPath(string $file): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Router::clearRouteCache($file);
     }
 
     /**
@@ -610,7 +868,7 @@ class RouteCacheTest extends TestCase
     public function testClearRouteCacheOfAMissingFileRaisesNoPhpError(): void
     {
         $this->underThrowingErrorHandler(function (): void {
-            Router::clearRouteCache($this->file);
+            $this->assertTrue(Router::clearRouteCache($this->file));
         });
 
         $this->assertFileDoesNotExist($this->file);
@@ -864,6 +1122,36 @@ class RouteCacheTest extends TestCase
         $router->useRouteCache($this->file);
         $router->respond('GET', '/a', [UserController::class, 'show'], name: 'a');
         $router->match('/a', 'GET');
+    }
+
+    /**
+     * Records one route with a route cache file, and returns what the logger got
+     *
+     * @param string $file The cache file
+     *
+     * @return list<array{level: mixed, message: string, context: array<mixed>}>
+     * @throws Throwable
+     */
+    private function recordWith(string $file): array
+    {
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        return $logger->records;
+    }
+
+    /**
+     * File modes do not stop root
+     */
+    private function skipAsRoot(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root ignores file modes');
+        }
     }
 
     /**

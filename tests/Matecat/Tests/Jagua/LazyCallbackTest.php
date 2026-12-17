@@ -27,6 +27,7 @@ use InvalidArgumentException;
 use ReflectionMethod;
 use Throwable;
 use TypeError;
+use WeakReference;
 
 /**
  * A lazy callback, [SomeClass::class, 'method'], is a route callback whose class is given by name,
@@ -218,6 +219,44 @@ class LazyCallbackTest extends AbstractJaguaTestCase
         $route = $this->lastRoute();
 
         $this->assertSame('registering', ($route->callback)());
+    }
+
+    /**
+     * A Router with a lazy route is freed as soon as the app drops it: the route callback does not hold the
+     * Router, so no reference cycle waits for the cycle collector (late, in a long-running worker)
+     *
+     * @throws Throwable
+     */
+    public function testARouterWithALazyRouteIsFreedWithoutTheCycleCollector(): void
+    {
+        $router = new Router();
+        $router->respond('GET', '/named', [UserController::class, 'named']);
+        $weak = WeakReference::create($router);
+
+        gc_disable();
+        try {
+            unset($router);
+            $this->assertNull($weak->get());
+        } finally {
+            gc_enable();
+        }
+    }
+
+    /**
+     * A route callback kept after its Router was freed still runs, through the default factory
+     *
+     * @throws Throwable
+     */
+    public function testACallbackKeptAfterItsRouterWasFreedStillRuns(): void
+    {
+        $router = new Router();
+        $router->setLazyCallbackFactory(fn(string $class, string $method, array $args): string => 'registering');
+        $router->respond('GET', '/named', [UserController::class, 'named']);
+        $route = $this->lastRoute($router);
+        unset($router);
+        gc_collect_cycles();
+
+        $this->assertSame('returned', ($route->callback)());
     }
 
     /**

@@ -25,7 +25,6 @@ use Matecat\Jagua\Exceptions\InvalidCallableException;
 use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Exceptions\UnhandledException;
-use Matecat\Jagua\Log\ErrorLogLogger;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\Route;
@@ -44,6 +43,7 @@ use RuntimeException;
 use SplQueue;
 use SplStack;
 use Throwable;
+use WeakReference;
 
 /**
  * Router
@@ -51,7 +51,7 @@ use Throwable;
  * Main router class
  *
  * It takes a PSR-3 logger (setLogger()) for what it reports without throwing, such as a route cache file it
- * cannot write. Without one, it writes those lines with error_log().
+ * cannot write. Without one, or when that logger throws, it writes those lines with error_log().
  */
 class Router implements LoggerAwareInterface
 {
@@ -217,12 +217,13 @@ class Router implements LoggerAwareInterface
      *
      * respond() records each route in it. The setup calls (onError(), onHttpError(), afterDispatch(),
      * setLazyCallbackFactory()) mark it, because a route file skipped by a later request would not make them.
-     * The first match() closes it, which writes the file; a respond() after that removes the file.
+     * The first match() closes it, which writes the file; a respond() or a setup call after that removes the
+     * file.
      */
     private ?RouteCache $routeCache = null;
 
     /**
-     * The logger of setLogger(); null until one is given or needed, then an ErrorLogLogger
+     * The logger of setLogger(); null until one is given (the route cache then logs to an ErrorLogLogger)
      */
     private ?LoggerInterface $logger = null;
 
@@ -307,7 +308,7 @@ class Router implements LoggerAwareInterface
             throw new LogicException('useRouteCache() must be called before the first respond()');
         }
 
-        $this->routeCache = new RouteCache($file, fn(): LoggerInterface => $this->logger());
+        $this->routeCache = new RouteCache($file, $this->logger);
         $this->routeCacheState = RouteCacheState::Record;
 
         return false;
@@ -331,37 +332,33 @@ class Router implements LoggerAwareInterface
      * Remove a route cache file, and drop it from OPcache: the next request records the routes again
      *
      * OPcache memory belongs to the PHP-FPM pool: from the CLI this drops only the CLI's own copy. Call it from
-     * a request served by the pool, or reload PHP-FPM. A missing file raises no PHP error.
+     * a request served by the pool, or reload PHP-FPM. It raises no PHP error: a missing file counts as removed,
+     * and a file it cannot remove (a script that runs as another user than the pool) returns false.
      *
      * @param string $file The cache file given to useRouteCache()
+     *
+     * @return bool Whether the file is gone
+     * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
      */
-    public static function clearRouteCache(string $file): void
+    public static function clearRouteCache(string $file): bool
     {
-        RouteCache::delete($file);
+        return RouteCache::delete($file);
     }
 
     /**
      * Give the Router a PSR-3 logger, for what it reports without throwing
      *
-     * The route cache logs a warning when it cannot write its file or skips the write (a respond() threw while
-     * recording), and a notice when it removes the file (a route registered after the first match()). Without a
-     * logger these lines go to error_log(). It can be called at any time: each line goes to the logger set then.
+     * The route cache logs a warning when it cannot write its file, skips the write (a respond() or a with() block
+     * threw while recording) or cannot remove its file, and a notice when it removes the file (a route or a setup
+     * call made after the first match()). Without a logger, or when the logger throws, these lines go to
+     * error_log(). It can be called at any time: each line goes to the logger set then.
      *
      * @param LoggerInterface $logger The logger of the app
      */
     public function setLogger(LoggerInterface $logger): void
     {
         $this->logger = $logger;
-    }
-
-    /**
-     * The logger of setLogger(), or the ErrorLogLogger when none was given
-     *
-     * @return LoggerInterface
-     */
-    private function logger(): LoggerInterface
-    {
-        return $this->logger ??= new ErrorLogLogger();
+        $this->routeCache?->setLogger($logger);
     }
 
     /**
@@ -532,12 +529,17 @@ class Router implements LoggerAwareInterface
         if ($lazy !== null) {
             [$class, $classMethod] = $lazy;
 
-            return function (mixed ...$args) use ($class, $classMethod): mixed {
-                // The Router that runs the route (the fifth callback arg) picks the factory; a direct
-                // call without it uses this one
-                $router = ($args[4] ?? null) instanceof self ? $args[4] : $this;
+            // A lazy callback called with no Router runs through the Router that registered it. A weak reference
+            // does not keep that Router alive: a closure that holds $this would make a reference cycle, which
+            // only the cycle collector frees. WeakReference::create() returns the same object for each call.
+            $self = WeakReference::create($this);
 
-                $factory = $router->lazyCallbackFactory;
+            return static function (mixed ...$args) use ($class, $classMethod, $self): mixed {
+                // The Router that runs the route (the fifth callback arg) picks the factory; a direct
+                // call without it uses the Router that registered it, while that one is alive
+                $router = ($args[4] ?? null) instanceof self ? $args[4] : $self->get();
+
+                $factory = $router?->lazyCallbackFactory;
 
                 return $factory !== null
                     ? $factory($class, $classMethod, $args)
@@ -633,6 +635,7 @@ class Router implements LoggerAwareInterface
      * @return void
      * @throws InvalidCallableException When the callback is a method that is not public and no __call() or
      *                                  __callStatic() takes the call
+     * @throws Throwable What the route block throws
      */
     public function with(string $namespace, callable|string $routes): void
     {
@@ -648,6 +651,11 @@ class Router implements LoggerAwareInterface
                 // several namespaces. "require_once" would silently skip every mount but the first.
                 require $routes; // NOSONAR php:S2003: plain "require" is intended (M8), see above
             }
+        } catch (Throwable $e) {
+            // A route block that threw (the app may catch it and go on) may have registered only part of its
+            // routes: the recorded table is partial
+            $this->routeCache?->markFailed();
+            throw $e;
         } finally {
             // Always restore the outer namespace, even when the route block throws;
             // otherwise later registrations would silently inherit the wrong prefix.

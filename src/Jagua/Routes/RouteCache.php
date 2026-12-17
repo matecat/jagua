@@ -16,7 +16,9 @@ use CompileError;
 use InvalidArgumentException;
 use Matecat\Jagua\Callback\CallableResolver;
 use Matecat\Jagua\Log\ErrorLogLogger;
+use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
+use Throwable;
 
 /**
  * The route cache file: what Router::useRouteCache() writes on the first match() and loads on the next requests
@@ -45,7 +47,7 @@ use Psr\Log\LoggerInterface;
  *
  * @phpstan-import-type CacheState from FilterRefineRouteIndex
  */
-final class RouteCache
+final class RouteCache implements LoggerAwareInterface
 {
     /**
      * The version of the file layout. Raise it on any change to the keys or the entries: a file with
@@ -108,40 +110,31 @@ final class RouteCache
     private array $names = [];
 
     /**
-     * The phases of a recorded cache: it records until the first match() closes it, which writes the file
-     * (WRITTEN) or does not (CLOSED). A respond() that threw while recording (FAILED) leaves the table partial,
-     * so closing it writes nothing. A route recorded once WRITTEN removes the file, which lacks it.
+     * Where the record is: see RouteCachePhase
      */
-    private const int RECORDING = 0;
-    private const int FAILED = 1;
-    private const int WRITTEN = 2;
-    private const int CLOSED = 3;
-
-    /**
-     * One of the phase constants
-     */
-    private int $phase = self::RECORDING;
-
-    /**
-     * Gives the logger for the write warnings and the removal notice, read when a line is logged
-     *
-     * @var Closure(): LoggerInterface
-     */
-    private readonly Closure $logger;
+    private RouteCachePhase $phase = RouteCachePhase::Recording;
 
     /**
      * @param string $file The absolute path of the cache file: "/..." or, on Windows, "C:\..." or "C:/..."
-     * @param (Closure(): LoggerInterface)|null $logger Gives the logger when a line is logged (Router::setLogger()
-     *                                                 may come later); null for an ErrorLogLogger
+     * @param LoggerInterface|null $logger The logger for the write warnings and the removal notice (see
+     *                                     setLogger()); null for an ErrorLogLogger, made on the first line
      *
      * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
      */
-    public function __construct(private readonly string $file, ?Closure $logger = null)
+    public function __construct(private readonly string $file, private ?LoggerInterface $logger = null)
     {
-        if (str_contains($file, "\0") || preg_match('~^(/|[A-Za-z]:[\\\\/])~', $file) !== 1) {
-            throw new InvalidArgumentException('The route cache file must be an absolute path with no NUL byte');
-        }
-        $this->logger = $logger ?? static fn(): LoggerInterface => new ErrorLogLogger();
+        self::assertPath($file);
+    }
+
+    /**
+     * Gives the cache the logger for the write warnings and the removal notice: Router::setLogger() passes its
+     * logger on, so a logger set after useRouteCache() gets the next line
+     *
+     * @param LoggerInterface $logger The logger of the app
+     */
+    public function setLogger(LoggerInterface $logger): void
+    {
+        $this->logger = $logger;
     }
 
     /**
@@ -218,9 +211,13 @@ final class RouteCache
         ?string $name,
         Route $route
     ): void {
-        if ($this->phase !== self::RECORDING) {
-            if ($this->phase === self::WRITTEN) {
-                $this->discard();
+        if ($this->phase !== RouteCachePhase::Recording) {
+            if ($this->phase === RouteCachePhase::Written) {
+                $this->discard(
+                    'Jagua route cache: {file} removed: a route was registered after the first match()',
+                    'Jagua route cache: cannot remove {file}, which lacks a route registered after the first match(): '
+                    . '{reason}'
+                );
             }
 
             return;
@@ -248,20 +245,30 @@ final class RouteCache
     /**
      * Records that the route file made a setup call (onError() and the like), which a skipped route file
      * would not make again
+     *
+     * A setup call made once the first match() wrote the file removes the file, which says no setup is needed.
      */
     public function markSetup(): void
     {
+        if ($this->phase === RouteCachePhase::Written) {
+            $this->discard(
+                'Jagua route cache: {file} removed: a setup call (onError() and the like) was made after the first '
+                . 'match()',
+                'Jagua route cache: cannot remove {file}, which lacks a setup call made after the first match(): '
+                . '{reason}'
+            );
+        }
         $this->setup = true;
     }
 
     /**
-     * Records that a respond() threw while recording (the app may have caught it): the table may lack a route,
-     * so close() writes nothing
+     * Records that a route registration (a respond() call or a with() block) threw while recording (the app may
+     * have caught it): the table may lack a route, so close() writes nothing
      */
     public function markFailed(): void
     {
-        if ($this->phase === self::RECORDING) {
-            $this->phase = self::FAILED;
+        if ($this->phase === RouteCachePhase::Recording) {
+            $this->phase = RouteCachePhase::Failed;
         }
     }
 
@@ -275,16 +282,16 @@ final class RouteCache
      */
     public function close(FilterRefineRouteIndex $index): void
     {
-        if ($this->phase === self::RECORDING) {
-            $this->phase = self::CLOSED;
+        if ($this->phase === RouteCachePhase::Recording) {
+            $this->phase = RouteCachePhase::Closed;
             if ($this->write($index->exportCache())) {
-                $this->phase = self::WRITTEN;
+                $this->phase = RouteCachePhase::Written;
             }
-        } elseif ($this->phase === self::FAILED) {
-            $this->phase = self::CLOSED;
-            ($this->logger)()->warning(
-                'Jagua route cache: {file} not written: a respond() threw while the routes were recorded',
-                ['file' => $this->file]
+        } elseif ($this->phase === RouteCachePhase::Failed) {
+            $this->phase = RouteCachePhase::Closed;
+            $this->log(
+                true,
+                'Jagua route cache: {file} not written: a route registration threw while the routes were recorded'
             );
         }
     }
@@ -309,12 +316,10 @@ final class RouteCache
     {
         $file = $this->file;
         $code = '<?php return ' . var_export($this->data($indexState), true) . ";\n";
-        [$written, $error] = self::silently(static fn(): bool => self::replaceFile($file, $code));
-        if (!$written) {
-            ($this->logger)()->warning(
-                'Jagua route cache: cannot write {file}: {reason}',
-                ['file' => $file, 'reason' => $error ?? 'unknown reason']
-            );
+        [$replaced, $error] = self::silently(static fn(): bool|string => self::replaceFile($file, $code));
+        if ($replaced !== true) {
+            $reason = is_string($replaced) ? $replaced : $error ?? 'unknown reason';
+            $this->log(true, 'Jagua route cache: cannot write {file}: {reason}', ['reason' => $reason]);
 
             return false;
         }
@@ -331,19 +336,28 @@ final class RouteCache
      * @param string $file The file to replace
      * @param string $code The new content
      *
-     * @return bool Whether the file was replaced; the temp file is removed when not
+     * @return bool|string True when the file was replaced; else the temp file is removed, and it returns why when
+     *                     the directory cannot take the file, or false when a file call failed (its PHP error
+     *                     says why)
      */
-    private static function replaceFile(string $file, string $code): bool
+    private static function replaceFile(string $file, string $code): bool|string
     {
         $dir = dirname($file);
+        if (!is_dir($dir)) {
+            return 'the directory does not exist';
+        }
         $tmp = tempnam($dir, 'jagua');
         if ($tmp === false) {
             return false;
         }
-        // tempnam() makes the file in the system temp dir, with a notice, when $dir is missing or not writable:
-        // a rename from there would not be atomic
-        $replaced = dirname($tmp) === realpath($dir)
-            && file_put_contents($tmp, $code) === strlen($code)
+        // tempnam() makes the file in the system temp dir, with a notice, when it cannot make it in $dir: a rename
+        // from there would not be atomic
+        if (dirname($tmp) !== realpath($dir)) {
+            unlink($tmp);
+
+            return 'the directory is not writable';
+        }
+        $replaced = file_put_contents($tmp, $code) === strlen($code)
             && chmod($tmp, 0644 & ~umask())
             && rename($tmp, $file);
         if (!$replaced) {
@@ -354,27 +368,100 @@ final class RouteCache
     }
 
     /**
-     * Removes the written file, which lacks a route registered after the first match()
+     * Removes the written file, which lacks what was registered after the first match(), and logs a notice, or
+     * a warning when the file cannot be removed
+     *
+     * @param string $removed The notice, with a {file} placeholder
+     * @param string $notRemoved The warning, with {file} and {reason} placeholders
      */
-    private function discard(): void
+    private function discard(string $removed, string $notRemoved): void
     {
-        $this->phase = self::CLOSED;
-        self::delete($this->file);
-        ($this->logger)()->notice(
-            'Jagua route cache: {file} removed: a route was registered after the first match()',
-            ['file' => $this->file]
-        );
+        $this->phase = RouteCachePhase::Closed;
+        $reason = self::remove($this->file);
+        if ($reason === null) {
+            $this->log(false, $removed);
+        } else {
+            $this->log(true, $notRemoved, ['reason' => $reason]);
+        }
     }
 
     /**
-     * Removes a cache file, and drops it from OPcache, with no PHP error when it is missing
+     * Removes a cache file, and drops it from OPcache, with no PHP error
      *
-     * @param string $file The cache file
+     * @param string $file The cache file: an absolute path, as the constructor takes
+     *
+     * @return bool Whether the file is gone: true for a file that was already missing
+     * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
      */
-    public static function delete(string $file): void
+    public static function delete(string $file): bool
     {
-        self::silently(static fn(): bool => unlink($file));
+        self::assertPath($file);
+
+        return self::remove($file) === null;
+    }
+
+    /**
+     * Removes a file with no PHP error, and drops it from OPcache
+     *
+     * @param string $file The file
+     *
+     * @return string|null Why the file is still there, or null when it is gone (it was missing too)
+     */
+    private static function remove(string $file): ?string
+    {
+        [$removed, $error] = self::silently(static fn(): bool => unlink($file) || !file_exists($file));
         self::invalidate($file);
+
+        return $removed ? null : $error ?? 'unknown reason';
+    }
+
+    /**
+     * @param string $file A cache file path
+     *
+     * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
+     */
+    private static function assertPath(string $file): void
+    {
+        if (str_contains($file, "\0") || preg_match('~^(/|[A-Za-z]:[\\\\/])~', $file) !== 1) {
+            throw new InvalidArgumentException('The route cache file must be an absolute path with no NUL byte');
+        }
+    }
+
+    /**
+     * Logs a line about the cache file, with the file as {file}
+     *
+     * An app logger that throws (Monolog rethrows the error of a handler that cannot write, and a read-only disk
+     * stops the cache file and the log file together) must not turn a cache problem into an exception: the line
+     * goes to error_log() then, with what the logger threw.
+     *
+     * @param bool $warning A warning, else a notice
+     * @param string $message The line, with {placeholders}
+     * @param array<string, string> $context The values of the placeholders besides {file}
+     */
+    private function log(bool $warning, string $message, array $context = []): void
+    {
+        $context = ['file' => $this->file] + $context;
+        try {
+            self::emit($this->logger ??= new ErrorLogLogger(), $warning, $message, $context);
+        } catch (Throwable $e) {
+            $context['error'] = $e->getMessage();
+            self::emit(new ErrorLogLogger(), $warning, $message . ' (the app logger threw: {error})', $context);
+        }
+    }
+
+    /**
+     * @param LoggerInterface $logger The logger
+     * @param bool $warning A warning, else a notice
+     * @param string $message The line
+     * @param array<string, string> $context The values of the placeholders
+     */
+    private static function emit(LoggerInterface $logger, bool $warning, string $message, array $context): void
+    {
+        if ($warning) {
+            $logger->warning($message, $context);
+        } else {
+            $logger->notice($message, $context);
+        }
     }
 
     /**
