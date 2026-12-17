@@ -15,6 +15,7 @@ use Closure;
 use InvalidArgumentException;
 use Matecat\Jagua\Callback\CallableResolver;
 use Matecat\Jagua\Exceptions\RouteCacheException;
+use Matecat\Jagua\Exceptions\RouteCacheStaleException;
 use Matecat\Jagua\Log\ErrorLogLogger;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
@@ -146,6 +147,11 @@ final class RouteCache implements LoggerAwareInterface
     private RouteCachePhase $phase = RouteCachePhase::Recording;
 
     /**
+     * The number of respond() calls that replayCall() has checked against the loaded file
+     */
+    private int $calls = 0;
+
+    /**
      * @param string $file The absolute path of the cache file: "/..." or, on Windows, "C:\..." or "C:/..."
      * @param LoggerInterface|null $logger The logger for the write warnings and the removal notice (see
      *                                     setLogger()); null for an ErrorLogLogger, made on the first line
@@ -259,6 +265,149 @@ final class RouteCache implements LoggerAwareInterface
     public function needsReplay(): bool
     {
         return $this->closures || $this->setup;
+    }
+
+    /**
+     * Whether the cache file was loaded. When it was, the routes come from the file, and the Router sends each
+     * respond() call to replayCall().
+     */
+    public function isLoaded(): bool
+    {
+        return $this->phase === RouteCachePhase::Loaded;
+    }
+
+    /**
+     * Checks the next respond() call against the entry that the loaded file holds at the same position, and
+     * returns that position, which is the ordinal of the route
+     *
+     * The route file runs with a loaded file in two cases: the cache holds a closure route or a setup call, or
+     * the app runs the route file although useRouteCache() returned true. Each call must have the same method,
+     * path, namespace, callback and name as its entry. When a call differs, either the routes changed after the
+     * file was written, or (after useRouteCache() returned true) the app registers a route outside its route
+     * file.
+     *
+     * @param string|array<string>|null $method The method or methods given to respond(), as names
+     * @param string $path The path given to respond(), "*" when it was null
+     * @param string $namespace The namespace of the with() block around the call, "" outside one
+     * @param string|array{string, string}|null $source The callback as sourceOf() gives it
+     * @param string|null $name The name given to respond()
+     *
+     * @return int The ordinal of the route
+     * @throws RouteCacheStaleException When the call differs from its entry, or when the file holds no entry at
+     *                                  that position
+     */
+    public function replayCall(
+        string|array|null $method,
+        string $path,
+        string $namespace,
+        string|array|null $source,
+        ?string $name
+    ): int {
+        $call = $this->calls++;
+        $entry = $this->entries[$call] ?? null;
+        if (
+            $entry !== null
+            && $entry[self::ENTRY_METHOD] === $method
+            && $entry[self::ENTRY_PATH] === $path
+            && $entry[self::ENTRY_NAMESPACE] === $namespace
+            && $entry[self::ENTRY_SOURCE] === $source
+            && $entry[self::ENTRY_NAME] === $name
+        ) {
+            return $call;
+        }
+
+        $registered = self::describeRoute($method, $namespace . $path, $source, $name);
+        if ($entry === null) {
+            throw RouteCacheStaleException::pastTheEnd($call, $registered, $this->file, count($this->entries));
+        }
+        $cached = self::describeRoute(
+            $entry[self::ENTRY_METHOD],
+            $entry[self::ENTRY_NAMESPACE] . $entry[self::ENTRY_PATH],
+            $entry[self::ENTRY_SOURCE],
+            $entry[self::ENTRY_NAME]
+        );
+        // Without a replay, useRouteCache() returned true, so the app was not expected to run its route file
+        throw $this->needsReplay()
+            ? RouteCacheStaleException::callMismatch($call, $registered, $this->file, $cached)
+            : RouteCacheStaleException::afterWarm($call, $registered, $this->file, $cached);
+    }
+
+    /**
+     * Checks that a closure route has the path and the name that the loaded file holds. The route factory
+     * builds a closure route again on each request, so its output can change.
+     *
+     * @param int $ordinal The ordinal replayCall() returned for the route
+     * @param Route $route The Route the route factory built
+     *
+     * @throws RouteCacheStaleException When the path or the name differs from the entry
+     */
+    public function checkBuilt(int $ordinal, Route $route): void
+    {
+        if ($this->builtMatches($ordinal, $route)) {
+            return;
+        }
+
+        $entry = $this->entries[$ordinal];
+        throw RouteCacheStaleException::callMismatch(
+            $ordinal,
+            self::describeRoute($route->method, $route->namespace . $route->originalPath, null, $route->getName()),
+            $this->file,
+            self::describeRoute(
+                $entry[self::ENTRY_METHOD],
+                $entry[self::ENTRY_OUTPUT],
+                null,
+                $entry[self::ENTRY_BUILT_NAME]
+            )
+        );
+    }
+
+    /**
+     * Whether the route factory built a route with the full path and the name that the entry holds
+     *
+     * The full path is the namespace followed by the path, as the factory left them on the Route.
+     *
+     * @param int $ordinal The ordinal of the entry
+     * @param Route $route The Route the route factory built for that entry
+     */
+    public function builtMatches(int $ordinal, Route $route): bool
+    {
+        $entry = $this->entries[$ordinal];
+
+        return $entry[self::ENTRY_OUTPUT] === $route->namespace . $route->originalPath
+            && $entry[self::ENTRY_BUILT_NAME] === $route->getName();
+    }
+
+    /**
+     * The name of a route as an error message shows it: " (name: user)", or "" when the route has no name
+     *
+     * @param string|null $name The name of the route
+     */
+    public static function nameNote(?string $name): string
+    {
+        return $name === null ? '' : ' (name: ' . $name . ')';
+    }
+
+    /**
+     * Describes a route the way the stale messages show it, for example
+     * "GET /users/[i:id] => UserController::show (name: user)"
+     *
+     * Several methods are joined with "|". A route with no method shows "*". A callback that the cache cannot
+     * store shows "{closure}".
+     *
+     * @param string|array<string>|null $method The method or methods of the route
+     * @param string $path The full path: the namespace followed by the path
+     * @param string|array{string, string}|null $source The callback, in the form sourceOf() returns
+     * @param string|null $name The name of the route, or null when it has none
+     */
+    private static function describeRoute(
+        string|array|null $method,
+        string $path,
+        string|array|null $source,
+        ?string $name
+    ): string {
+        return (is_array($method) ? implode('|', $method) : ($method ?? '*')) . ' ' . $path . ' => '
+            . (is_array($source) ? implode('::', $source) : ($source ?? '{closure}'))
+            . self::nameNote($name);
     }
 
     /**
@@ -455,11 +604,21 @@ final class RouteCache implements LoggerAwareInterface
      *
      * After a markFailed() it writes nothing and logs a warning that says why.
      *
+     * A loaded file is never written. Instead, when the route file ran (see replayCall()), this method checks
+     * that the route file made one respond() call for each route the file holds. A warm start that skipped the
+     * route file made no call, so it is not checked. Each later call repeats the check, with the same result,
+     * because a respond() call made after the first match() already throws in replayCall().
+     *
      * @param FilterRefineRouteIndex $index The route index the routes were recorded in
+     *
+     * @throws RouteCacheStaleException When a route file ran with a loaded file and made fewer respond() calls
+     *                                  than the file holds routes
      */
     public function close(FilterRefineRouteIndex $index): void
     {
-        if ($this->phase === RouteCachePhase::Recording) {
+        if ($this->phase === RouteCachePhase::Loaded) {
+            $this->checkReplayCount();
+        } elseif ($this->phase === RouteCachePhase::Recording) {
             $this->phase = RouteCachePhase::Closed;
             if ($this->write($index->exportCache())) {
                 $this->phase = RouteCachePhase::Written;
@@ -471,6 +630,26 @@ final class RouteCache implements LoggerAwareInterface
                 'Jagua route cache: {file} not written: a route registration threw while the routes were recorded'
             );
         }
+    }
+
+    /**
+     * Checks that a route file that ran with the loaded file made one respond() call for each route the file
+     * holds
+     *
+     * @throws RouteCacheStaleException When the route file made another number of respond() calls
+     */
+    private function checkReplayCount(): void
+    {
+        $count = count($this->entries);
+        if ($this->calls === $count) {
+            return;
+        }
+        // No call means that the route file did not run, which is correct only for a warm start
+        if ($this->calls === 0 && !$this->needsReplay()) {
+            return;
+        }
+
+        throw RouteCacheStaleException::countMismatch($this->calls, $this->file, $count);
     }
 
     /**

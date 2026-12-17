@@ -88,29 +88,18 @@ final class CachedRouteBuilder
         } finally {
             $this->routeFactory->setNamespace($previous);
         }
-        $built = $route->namespace . $route->originalPath;
-        if ($built !== $output || $route->getName() !== $builtName) {
+        if (!$this->cache->builtMatches($ordinal, $route)) {
             throw new RouteCacheException(sprintf(
                 'The route factory built the cached route #%d as "%s"%s, but the route cache holds "%s"%s: the route '
                 . 'factory must build the same path and name for the same inputs, or the route cache must be off',
                 $ordinal,
-                $built,
-                self::nameNote($route->getName()),
+                $route->namespace . $route->originalPath,
+                RouteCache::nameNote($route->getName()),
                 $output,
-                self::nameNote($builtName)
+                RouteCache::nameNote($builtName)
             ));
         }
 
         return $route;
-    }
-
-    /**
-     * The name of a route as an error message shows it: " (name: user)", or "" for no name
-     *
-     * @param string|null $name The name
-     */
-    private static function nameNote(?string $name): string
-    {
-        return $name === null ? '' : ' (name: ' . $name . ')';
     }
 }

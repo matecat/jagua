@@ -22,6 +22,7 @@ use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
 use Matecat\Jagua\Exceptions\HttpException;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
 use Matecat\Jagua\Exceptions\RouteCacheException;
+use Matecat\Jagua\Exceptions\RouteCacheStaleException;
 use Matecat\Jagua\HttpMethod;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
@@ -1046,28 +1047,6 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * A cache that needs the route file again (a closure route) is recorded again, never half used
-     *
-     * @throws Throwable
-     */
-    public function testACacheThatNeedsTheRouteFileIsRecordedAgain(): void
-    {
-        $router = new Router();
-        $router->useRouteCache($this->file);
-        $router->respond('GET', '/a', fn() => null);
-        $router->match('/a', 'GET');
-        $router = new Router();
-
-        $this->assertFalse($router->useRouteCache($this->file));
-        $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
-        $router->respond('GET', '/a', fn() => null);
-        $router->respond('GET', '/b', fn() => null);
-        $router->match('/b', 'GET');
-
-        $this->assertSame(2, $this->cached()['count']);
-    }
-
-    /**
      * @throws Throwable
      */
     public function testRouteCacheStateIsOffWithoutUseRouteCache(): void
@@ -1682,20 +1661,6 @@ class RouteCacheTest extends TestCase
     /**
      * @throws Throwable
      */
-    public function testACacheWithASetupCallIsRecordedAgain(): void
-    {
-        $router = new Router();
-        $router->useRouteCache($this->file);
-        $router->onError(static fn() => null);
-        $router->respond('GET', '/a', [UserController::class, 'show']);
-        $router->match('/a', 'GET');
-
-        $this->assertFalse((new Router())->useRouteCache($this->file));
-    }
-
-    /**
-     * @throws Throwable
-     */
     public function testNeedsReplayReadsTheClosuresAndSetupFlags(): void
     {
         $this->record();
@@ -1738,12 +1703,505 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * A route file that runs although useRouteCache() returned true: each respond() must follow the replay
-     * rules of docs/design/route-cache.md, so every route is registered once and runs once
+     * The route file runs on a warm start because the app ignores the true that useRouteCache() returned.
+     * Each respond() call is checked against its entry and skipped, so every route is registered once and
+     * matches as it does without the cache.
+     *
+     * @throws Throwable
      */
     public function testRespondAfterAWarmLoadRegistersEachRouteOnce(): void
     {
-        $this->markTestIncomplete('respond() after a warm load waits for the replay of the route file');
+        $register = static function (Router $router): void {
+            $router->middleware([UserController::class, 'show']);
+            $router->respond('GET', '/a', [UserController::class, 'show'], name: 'a');
+            $router->with('/ns', static function (Router $router): void {
+                $router->respond('POST', '/b/[i:id]', [UserController::class, 'list']);
+            });
+        };
+        $this->record($register);
+        $warm = new Router();
+
+        $this->assertTrue($warm->useRouteCache($this->file));
+        $register($warm);
+        self::assertMatchesUncached($register, $warm, [['/a', 'GET'], ['/ns/b/5', 'POST']]);
+        $this->assertCount(3, $warm->routes()->all());
+        $this->assertSame('/a', $warm->getPathFor('a'));
+    }
+
+    /**
+     * A cache with a closure route is loaded, and the app runs its route file, which registers the closure
+     * routes again. The cache file does not change.
+     *
+     * @throws Throwable
+     */
+    public function testACacheWithAClosureRouteIsReplayed(): void
+    {
+        $register = static function (Router $router): void {
+            $router->respond('GET', '/a', fn() => null);
+        };
+        $this->record($register);
+        $before = (string)file_get_contents($this->file);
+        $router = new Router();
+
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::ReplayClosures, $router->routeCacheState());
+        $register($router);
+        $router->match('/a', 'GET');
+        $this->assertSame($before, (string)file_get_contents($this->file));
+    }
+
+    /**
+     * A setup call in the route file makes every request run the route file again
+     *
+     * @param Closure(Router): mixed $call
+     * @throws Throwable
+     */
+    #[DataProvider('setupCalls')]
+    public function testSetupFlagMakesUseRouteCacheReturnFalse(Closure $call): void
+    {
+        $register = static function (Router $router) use ($call): void {
+            $call($router);
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+        };
+        $this->record($register);
+        $router = new Router();
+
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::ReplaySetup, $router->routeCacheState());
+        $register($router);
+        $this->assertSame([[], ['"GET" /a'], [[]]], self::described($router->match('/a', 'GET')));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testTheSetupStateWinsOverTheClosuresState(): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->onError(fn() => null);
+            $router->respond('GET', '/a', fn() => null);
+        });
+        $router = new Router();
+
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::ReplaySetup, $router->routeCacheState());
+    }
+
+    /**
+     * When the route file runs with a loaded cache, the cached calls are skipped and nothing is built for them.
+     * The closure routes are built and placed at their ordinals.
+     *
+     * @throws Throwable
+     */
+    public function testReplaySkipsCachedCallsAndRegistersClosuresLive(): void
+    {
+        $register = static function (Router $router): void {
+            $router->middleware(fn() => null);
+            $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+            $router->respond('GET', '/ping', fn() => 'pong');
+        };
+        $this->record($register);
+        $factory = self::countingFactory();
+        $router = new Router(routeFactory: $factory);
+
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::ReplayClosures, $router->routeCacheState());
+        $this->assertSame([], $factory->built);
+        $register($router);
+        $this->assertSame(['*', '/ping'], $factory->built);
+        self::assertMatchesUncached($register, $router, [['/ping', 'GET'], ['/users/5', 'GET']]);
+    }
+
+    /**
+     * A cached lazy callback is compared by its class name, so the replay loads no class
+     *
+     * @throws Throwable
+     */
+    public function testReplaySkipDoesNotAutoload(): void
+    {
+        $register = static function (Router $router): void {
+            $router->respond('GET', '/a', ['Jagua\\NoSuchClass', 'run']);
+            $router->respond('GET', '/b', fn() => null);
+        };
+        $this->record($register);
+        $loaded = [];
+        $autoload = static function (string $class) use (&$loaded): void {
+            $loaded[] = $class;
+        };
+        spl_autoload_register($autoload);
+        try {
+            $router = new Router();
+            $router->useRouteCache($this->file);
+            $register($router);
+            $router->match('/b', 'GET');
+        } finally {
+            spl_autoload_unregister($autoload);
+        }
+
+        $this->assertNotContains('Jagua\\NoSuchClass', $loaded);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testReplayChangedPathThrowsWithTheSpecMessage(): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->respond('GET', '/user/[i:id]', [UserController::class, 'show']);
+            $router->respond('GET', '/ping', fn() => 'pong');
+        });
+        $router = new Router();
+        $this->assertFalse($router->useRouteCache($this->file));
+
+        $this->expectException(RouteCacheStaleException::class);
+        $this->expectExceptionMessage('Route cache is stale: respond() call #0 registers GET /users/[i:id] => '
+            . UserController::class . '::show, but the cache file ' . $this->file . ' holds GET /user/[i:id] => '
+            . UserController::class . '::show at that position. The routes changed after the cache was written: '
+            . 'delete the cache file and reload.');
+        $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+    }
+
+    /**
+     * Calls that each change one respond() argument of the recorded route
+     * GET /ns + /a => UserController::show (name: a)
+     *
+     * @return array<string, array{Closure(Router): void, string}>
+     */
+    public static function changedCalls(): array
+    {
+        $show = [UserController::class, 'show'];
+        $in = static fn(string $namespace, Closure $respond): Closure
+            => static fn(Router $router) => $router->with($namespace, $respond);
+
+        return [
+            'method' => [
+                $in('/ns', static fn(Router $r) => $r->respond('POST', '/a', $show, name: 'a')),
+                'POST /ns/a => ' . UserController::class . '::show (name: a)',
+            ],
+            'methods' => [
+                $in('/ns', static fn(Router $r) => $r->respond(['GET', HttpMethod::POST], '/a', $show, name: 'a')),
+                'GET|POST /ns/a => ' . UserController::class . '::show (name: a)',
+            ],
+            'no method' => [
+                $in('/ns', static fn(Router $r) => $r->respond(null, '/a', $show, name: 'a')),
+                '* /ns/a => ' . UserController::class . '::show (name: a)',
+            ],
+            'path' => [
+                $in('/ns', static fn(Router $r) => $r->respond('GET', '/b', $show, name: 'a')),
+                'GET /ns/b => ' . UserController::class . '::show (name: a)',
+            ],
+            'namespace' => [
+                $in('/nt', static fn(Router $r) => $r->respond('GET', '/a', $show, name: 'a')),
+                'GET /nt/a => ' . UserController::class . '::show (name: a)',
+            ],
+            'source' => [
+                $in('/ns', static fn(Router $r) => $r->respond('GET', '/a', 'phpversion', name: 'a')),
+                'GET /ns/a => phpversion (name: a)',
+            ],
+            'name' => [
+                $in('/ns', static fn(Router $r) => $r->respond('GET', '/a', $show, name: 'b')),
+                'GET /ns/a => ' . UserController::class . '::show (name: b)',
+            ],
+            'no name' => [
+                $in('/ns', static fn(Router $r) => $r->respond('GET', '/a', $show)),
+                'GET /ns/a => ' . UserController::class . '::show',
+            ],
+        ];
+    }
+
+    /**
+     * @param Closure(Router): void $replay The changed call
+     * @param string $registered How the message shows it
+     * @throws Throwable
+     */
+    #[DataProvider('changedCalls')]
+    public function testEachComparedFieldThrows(Closure $replay, string $registered): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->with('/ns', static function (Router $router): void {
+                $router->respond('GET', '/a', [UserController::class, 'show'], name: 'a');
+            });
+            $router->respond('GET', '/ping', fn() => 'pong');
+        });
+        $router = new Router();
+        $router->useRouteCache($this->file);
+
+        $this->expectException(RouteCacheStaleException::class);
+        $this->expectExceptionMessage('respond() call #0 registers ' . $registered . ', but the cache file '
+            . $this->file . ' holds GET /ns/a => ' . UserController::class . '::show (name: a) at that position.');
+        $replay($router);
+    }
+
+    /**
+     * Route files whose first call changes the kind of its callback: the recorded route file, the changed call,
+     * and how the message shows the call and the entry
+     *
+     * @return array<string, array{Closure(Router): void, Closure(Router): void, string, string}>
+     */
+    public static function changedCallbackKinds(): array
+    {
+        $show = [UserController::class, 'show'];
+
+        return [
+            'a cacheable call against a closure entry' => [
+                static fn(Router $r) => $r->respond('GET', '/a', fn() => null),
+                static fn(Router $r) => $r->respond('GET', '/a', $show),
+                'GET /a => ' . UserController::class . '::show',
+                'GET /a => {closure}',
+            ],
+            'a closure call against a cacheable entry' => [
+                static function (Router $r) use ($show): void {
+                    $r->respond('GET', '/a', $show);
+                    $r->respond('GET', '/b', fn() => null);
+                },
+                static fn(Router $r) => $r->respond('GET', '/a', fn() => null),
+                'GET /a => {closure}',
+                'GET /a => ' . UserController::class . '::show',
+            ],
+        ];
+    }
+
+    /**
+     * A call whose callback is a closure where the entry holds a cacheable callback, or the reverse, does not
+     * match its entry
+     *
+     * @param Closure(Router): void $recorded The route file that wrote the cache
+     * @param Closure(Router): void $replay The changed call
+     * @param string $registered How the message shows the call
+     * @param string $cached How the message shows the entry
+     * @throws Throwable
+     */
+    #[DataProvider('changedCallbackKinds')]
+    public function testACallbackOfAnotherKindThrows(
+        Closure $recorded,
+        Closure $replay,
+        string $registered,
+        string $cached
+    ): void {
+        $this->record($recorded);
+        $router = new Router();
+        $router->useRouteCache($this->file);
+
+        $this->expectException(RouteCacheStaleException::class);
+        $this->expectExceptionMessage('respond() call #0 registers ' . $registered . ', but the cache file '
+            . $this->file . ' holds ' . $cached . ' at that position.');
+        $replay($router);
+    }
+
+    /**
+     * @return array<string, array{RouteFactory, string}>
+     */
+    public static function changedClosureFactories(): array
+    {
+        return [
+            'path' => [self::prefixingFactory('/v1'), 'GET /v1/ping => {closure} (name: p)'],
+            'name' => [self::renamingFactory('-x'), 'GET /ping => {closure} (name: p-x)'],
+        ];
+    }
+
+    /**
+     * A closure route is built again on each request. A factory that builds it with another path or name
+     * than it did when the cache was written makes the cache stale.
+     *
+     * @param RouteFactory $factory The route factory of the replay
+     * @param string $built How the message shows the route it builds
+     * @throws Throwable
+     */
+    #[DataProvider('changedClosureFactories')]
+    public function testClosureWhoseFactoryOutputChangedThrows(RouteFactory $factory, string $built): void
+    {
+        $register = static function (Router $router): void {
+            $router->respond('GET', '/ping', fn() => 'pong', name: 'p');
+        };
+        $this->record($register);
+        $router = new Router(routeFactory: $factory);
+        $router->useRouteCache($this->file);
+
+        $this->expectException(RouteCacheStaleException::class);
+        $this->expectExceptionMessage('respond() call #0 registers ' . $built . ', but the cache file '
+            . $this->file . ' holds GET /ping => {closure} (name: p) at that position.');
+        $register($router);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testReplayCountMismatchThrowsOnTheFirstMatch(): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+            $router->respond('GET', '/b', fn() => null);
+            $router->respond('GET', '/c', [UserController::class, 'show']);
+        });
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->respond('GET', '/b', fn() => null);
+
+        $this->expectException(RouteCacheStaleException::class);
+        $this->expectExceptionMessage('Route cache is stale: the route files made 2 respond() calls, but the cache '
+            . 'file ' . $this->file . ' holds 3 routes. The routes changed after the cache was written: delete the '
+            . 'cache file and reload.');
+        $router->match('/a', 'GET');
+    }
+
+    /**
+     * A warm start that skips the route file makes no respond() call, so the count is not checked
+     *
+     * @throws Throwable
+     */
+    public function testAWarmStartWithoutTheRouteFileMatches(): void
+    {
+        $this->record();
+        $router = new Router();
+        $router->useRouteCache($this->file);
+
+        $this->assertSame([[], ['"GET" /a'], [[]]], self::described($router->match('/a', 'GET')));
+    }
+
+    /**
+     * A warm start whose route file runs but stops early fails the count check
+     *
+     * @throws Throwable
+     */
+    public function testAWarmStartWithAShortRouteFileThrows(): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+            $router->respond('GET', '/b', [UserController::class, 'show']);
+        });
+        $router = new Router();
+        $this->assertTrue($router->useRouteCache($this->file));
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+
+        $this->expectException(RouteCacheStaleException::class);
+        $this->expectExceptionMessage('the route files made 1 respond() calls');
+        $router->match('/a', 'GET');
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testReplayPastTheEndThrows(): void
+    {
+        $register = static function (Router $router): void {
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+            $router->respond('GET', '/b', fn() => null);
+        };
+        $this->record($register);
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $register($router);
+
+        $this->expectException(RouteCacheStaleException::class);
+        $this->expectExceptionMessage('Route cache is stale: respond() call #2 registers GET /c => '
+            . UserController::class . '::list, but the cache file ' . $this->file . ' holds only 2 routes. The '
+            . 'routes changed after the cache was written: delete the cache file and reload.');
+        $router->respond('GET', '/c', [UserController::class, 'list']);
+    }
+
+    /**
+     * A closure middleware registered before a cached middleware runs before it, as it does without the cache
+     *
+     * @throws Throwable
+     */
+    public function testClosureMiddlewareKeepsItsOrderAgainstCachedMiddleware(): void
+    {
+        $register = static function (Router $router): void {
+            $router->middleware(fn() => null, 'GET');
+            $router->middleware([UserController::class, 'show']);
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+        };
+        $this->record($register);
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $register($router);
+
+        $this->assertSame(['"GET" *', 'null *'], self::described($router->match('/a', 'GET'))[0]);
+        self::assertMatchesUncached($register, $router, [['/a', 'GET']]);
+    }
+
+    /**
+     * A route registered outside the "if" runs although useRouteCache() returned true. The message says to
+     * move the route into the route file, because deleting the cache file does not help.
+     *
+     * @throws Throwable
+     */
+    public function testRouteOutsideTheIfThrowsTheMisuseMessage(): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+            $router->get('/health', [UserController::class, 'list']);
+        });
+        $router = new Router();
+        $this->assertTrue($router->useRouteCache($this->file));
+
+        $this->expectException(RouteCacheStaleException::class);
+        $this->expectExceptionMessage('Route cache misuse: respond() call #0 registers GET /health => '
+            . UserController::class . '::list after useRouteCache() returned true, and the cache file ' . $this->file
+            . ' holds GET /users/[i:id] => ' . UserController::class . '::show at that position. Register every '
+            . 'route in the route file that runs only when useRouteCache() returns false; deleting the cache file '
+            . 'does not fix this.');
+        $router->get('/health', [UserController::class, 'list']);
+    }
+
+    /**
+     * dispatch() never hands a route cache error to the onError() handlers. The error leaves dispatch(), and
+     * the response is marked 500.
+     *
+     * @throws Throwable
+     */
+    public function testDispatchDoesNotHandRouteCacheExceptionsToOnError(): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+            $router->respond('GET', '/b', fn() => null);
+        });
+        $router = new Router();
+        $handled = false;
+        $router->onError(static function () use (&$handled): void {
+            $handled = true;
+        });
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+
+        try {
+            $router->dispatch(MockRequestFactory::create('/a'), null, false);
+            $this->fail('dispatch() must throw');
+        } catch (RouteCacheStaleException) {
+            $this->assertFalse($handled);
+            $this->assertSame(500, $router->response()->code());
+        }
+    }
+
+    /**
+     * getPathFor() throws for a closure route that the route file has not registered yet, and works once the
+     * route file has registered it
+     *
+     * @throws Throwable
+     */
+    public function testGetPathForBeforeAClosureIsRegisteredThrowsRouteCacheException(): void
+    {
+        $register = static function (Router $router): void {
+            $router->respond('GET', '/c', fn() => null, name: 'c');
+            $router->respond('GET', '/l', [UserController::class, 'show'], name: 'l');
+        };
+        $this->record($register);
+        $router = new Router();
+        $router->useRouteCache($this->file);
+
+        $this->assertSame('/l', $router->getPathFor('l'));
+        try {
+            $router->getPathFor('c');
+            $this->fail('getPathFor() must throw');
+        } catch (RouteCacheException $e) {
+            $this->assertSame(
+                'Route #0 ("/c") is a closure route the route file has not registered yet',
+                $e->getMessage()
+            );
+        }
+        $register($router);
+        $this->assertSame('/c', $router->getPathFor('c'));
     }
 
     /**
@@ -1886,6 +2344,28 @@ class RouteCacheTest extends TestCase
 
         $this->assertSame('/a', $route->originalPath);
         $this->assertSame('a', $route->getName());
+    }
+
+    /**
+     * Asserts that a Router matches each request as a Router without a cache does, after the same route file
+     *
+     * @param Closure(Router): void $register The route file
+     * @param Router $router The Router under test, with its routes registered
+     * @param list<array{string, string}> $requests Each request as a URI and a method
+     *
+     * @throws Throwable
+     */
+    private static function assertMatchesUncached(Closure $register, Router $router, array $requests): void
+    {
+        $uncached = new Router();
+        $register($uncached);
+        foreach ($requests as [$uri, $method]) {
+            self::assertSame(
+                self::described($uncached->match($uri, $method)),
+                self::described($router->match($uri, $method)),
+                $method . ' ' . $uri
+            );
+        }
     }
 
     /**

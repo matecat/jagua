@@ -24,6 +24,7 @@ use Matecat\Jagua\Exceptions\HttpExceptionInterface;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
 use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\RouteCacheException;
+use Matecat\Jagua\Exceptions\RouteCacheStaleException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Routes\CachedRouteBuilder;
@@ -298,9 +299,16 @@ class Router implements LoggerAwareInterface
      * $router->dispatch();
      * </code>
      *
-     * With a valid cache file the Router loads the routes from it (Warm): it builds the middleware and the custom
-     * regex routes now, and every other route on the first match() that finds it. A cache that holds a closure
-     * route or a setup call needs the route file again: for now such a cache is recorded again.
+     * With a valid cache file the Router loads the routes from it: it builds the middleware and the custom regex
+     * routes now, and every other route on the first match() that finds it. It returns false when the cache
+     * holds a closure route or a setup call (onError() and the like), which the route file must make again
+     * (replay): each respond() of the route file must then be the one the cache holds at its position. A cached
+     * route is skipped, a closure route is built, and the first match() checks that the route file made every
+     * respond() call. A route file that changed since the cache was written throws RouteCacheStaleException.
+     *
+     * An app that runs its route file although the method returned true pays the replay and stays correct. A
+     * route registered outside the route file throws RouteCacheStaleException: deleting the cache file does not
+     * fix it, moving the route into the route file does.
      *
      * A RouteCacheException is a deploy error, not a condition to catch: the cache file no longer fits the code.
      * Clear the cache file on deploy, or keep the route factory output stable. When it is thrown here, the Router
@@ -325,18 +333,21 @@ class Router implements LoggerAwareInterface
         }
 
         $cache = new RouteCache($file, $this->logger);
-        if ($cache->load()) {
-            if (!$cache->needsReplay()) {
-                $this->loadRoutes($cache);
+        if (!$cache->load()) {
+            $this->routeCache = $cache;
+            $this->routeCacheState = RouteCacheState::Record;
 
-                return true;
-            }
-            $cache = new RouteCache($file, $this->logger);
+            return false;
         }
-        $this->routeCache = $cache;
-        $this->routeCacheState = RouteCacheState::Record;
 
-        return false;
+        $this->loadRoutes($cache);
+        $this->routeCacheState = match (true) {
+            $cache->hasSetup() => RouteCacheState::ReplaySetup,
+            $cache->hasClosures() => RouteCacheState::ReplayClosures,
+            default => RouteCacheState::Warm,
+        };
+
+        return $this->routeCacheState === RouteCacheState::Warm;
     }
 
     /**
@@ -369,7 +380,6 @@ class Router implements LoggerAwareInterface
             $this->routeIndex->addRoute($route, $ordinal);
         }
         $this->routeCache = $cache;
-        $this->routeCacheState = RouteCacheState::Warm;
     }
 
     /**
@@ -377,8 +387,9 @@ class Router implements LoggerAwareInterface
      *
      * Off without useRouteCache(); Record when this request registers the routes and its first match() writes
      * the cache file (the state stays Record after the write); Warm when the routes come from the cache file and
-     * the app skips its route file. It shows, for example in a health check, a route file that runs on every
-     * request although a cache is in use.
+     * the app skips its route file; ReplayClosures or ReplaySetup when the routes come from the cache file but
+     * the route file runs again for its closure routes or its setup calls (ReplaySetup when it has both). It
+     * shows, for example in a health check, a route file that runs on every request although a cache is in use.
      *
      * @return RouteCacheState
      */
@@ -461,11 +472,12 @@ class Router implements LoggerAwareInterface
      */
     private function cacheHoldingTheRoutes(): ?RouteCache
     {
-        if ($this->routeCacheState !== RouteCacheState::Warm || $this->routesFromCache) {
+        $cache = $this->routeCache;
+        if ($this->routesFromCache || $cache === null || !$cache->isLoaded()) {
             return null;
         }
 
-        return $this->routeCache;
+        return $cache;
     }
 
     /**
@@ -549,6 +561,8 @@ class Router implements LoggerAwareInterface
      *
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
+     * @throws RouteCacheStaleException When a route cache is loaded and the call differs from the route the
+     *                                  cache holds at its position (see useRouteCache())
      * @throws Throwable
      */
     public function respond(
@@ -557,19 +571,24 @@ class Router implements LoggerAwareInterface
         callable|array|null $callback = null,
         ?string $name = null
     ): void {
+        // A custom AbstractRouteFactory keeps its string signature
+        $method = HttpMethod::namesOf($method);
+        $path ??= Route::STAR_PATH;
+        $cache = $this->routeCache;
+        if ($cache !== null && $cache->isLoaded()) {
+            $this->replay($cache, $method, $path, $callback, $name);
+
+            return;
+        }
+
         try {
             $closure = self::wrapCallback($callback, $this);
-
-            // A custom AbstractRouteFactory keeps its string signature
-            $method = HttpMethod::namesOf($method);
-            $path ??= Route::STAR_PATH;
-
             $route = $this->routeFactory->build($closure, $path, $method, $name);
             $this->pendingRoutes[] = $route;
 
             $ordinal = $this->routeIndex->addRoute($route);
-            // Without a cache the null-safe call skips its args, sourceOf() included; a loaded cache records
-            // nothing. The cache stores the callback as the app gave it, not the Closure.
+            // Without a cache the null-safe call skips its args, sourceOf() included. The cache stores the
+            // callback as the app gave it, not the Closure.
             $this->routeCache?->record(
                 $ordinal,
                 $method,
@@ -585,6 +604,44 @@ class Router implements LoggerAwareInterface
             $this->routeCache?->markFailed();
             throw $e;
         }
+    }
+
+    /**
+     * Registers a respond() call of a route file that runs with a loaded route cache
+     *
+     * The call must be the one the cache holds at its position (see RouteCache::replayCall()). A route the
+     * cache holds is skipped before its callback is wrapped: nothing is built and no class is loaded. A closure
+     * route, which the cache cannot build, is built now and put at its ordinal, so it keeps its place among
+     * the cached routes.
+     *
+     * @param RouteCache $cache The loaded cache
+     * @param string|array<string>|null $method The method or methods given to respond(), as names
+     * @param string $path The path given to respond(), or "*" when it was null
+     * @param callable|array<mixed>|null $callback The callback given to respond()
+     * @param string|null $name The name given to respond()
+     *
+     * @throws RouteCacheStaleException When the call differs from the route the cache holds at its position,
+     *                                  or when the route factory builds the closure route with another path or
+     *                                  name than the cache holds
+     * @throws InvalidCallableException
+     * @throws InvalidArgumentException
+     */
+    private function replay(
+        RouteCache $cache,
+        string|array|null $method,
+        string $path,
+        callable|array|null $callback,
+        ?string $name
+    ): void {
+        $source = RouteCache::sourceOf($callback);
+        $ordinal = $cache->replayCall($method, $path, $this->routeFactory->getNamespace(), $source, $name);
+        if ($source !== null) {
+            return;
+        }
+
+        $route = $this->routeFactory->build(self::wrapCallback($callback, $this), $path, $method, $name);
+        $cache->checkBuilt($ordinal, $route);
+        $this->routeIndex->addRoute($route, $ordinal);
     }
 
     /**
@@ -753,7 +810,8 @@ class Router implements LoggerAwareInterface
      * params. See MatchResult.
      *
      * In record mode (see useRouteCache()) the first call writes the route cache file, before any check of
-     * the URI: registration is over once a request is matched.
+     * the URI: registration is over once a request is matched. With a loaded cache whose route file ran, it
+     * checks instead that the route file made every respond() call the cache holds.
      *
      * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 middleware must find the
      * route of a ServerRequestInterface without dispatch(), which runs Jagua's own Request and Response.
@@ -767,10 +825,13 @@ class Router implements LoggerAwareInterface
      * @throws RuntimeException
      * @throws RouteCacheException When the route cache is loaded and the route factory builds a found route with
      *                             another path or name than the cache holds
+     * @throws RouteCacheStaleException When the route file ran with a loaded cache and made fewer respond()
+     *                                  calls than the cache holds routes
      */
     public function match(string $uri, string $method): MatchResult
     {
-        // Record mode: registration is over at the first match(), so the route table is complete: write it once
+        // Registration is over at the first match(). In record mode the cache writes the route table once; with a
+        // loaded cache it checks that a route file that ran registered every cached route.
         $this->routeCache?->close($this->routeIndex);
 
         // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
@@ -1133,6 +1194,10 @@ class Router implements LoggerAwareInterface
         $message = $throwable->getMessage();
 
         try {
+            // A route cache error is a deploy error, so no handler may hide it (for example with a redirect)
+            if ($throwable instanceof RouteCacheException) {
+                throw $throwable;
+            }
             if (!$this->errorCallbacks->isEmpty()) {
                 foreach ($this->errorCallbacks as $callback) {
                     if (is_string($callback) && is_callable($callback)) {
