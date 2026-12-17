@@ -14,16 +14,27 @@ namespace Matecat\Jagua\Routes;
 /**
  * The phases of a recorded route cache (see RouteCache)
  *
- * It records until the first match() closes it, which writes the file (Written) or does not (Closed). A route
- * registration that threw while recording (Failed) leaves the table partial, so closing it writes nothing. A route
- * or a setup call recorded once Written removes the file, which lacks it.
- *
  * @internal RouteCache uses it.
  */
 enum RouteCachePhase
 {
+    /**
+     * Routes and setup calls are recorded, until the first match() closes the record
+     */
     case Recording;
+
+    /**
+     * A route registration threw while recording: the table may be partial, so closing it writes nothing
+     */
     case Failed;
+
+    /**
+     * The first match() wrote the file: a route registered now removes it, since the file lacks that route
+     */
     case Written;
+
+    /**
+     * The record is over and no file stays from it: not written, or removed
+     */
     case Closed;
 }

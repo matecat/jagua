@@ -216,8 +216,8 @@ class Router implements LoggerAwareInterface
      * The cache being recorded: set by useRouteCache() in record mode
      *
      * respond() records each route in it. The setup calls (onError(), onHttpError(), afterDispatch(),
-     * setLazyCallbackFactory()) mark it, because a route file skipped by a later request would not make them.
-     * The first match() closes it, which writes the file; a respond() or a setup call after that removes the
+     * setLazyCallbackFactory()) mark it before the first match(), because a route file skipped by a later request
+     * would not make them. The first match() closes it, which writes the file; a respond() after that removes the
      * file.
      */
     private ?RouteCache $routeCache = null;
@@ -349,9 +349,9 @@ class Router implements LoggerAwareInterface
      * Give the Router a PSR-3 logger, for what it reports without throwing
      *
      * The route cache logs a warning when it cannot write its file, skips the write (a respond() or a with() block
-     * threw while recording) or cannot remove its file, and a notice when it removes the file (a route or a setup
-     * call made after the first match()). Without a logger, or when the logger throws, these lines go to
-     * error_log(). It can be called at any time: each line goes to the logger set then.
+     * threw while recording) or cannot remove its file, and a notice when it removes the file (a route registered
+     * after the first match()). Without a logger, or when the logger throws, these lines go to error_log(). It can
+     * be called at any time: each line goes to the logger set then.
      *
      * @param LoggerInterface $logger The logger of the app
      */
@@ -515,7 +515,9 @@ class Router implements LoggerAwareInterface
      * Turns a route callback into the Closure a Route runs
      *
      * A lazy callback, [SomeClass::class, 'method'], becomes a Closure that loads and builds the class only
-     * when the route runs; any other callable becomes a Closure as it is.
+     * when the route runs; any other callable becomes a Closure as it is. Called directly (with no Router
+     * argument) after the Router that registered it was freed, a lazy callback builds the class with
+     * CallableResolver::callLazy(), not with that Router's lazy callback factory.
      *
      * @param callable|array<mixed>|null $callback The callback given to respond()
      *

@@ -18,6 +18,7 @@ use Matecat\Jagua\Callback\CallableResolver;
 use Matecat\Jagua\Log\ErrorLogLogger;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
 use Throwable;
 
 /**
@@ -213,11 +214,23 @@ final class RouteCache implements LoggerAwareInterface
     ): void {
         if ($this->phase !== RouteCachePhase::Recording) {
             if ($this->phase === RouteCachePhase::Written) {
-                $this->discard(
-                    'Jagua route cache: {file} removed: a route was registered after the first match()',
-                    'Jagua route cache: cannot remove {file}, which lacks a route registered after the first match(): '
-                    . '{reason}'
-                );
+                // The file lacks this route: an app that registers routes after the first match() records on
+                // every request (correct, uncached) instead of serving a table without the route
+                $this->phase = RouteCachePhase::Closed;
+                $reason = self::remove($this->file);
+                if ($reason === null) {
+                    $this->log(
+                        LogLevel::NOTICE,
+                        'Jagua route cache: {file} removed: a route was registered after the first match()'
+                    );
+                } else {
+                    $this->log(
+                        LogLevel::WARNING,
+                        'Jagua route cache: cannot remove {file}, which lacks a route registered after the first '
+                        . 'match(): {reason}',
+                        ['reason' => $reason]
+                    );
+                }
             }
 
             return;
@@ -246,19 +259,14 @@ final class RouteCache implements LoggerAwareInterface
      * Records that the route file made a setup call (onError() and the like), which a skipped route file
      * would not make again
      *
-     * A setup call made once the first match() wrote the file removes the file, which says no setup is needed.
+     * Only a call before the first match() counts: a later one runs during or after the dispatch, which a warm
+     * start runs too (onError() inside a catch-all route callback, as klein.php showed it).
      */
     public function markSetup(): void
     {
-        if ($this->phase === RouteCachePhase::Written) {
-            $this->discard(
-                'Jagua route cache: {file} removed: a setup call (onError() and the like) was made after the first '
-                . 'match()',
-                'Jagua route cache: cannot remove {file}, which lacks a setup call made after the first match(): '
-                . '{reason}'
-            );
+        if ($this->phase === RouteCachePhase::Recording) {
+            $this->setup = true;
         }
-        $this->setup = true;
     }
 
     /**
@@ -290,7 +298,7 @@ final class RouteCache implements LoggerAwareInterface
         } elseif ($this->phase === RouteCachePhase::Failed) {
             $this->phase = RouteCachePhase::Closed;
             $this->log(
-                true,
+                LogLevel::WARNING,
                 'Jagua route cache: {file} not written: a route registration threw while the routes were recorded'
             );
         }
@@ -318,8 +326,8 @@ final class RouteCache implements LoggerAwareInterface
         $code = '<?php return ' . var_export($this->data($indexState), true) . ";\n";
         [$replaced, $error] = self::silently(static fn(): bool|string => self::replaceFile($file, $code));
         if ($replaced !== true) {
-            $reason = is_string($replaced) ? $replaced : $error ?? 'unknown reason';
-            $this->log(true, 'Jagua route cache: cannot write {file}: {reason}', ['reason' => $reason]);
+            $reason = is_string($replaced) ? $replaced : ($error ?? 'unknown reason');
+            $this->log(LogLevel::WARNING, 'Jagua route cache: cannot write {file}: {reason}', ['reason' => $reason]);
 
             return false;
         }
@@ -344,7 +352,7 @@ final class RouteCache implements LoggerAwareInterface
     {
         $dir = dirname($file);
         if (!is_dir($dir)) {
-            return 'the directory does not exist';
+            return 'the parent path is not a directory';
         }
         $tmp = tempnam($dir, 'jagua');
         if ($tmp === false) {
@@ -368,24 +376,6 @@ final class RouteCache implements LoggerAwareInterface
     }
 
     /**
-     * Removes the written file, which lacks what was registered after the first match(), and logs a notice, or
-     * a warning when the file cannot be removed
-     *
-     * @param string $removed The notice, with a {file} placeholder
-     * @param string $notRemoved The warning, with {file} and {reason} placeholders
-     */
-    private function discard(string $removed, string $notRemoved): void
-    {
-        $this->phase = RouteCachePhase::Closed;
-        $reason = self::remove($this->file);
-        if ($reason === null) {
-            $this->log(false, $removed);
-        } else {
-            $this->log(true, $notRemoved, ['reason' => $reason]);
-        }
-    }
-
-    /**
      * Removes a cache file, and drops it from OPcache, with no PHP error
      *
      * @param string $file The cache file: an absolute path, as the constructor takes
@@ -405,14 +395,21 @@ final class RouteCache implements LoggerAwareInterface
      *
      * @param string $file The file
      *
+     * The file is gone when unlink() removed it, or when it is missing from a directory this process can search
+     * (or from a missing directory). In a directory with no search (x) permission file_exists() is false too,
+     * though the file is still there.
+     *
      * @return string|null Why the file is still there, or null when it is gone (it was missing too)
      */
     private static function remove(string $file): ?string
     {
-        [$removed, $error] = self::silently(static fn(): bool => unlink($file) || !file_exists($file));
+        $dir = dirname($file);
+        [$removed, $error] = self::silently(
+            static fn(): bool => unlink($file) || !file_exists($file) && (is_dir($dir . '/.') || !is_dir($dir))
+        );
         self::invalidate($file);
 
-        return $removed ? null : $error ?? 'unknown reason';
+        return $removed ? null : ($error ?? 'unknown reason');
     }
 
     /**
@@ -434,30 +431,32 @@ final class RouteCache implements LoggerAwareInterface
      * stops the cache file and the log file together) must not turn a cache problem into an exception: the line
      * goes to error_log() then, with what the logger threw.
      *
-     * @param bool $warning A warning, else a notice
+     * @param LogLevel::WARNING|LogLevel::NOTICE $level The level
      * @param string $message The line, with {placeholders}
      * @param array<string, string> $context The values of the placeholders besides {file}
      */
-    private function log(bool $warning, string $message, array $context = []): void
+    private function log(string $level, string $message, array $context = []): void
     {
         $context = ['file' => $this->file] + $context;
         try {
-            self::emit($this->logger ??= new ErrorLogLogger(), $warning, $message, $context);
+            self::emit($this->logger ??= new ErrorLogLogger(), $level, $message, $context);
         } catch (Throwable $e) {
-            $context['error'] = $e->getMessage();
-            self::emit(new ErrorLogLogger(), $warning, $message . ' (the app logger threw: {error})', $context);
+            $context['error'] = get_debug_type($e) . ': ' . $e->getMessage();
+            self::emit(new ErrorLogLogger(), $level, $message . ' (the app logger threw: {error})', $context);
         }
     }
 
     /**
+     * Logs through warning() or notice(), which unlike log() throw nothing for an unknown level
+     *
      * @param LoggerInterface $logger The logger
-     * @param bool $warning A warning, else a notice
+     * @param LogLevel::WARNING|LogLevel::NOTICE $level The level
      * @param string $message The line
      * @param array<string, string> $context The values of the placeholders
      */
-    private static function emit(LoggerInterface $logger, bool $warning, string $message, array $context): void
+    private static function emit(LoggerInterface $logger, string $level, string $message, array $context): void
     {
-        if ($warning) {
+        if ($level === LogLevel::WARNING) {
             $logger->warning($message, $context);
         } else {
             $logger->notice($message, $context);

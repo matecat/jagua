@@ -17,8 +17,9 @@ use Psr\Log\LogLevel;
 use Stringable;
 
 /**
- * The PSR-3 logger the Router uses when the app gives none (see Router::setLogger()): each record becomes one
- * error_log() line, which starts with its level in brackets ("[warning] ...")
+ * The PSR-3 logger the route cache uses when the app gives none (see Router::setLogger()), or when the logger of
+ * the app throws (the line then ends with what it threw): each record becomes one error_log() line, which starts
+ * with its level in brackets ("[warning] ...")
  *
  * The {placeholders} of the message take the context values that are scalar, null or Stringable; any other
  * placeholder stays as it is.

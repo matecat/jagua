@@ -31,6 +31,9 @@
     "phpstan/phpstan": "@stable",
     "infection/infection": "^0.35.15"
   },
+  "suggest": {
+    "ext-zend-opcache": "Lets the route cache drop a rewritten cache file from OPcache"
+  },
   "autoload": {
     "psr-4": {
       "Matecat\\Jagua\\": "src/Jagua/"

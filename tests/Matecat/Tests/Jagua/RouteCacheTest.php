@@ -25,11 +25,13 @@ use Matecat\Jagua\Routes\RouteCache;
 use Matecat\Jagua\Routes\RouteCacheState;
 use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Tests\Mocks\InvokableController;
+use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use Matecat\Jagua\Tests\Mocks\RecordingLogger;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LogLevel;
 use RuntimeException;
 use Stringable;
@@ -395,9 +397,7 @@ class RouteCacheTest extends TestCase
      */
     public function testUnreadableCacheFileWithAThrowingErrorHandlerRecords(): void
     {
-        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
-            $this->markTestSkipped('root reads any file');
-        }
+        $this->skipAsRoot();
         $this->record();
         chmod($this->file, 0000);
 
@@ -416,7 +416,8 @@ class RouteCacheTest extends TestCase
      * file is removed
      *
      * The system temp dir is shared: another process that makes or removes a "jagua*" file there between the
-     * two glob() calls fails this test. Nothing in this suite does.
+     * two glob() calls fails this test. Nothing in this suite does, but parallel runners (Infection with
+     * --threads) can run this test twice at once: a kill there may be false.
      *
      * @throws Throwable
      */
@@ -505,18 +506,19 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * The warning names the cause for a directory that does not exist
+     * The warning names the cause when the parent path is missing or is not a directory
      *
      * @throws Throwable
      */
-    public function testFailedWriteNamesTheMissingDirectory(): void
+    public function testFailedWriteNamesAParentPathThatIsNotADirectory(): void
     {
-        $file = $this->dir . '/missing/routes.php';
-
-        $this->assertSame(
-            [['file' => $file, 'reason' => 'the directory does not exist']],
-            array_column($this->recordWith($file), 'context')
-        );
+        touch($this->dir . '/a-file');
+        foreach ([$this->dir . '/missing/routes.php', $this->dir . '/a-file/routes.php'] as $file) {
+            $this->assertSame(
+                [['file' => $file, 'reason' => 'the parent path is not a directory']],
+                array_column($this->recordWith($file), 'context')
+            );
+        }
     }
 
     /**
@@ -654,14 +656,14 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * A setup call after the first match() is missing from the written file, which says no setup is needed:
-     * the file is removed
+     * A setup call after the first match() runs during the dispatch, which a warm start runs too: the written
+     * file stays, with no setup flag
      *
      * @param Closure(Router): mixed $call
      * @throws Throwable
      */
     #[DataProvider('setupCalls')]
-    public function testSetupCallAfterTheWriteRemovesTheFile(Closure $call): void
+    public function testSetupCallAfterTheFirstMatchKeepsTheFile(Closure $call): void
     {
         $logger = new RecordingLogger();
         $router = new Router();
@@ -672,16 +674,29 @@ class RouteCacheTest extends TestCase
 
         $call($router);
 
-        $this->assertFileDoesNotExist($this->file);
-        $this->assertSame(
-            [[
-                'level' => LogLevel::NOTICE,
-                'message' => 'Jagua route cache: {file} removed: a setup call (onError() and the like) was made after '
-                    . 'the first match()',
-                'context' => ['file' => $this->file],
-            ]],
-            $logger->records
-        );
+        $this->assertSame([], $logger->records);
+        $this->assertFalse((new RouteCache($this->file))->load()['setup'] ?? true);
+    }
+
+    /**
+     * The klein.php pattern: onError() inside a catch-all route callback. The cache file survives every request.
+     *
+     * @throws Throwable
+     */
+    public function testASetupCallInARouteCallbackKeepsTheFileAcrossRequests(): void
+    {
+        for ($i = 0; $i < 3; $i++) {
+            $logger = new RecordingLogger();
+            $router = new Router();
+            $router->setLogger($logger);
+            $router->useRouteCache($this->file);
+            $router->respond(callback: static fn() => $router->onError(static fn() => null));
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+            $router->dispatch(MockRequestFactory::create('/a'), null, false);
+
+            $this->assertSame([], $logger->records);
+            $this->assertFileExists($this->file);
+        }
     }
 
     /**
@@ -721,40 +736,6 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * A setup call after the write that cannot remove the file names the setup call in its warning
-     *
-     * @throws Throwable
-     */
-    public function testAFileThatCannotBeRemovedAfterASetupCallIsLoggedAsAWarning(): void
-    {
-        $this->skipAsRoot();
-        $logger = new RecordingLogger();
-        $router = new Router();
-        $router->setLogger($logger);
-        $router->useRouteCache($this->file);
-        $router->respond('GET', '/a', [UserController::class, 'show']);
-        $router->match('/a', 'GET');
-
-        chmod($this->dir, 0500);
-        try {
-            $router->onError(fn() => null);
-        } finally {
-            chmod($this->dir, 0700);
-        }
-
-        $this->assertFileExists($this->file);
-        $this->assertCount(1, $logger->records);
-        [$record] = $logger->records;
-        $this->assertSame(LogLevel::WARNING, $record['level']);
-        $this->assertSame(
-            'Jagua route cache: cannot remove {file}, which lacks a setup call made after the first match(): '
-            . '{reason}',
-            $record['message']
-        );
-        $this->assertStringStartsWith('unlink(', $record['context']['reason']);
-    }
-
-    /**
      * An app logger that throws (Monolog rethrows a handler error) does not turn a cache problem into an
      * exception: the line goes to error_log(), with what the logger threw
      *
@@ -763,20 +744,8 @@ class RouteCacheTest extends TestCase
     public function testAThrowingLoggerDoesNotBreakTheRequest(): void
     {
         $this->logToFile();
-        $logger = new class extends AbstractLogger {
-            /**
-             * @param mixed $level
-             * @param array<mixed> $context
-             *
-             * @throws RuntimeException Always: the log stream cannot be written
-             */
-            public function log($level, string|Stringable $message, array $context = []): void
-            {
-                throw new RuntimeException('logger down');
-            }
-        };
         $router = new Router();
-        $router->setLogger($logger);
+        $router->setLogger($this->throwingLogger());
         $router->useRouteCache($this->file);
         $router->respond('GET', '/a', [UserController::class, 'show']);
         $router->match('/a', 'GET');
@@ -788,9 +757,43 @@ class RouteCacheTest extends TestCase
         $this->assertCount(1, $lines);
         $this->assertStringContainsString(
             '[notice] Jagua route cache: ' . $this->file . ' removed: a route was registered after the first match() '
-            . '(the app logger threw: logger down)',
+            . '(the app logger threw: RuntimeException: logger down)',
             $lines[0]
         );
+    }
+
+    /**
+     * A throwing logger at the failed write, inside match(): the match still returns its routes
+     *
+     * @throws Throwable
+     */
+    public function testAThrowingLoggerDoesNotBreakTheMatchThatFailsTheWrite(): void
+    {
+        $this->logToFile();
+        $file = $this->dir . '/missing/routes.php';
+        $router = new Router();
+        $router->setLogger($this->throwingLogger());
+        $router->useRouteCache($file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+
+        $this->assertCount(1, $router->match('/a', 'GET')->routes);
+        $lines = $this->logLines();
+        $this->assertCount(1, $lines);
+        $this->assertStringContainsString(
+            '[warning] Jagua route cache: cannot write ' . $file . ': the parent path is not a directory '
+            . '(the app logger threw: RuntimeException: logger down)',
+            $lines[0]
+        );
+    }
+
+    /**
+     * The Router takes a PSR-3 logger the standard way: DI containers inject LoggerAwareInterface services
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testRouterIsLoggerAware(): void
+    {
+        $this->assertInstanceOf(LoggerAwareInterface::class, new Router());
     }
 
     /**
@@ -843,6 +846,25 @@ class RouteCacheTest extends TestCase
             $this->underThrowingErrorHandler(function (): void {
                 $this->assertFalse(Router::clearRouteCache($this->file));
             });
+        } finally {
+            chmod($this->dir, 0700);
+        }
+        $this->assertFileExists($this->file);
+    }
+
+    /**
+     * In a directory it cannot search, the file looks missing to file_exists(): it is still there, so false
+     *
+     * @throws Throwable
+     */
+    public function testClearRouteCacheInADirectoryItCannotSearchReturnsFalse(): void
+    {
+        $this->skipAsRoot();
+        $this->record();
+
+        chmod($this->dir, 0600);
+        try {
+            $this->assertFalse(Router::clearRouteCache($this->file));
         } finally {
             chmod($this->dir, 0700);
         }
@@ -1037,9 +1059,7 @@ class RouteCacheTest extends TestCase
      */
     public function testLoadRejectsAnUnreadableFile(): void
     {
-        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
-            $this->markTestSkipped('root reads every file');
-        }
+        $this->skipAsRoot();
         file_put_contents($this->file, '<?php return [];');
         chmod($this->file, 0);
 
@@ -1142,6 +1162,25 @@ class RouteCacheTest extends TestCase
         $router->match('/a', 'GET');
 
         return $logger->records;
+    }
+
+    /**
+     * A logger that always throws, as Monolog does when a handler cannot write
+     */
+    private function throwingLogger(): AbstractLogger
+    {
+        return new class extends AbstractLogger {
+            /**
+             * @param mixed $level
+             * @param array<mixed> $context
+             *
+             * @throws RuntimeException Always: the log stream cannot be written
+             */
+            public function log($level, string|Stringable $message, array $context = []): void
+            {
+                throw new RuntimeException('logger down');
+            }
+        };
     }
 
     /**
