@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## 4.2.0 (unreleased)
+## 4.0.0-alpha3 (unreleased)
 
 ### Security
 
@@ -10,6 +10,13 @@
 
 - `Router::match(string $uri, string $method): MatchResult` finds the routes of a request and runs none of them. The new `Matecat\Jagua\Routes\MatchResult` holds the middleware whose path and method match, the other routes whose path matches, and the params of every route whose path and method match, each keyed by registration ordinal. A URI with a NUL byte throws `HttpException` 400, as in `dispatch()`.
 - `HttpException::methodNotAllowed(array $allowedMethods)` builds a 405 that carries the methods the URI allows, and `getAllowedMethods()`, on `HttpExceptionInterface`, returns them. On a 405 the router throws such an exception, so an `onHttpError()` callable reads the methods from it. Any other `HttpException` allows no method.
+- **Route cache.** `Router::useRouteCache(string $file): bool` stores the route table in a PHP file that OPcache keeps in memory, for PHP-FPM, where every request registers every route again. The first request records the routes and its first `match()` writes the file. A later request loads it: when every route has a cacheable callback (a lazy callback, a `'Class::method'` string or a function name), `useRouteCache()` returns `true`, the app skips its route file, and each route is built on its first hit. A full request with 1000 routes falls from about 805 µs to about 10 µs (OPcache on, JIT off). A file that holds a closure route, or a setup call (`onError()`, `onHttpError()`, `afterDispatch()`, `setLazyCallbackFactory()`) made in the route file, makes `useRouteCache()` return `false`: the route file runs again, its cached calls are checked against the file and skipped, and its closure routes are registered at their original place (about 347 µs with 1000 routes). A route file that no longer matches the file throws `RouteCacheStaleException` with a message that says what to do. See "Route cache" in the README for the rules: a new file name for each deploy, the route file content, security, OPcache.
+- `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()` take a `?string $name = null` argument: `respond('GET', '/users/[i:id]', $callback, name: 'user')`.
+- `Router::routeCacheState(): RouteCacheState` says what the route cache did for the request: `Off`, `Record`, `Warm`, `ReplayClosures` or `ReplaySetup` (the new backed enum `Matecat\Jagua\Routes\RouteCacheState`).
+- `Router::clearRouteCache(string $file): bool` (static) deletes the cache file and drops it from OPcache, and returns `false` when the file is still there.
+- `Router` implements `Psr\Log\LoggerAwareInterface`. `setLogger()` takes the PSR-3 logger for the route cache warnings and notices: a file that cannot be written, a file that is ignored and why. Without a logger they go to `error_log()`. Jagua now requires `psr/log` ^3, and suggests `ext-zend-opcache`.
+- New exceptions: `RouteCacheException` (a `RuntimeException`, the base of every route cache error), `RouteCacheStaleException` (extends it) and `InvalidRouteOrdinalException` (a `LogicException`, for an ordinal that `FilterRefineRouteIndex::addRoute()` cannot place). Jagua lists `RouteCacheException` and `InvalidRouteOrdinalException` as unchecked in its `phpstan.neon`. `dispatch()` never hands a `RouteCacheException` to the `onError()` handlers: it is a deploy error, so the response code is 500 and the exception leaves `dispatch()`.
+- `FilterRefineRouteIndex` exports and imports its state for the route cache: `exportCache()`, `importCache()`, `routeAt()`, `allRoutes()`, `isEmpty()` and the `CACHE_FORMAT` constant.
 
 ### Behavior changes
 
@@ -21,19 +28,23 @@
 - A `Router` subclass that registers one of its protected or private methods as `[$this, 'method']` or `'Class::method'` gets `InvalidCallableException`. Pass `$this->method(...)` instead. See UPGRADING.
 - `$route->callback` is a closure for every callback, and a custom `AbstractRouteFactory::build()` gets that closure. A closure passed in stays the same object.
 - `FilterRefineRouteIndex::getCatchAllRoute()` is replaced by `getMiddleware()` and `getRegexRoutes()`.
-
-### Internal
-
-- `Router` private logic moves into internal collaborator classes (#10). The public API and the behavior do not change. The output buffers of a dispatch, and what each `DISPATCH_*` mode does with them, are in `Matecat\Jagua\Dispatch\DispatchOutput`. The default lazy callback factory, and the check that a callable is public, are in `Matecat\Jagua\Callback\CallableResolver`. The route index, and the search for the routes that match a request, are in `Matecat\Jagua\Routes\RouteMatcher`.
-- `RouteMatcher::match()` returns a `MatchResult` instead of filling an array passed by reference.
-
-## 4.1.1 (2026-12-14)
+- `respond()`, the HTTP method helpers and `middleware()` return `void`. A cached route is not built, so a returned `Route` would exist without the cache and be missing with it. Read the routes through `routes()` or `match()`.
+- `Route::setName()`, `Route::nameChanges()` and `Route::markNameIndexed()` are removed: give the name with the `name:` argument. `Route::$name` is `readonly` and `Route::getName()` is `final`, because a name is fixed when the route is built. An empty name throws `InvalidArgumentException`. Every later per-route option will be an argument too, never a setter on the returned route.
+- `RouteCollection` no longer tracks renames: the protected `$preparedNameChanges` property is removed, because a name cannot change once the route is keyed.
+- `getPathFor()` adds the namespace of the `with()` block to the path, and fills its params: a route registered as `with('/api', fn($r) => $r->get('/users/[i:id]', $cb, name: 'user'))` now reverses to `/api/users/7`, not `/users/7`. A custom regex, negated or namespaced `*` route keeps its own path.
+- `FilterRefineRouteIndex::addRoute()` takes an optional ordinal, for the route cache, and returns the ordinal of the route (it returned nothing).
 
 ### Bug fixes
 
 - An `onHttpError()` handler that throws no longer escapes `dispatch()` (#8). The exception goes to the `onError()` handlers, as the exception of a route does, and the `onHttpError()` handlers after it do not run. The dispatch then goes on: the `afterDispatch()` callbacks run and the response is sent. With no `onError()` handler, `dispatch()` throws `UnhandledException`, as for a route, and the response code is 500. The `UnhandledException` keeps the code of the exception it wraps. Before, the exception left `dispatch()` as it was, the `onError()` handlers did not get it, and the `afterDispatch()` callbacks did not run.
 
-## 4.1.0 (2026-12-14)
+### Internal
+
+- `Router` private logic moves into internal collaborator classes (#10). The public API and the behavior do not change. The output buffers of a dispatch, and what each `DISPATCH_*` mode does with them, are in `Matecat\Jagua\Dispatch\DispatchOutput`. The default lazy callback factory, and the check that a callable is public, are in `Matecat\Jagua\Callback\CallableResolver`. The route index, and the search for the routes that match a request, are in `Matecat\Jagua\Routes\RouteMatcher`.
+- `RouteMatcher::match()` returns a `MatchResult` instead of filling an array passed by reference.
+- The route cache lives in internal classes: `Routes\RouteCache` (the file, its record, load and replay), `Routes\CachedRouteBuilder` (builds a cached route on its first hit), `Routes\RouteCachePhase` and `Log\ErrorLogLogger` (the default logger). `Router` adds routes to the route index itself: `RouteMatcher::addRoute()` is removed. `dispatch()` runs the matched routes in smaller private methods.
+
+## 4.0.0-alpha2 (2026-12-14)
 
 ### Features
 
@@ -49,7 +60,7 @@
 - Pushes to `master` now require MSI >= 85 on the whole `src/` (was 84). The MSI on `src/` is 88.45%. Pull requests still require MSI >= 80 on the changed lines.
 - Pushes to `master` send the mutation report to the Stryker dashboard (`STRYKER_DASHBOARD_API_KEY` secret), and the README shows the mutation score badge.
 
-## 4.0.0 (2026-12-12)
+## 4.0.0-alpha1 (2026-12-12)
 
 Changes since 3.3.1. Part of them shipped in 3.4.0 (branch `release/3.x`), where `RadixRouteIndex` was still the default index.
 

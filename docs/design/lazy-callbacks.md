@@ -97,7 +97,7 @@ $router->setLazyCallbackFactory(function (string $class, string $method, array $
 $router->respond('GET', '/jobs/[i:id]', [JobController::class, 'show']);
 ```
 
-No lock check around the action is needed: since 4.0.0 only one route runs per request.
+No lock check around the action is needed: since 4.0.0-alpha1 only one route runs per request.
 
 ## Compatibility
 

@@ -1,6 +1,6 @@
 # Route cache design
 
-Date: 2026-12-16. Target: Jagua 4.2.0, unreleased. Backward-compatibility breaks are listed in the CHANGELOG.
+Date: 2026-12-16. Target: Jagua 4.0.0-alpha3, unreleased. Backward-compatibility breaks are listed in the CHANGELOG.
 
 ## Why
 
@@ -301,7 +301,7 @@ A stored callback that is no longer callable (a function a deploy removed while 
   in `DataCollection\RouteCollection` (`$preparedNameChanges`, the `isNamePrepared` compare in `prepareNamed()`).
   `Route::getName()` stays.
 - Code and tests that read the returned Route use `routes()` or `match()` instead.
-- CHANGELOG 4.2.0 (BC breaks, no UPGRADING entry needed): `respond()` and the helpers return `void`; `setName()`
+- CHANGELOG 4.0.0-alpha3 (BC breaks, no UPGRADING entry needed): `respond()` and the helpers return `void`; `setName()`
   removed in favour of `name:`.
 
 ## Constraints

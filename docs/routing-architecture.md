@@ -17,7 +17,7 @@ The original Klein (v1/v2) dispatched by **linear scan**: every request iterated
 
 The fork splits dispatch in two. A **route index** keeps the routes that can match the URI, before any route regex runs. `RouteMatcher::match()` then tests those candidates. The index is **`FilterRefineRouteIndex`**. One `preg_grep()` keeps the candidates: over every route path on the first search, over the prefix groups of the URI after it (see "Route FRP Algorithm" below). Dispatch then runs every middleware whose path and method match, then the first route whose path and method match.
 
-Until 3.x the index was `RadixRouteIndex`, a radix tree by longest literal prefix that ran only the routes of the deepest bucket with a path match. It was deprecated in 3.4.0 and removed in 4.0.0.
+Until 3.x the index was `RadixRouteIndex`, a radix tree by longest literal prefix that ran only the routes of the deepest bucket with a path match. It was deprecated in 3.4.0 and removed in 4.0.0-alpha1.
 
 ### Architecture
 
@@ -83,7 +83,7 @@ $router->middleware(function () { echo 'second|'; });
 
 ## Route FRP Algorithm
 
-`Matecat\Jagua\Routes\FilterRefineRouteIndex` is the route index since 4.0.0. FRP stands for Filter-and-Refine Principle. A dispatch takes three steps:
+`Matecat\Jagua\Routes\FilterRefineRouteIndex` is the route index since 4.0.0-alpha1. FRP stands for Filter-and-Refine Principle. A dispatch takes three steps:
 
 1. **Filter**: one `preg_grep()` over the route paths keeps the routes whose path can match the URI. The first search reads every path; the searches after it read only the prefix groups of the URI.
 2. **Refine**: `RouteMatcher::match()` tests those candidates with their own regex, as before.
@@ -160,7 +160,7 @@ Both return every filterable route, so the refine step tests them all. That is t
 
 ### Cost and limits
 
-These are past measurements, taken before 4.0.0 removed `RadixRouteIndex` (the 3.x index), to compare the two. MateCat table, 362 routes, `tools/bench/matecat-timing.php`, median of 200 runs, us:
+These are past measurements, taken before 4.0.0-alpha1 removed `RadixRouteIndex` (the 3.x index), to compare the two. MateCat table, 362 routes, `tools/bench/matecat-timing.php`, median of 200 runs, us:
 
 | | `RadixRouteIndex` | `FilterRefineRouteIndex` |
 |---|---|---|
@@ -183,7 +183,7 @@ These are past measurements, taken before 4.0.0 removed `RadixRouteIndex` (the 3
 The `Route` class was heavily refactored from v2:
 
 - **`readonly` properties**: `$namespace`, `$callback`, `$path`, `$originalPath`, `$method`, `$isNegated`, `$isCustomRegex`, `$isNegatedCustomRegex`, `$isDynamic`, `$isNamespaceCatchAll`, `$isMiddleware`
-- **No match state on the route**: `Router::dispatch()` keeps the captured params per dispatch call, keyed by the ordinal the route index gives every route. 4.0.0 removed `Route::setRouteMatchedAgainstUri()`, `getRegexMatchingParams()`, `routeMatchedAgainstUri()` and `Route::$hash`: the per-URI state they stored was never reset, so it leaked from one dispatch to the next.
+- **No match state on the route**: `Router::dispatch()` keeps the captured params per dispatch call, keyed by the ordinal the route index gives every route. 4.0.0-alpha1 removed `Route::setRouteMatchedAgainstUri()`, `getRegexMatchingParams()`, `routeMatchedAgainstUri()` and `Route::$hash`: the per-URI state they stored was never reset, so it leaked from one dispatch to the next.
 - **Method validation via enum**: `HttpMethod::tryFrom()` validates at construction, not dispatch
 - **Construction-time path analysis**: `$isDynamic`, `$isCustomRegex`, `$isNegated` all computed once, checked cheaply at dispatch
 
@@ -286,25 +286,31 @@ Central error handling in `router.php`:
 ### `Matecat\Jagua\Router`: Main Router
 
 ```php
-respond(method, path, callback): Route   // Register a route; method: HttpMethod case(s) or uppercase name(s), e.g. HttpMethod::GET
-middleware(callback, method?): Route     // Register a "*" route: runs before the route, on every request it matches
+respond(method, path, callback, name?): void  // Register a route; method: HttpMethod case(s) or uppercase name(s), e.g. HttpMethod::GET
+middleware(callback, method?): void      // Register a "*" route: runs before the route, on every request it matches
 match(uri, method): MatchResult          // The middleware, routes and params of a request; runs nothing
 with(namespace, routes): void            // Group routes under a prefix
 dispatch(request?, response?, send?, capture?): void|string  // capture: DISPATCH_*; the default puts echo output before the body
 onError(callback): void                  // Register error handler
 onHttpError(callback): void              // Register HTTP error handler
 afterDispatch(callback): void            // Register post-dispatch callback
-getPathFor(route_name, params?, flatten?): string  // Reverse routing; reads the name keys routes() builds
+getPathFor(route_name, params?, flatten?): string  // Reverse routing; reads the name keys routes() builds, or the cache's name map
 routes(): RouteCollection                // Every route, named ones keyed by name; respond() routes join the collection here
 
+// Route cache (PHP-FPM): see "Route cache" in the README
+useRouteCache(file): bool                // Load the cache file; true when the route file can be skipped
+routeCacheState(): RouteCacheState       // Off, Record, Warm, ReplayClosures or ReplaySetup
+Router::clearRouteCache(file): bool      // Delete the cache file and drop it from OPcache
+setLogger(logger): void                  // PSR-3 logger for the route cache warnings and notices
+
 // Convenience aliases (they pass the HttpMethod name, so the case is always right)
-get(path, callback): Route
-post(path, callback): Route
-put(path, callback): Route
-delete(path, callback): Route
-patch(path, callback): Route
-head(path, callback): Route
-options(path, callback): Route
+get(path, callback, name?): void
+post(path, callback, name?): void
+put(path, callback, name?): void
+delete(path, callback, name?): void
+patch(path, callback, name?): void
+head(path, callback, name?): void
+options(path, callback, name?): void
 
 // Dispatch control
 skipThis(): void        // This route does not answer: the next matching route runs
@@ -394,4 +400,4 @@ register(name, callback): void   // Lazy service registration
 
 ## Summary
 
-Jagua replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Dispatch then runs every middleware whose path and method match, then the first route whose path and method match. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0.
+Jagua replaces linear route scanning with a **route index** + **static route fast-path** + **lazy regex compilation**, so only the candidate routes run their regex. Since 4.0.0-alpha1 the index is `Routes/FilterRefineRouteIndex`: registration only stores the route paths, and one `preg_grep()` per dispatch keeps the routes whose path can match the URI. From the second dispatch on, it reads only the paths of the URI's prefix groups. Dispatch then runs every middleware whose path and method match, then the first route whose path and method match. The 3.x `Tree/RadixRouteIndex`, which indexed literal path prefixes and ran only the deepest bucket with a path match, was removed in 4.0.0-alpha1.

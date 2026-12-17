@@ -1,8 +1,8 @@
 # Jagua Upgrade Guide
 
-## 4.1.x to 4.2.0
+## 4.0.0-alpha2 to 4.0.0-alpha3
 
-4.2.0 checks every callback as code outside any class would, when it is registered: route callbacks,
+4.0.0-alpha3 checks every callback as code outside any class would, when it is registered: route callbacks,
 middleware, `with()`, `onError()`, `onHttpError()` and `afterDispatch()`. Before, Jagua called them
 from inside `Router`, so a protected method of a `Router` subclass ran.
 
@@ -11,10 +11,10 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   `__callStatic()`, the callback goes there instead. Hand the method over as a closure:
 
   ```php
-  // 4.1.x
+  // 4.0.0-alpha2
   $this->onError([$this, 'handleError']);
 
-  // 4.2.0
+  // 4.0.0-alpha3
   $this->onError($this->handleError(...));
   ```
 
@@ -25,10 +25,10 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   route. Code that must run after the route moves to `afterDispatch()`:
 
   ```php
-  // 4.1.x: the footer is middleware registered after the routes
+  // 4.0.0-alpha2: the footer is middleware registered after the routes
   $router->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
 
-  // 4.2.0
+  // 4.0.0-alpha3
   $router->afterDispatch(function (Router $router) { $router->service()->render('footer.phtml'); });
   ```
 
@@ -47,12 +47,12 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   and on a 405 it holds the methods the URI allows:
 
   ```php
-  // 4.1.x
+  // 4.0.0-alpha2
   $router->onHttpError(function ($code, $router, $matched, $methods_matched, $exception) {
       $router->response()->json(['allowed' => $methods_matched]);
   });
 
-  // 4.2.0
+  // 4.0.0-alpha3
   $router->onHttpError(function ($code, $router, $exception) {
       $router->response()->json(['allowed' => $exception->getAllowedMethods()]);
   });
@@ -69,16 +69,16 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   middleware limited to a path prefix, register `middleware()` inside `with()`:
 
   ```php
-  // 4.1.x
+  // 4.0.0-alpha2
   new Route($callback, '/users', 'GET', '', true, 'users');
 
-  // 4.2.0
+  // 4.0.0-alpha3
   new Route($callback, '/users', 'GET', '', 'users');
   ```
 
-## 4.0.x to 4.1.0
+## 4.0.0-alpha1 to 4.0.0-alpha2
 
-4.1.0 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.
+4.0.0-alpha2 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.
 Two changes can break code that extends or inspects the router:
 
 - `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `head()` and `options()` declare
@@ -87,10 +87,10 @@ Two changes can break code that extends or inspects the router:
   a parameter type narrower than the parent's. Widen the override to the new type:
 
   ```php
-  // 4.0.x
+  // 4.0.0-alpha1
   public function get(string $path = Route::STAR_PATH, ?callable $callback = null): Route
 
-  // 4.1.0
+  // 4.0.0-alpha2
   public function get(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
   ```
 
@@ -98,13 +98,13 @@ Two changes can break code that extends or inspects the router:
   `$route->callback` is a closure, not the array. Code that reads the array back from the route must
   keep its own copy. With the default factory the static method runs as before.
 
-## 3.x to 4.0.0
+## 3.x to 4.0.0-alpha1
 
 ### Rename to Jagua
 
 The project is renamed to Jagua. It is the same router under new names:
 
-| 3.x | 4.0.0 |
+| 3.x | 4.0.0-alpha1 |
 |---|---|
 | Package `matecat/klein` | Package `matecat/jagua` |
 | Namespace `Klein\` | Namespace `Matecat\Jagua\` |
@@ -236,14 +236,13 @@ dispatch must call `prepareNamed()` on it first. `routes()` and `getPathFor()` n
 `DuplicateRouteNameException`, so two routes with one name fail at the first name lookup, often
 inside a request. To fail at startup, call `$router->routes()` once after registering the routes.
 A `routes()` call keys only the routes added since the last call, so `routes()` and `getPathFor()`
-may run between `respond()` calls at little cost. Renaming a route after a `routes()` call makes the
-next call rebuild every key. A `Route` subclass must change the name only through
-`parent::setName()`: a direct write to `$name` leaves the route under its old key.
+may run between `respond()` calls at little cost. Since 4.0.0-alpha3 a route is named when it is built,
+with the `name:` argument of `respond()`, and its name cannot change.
 
 A key given by `RouteCollection::set()`, `replace()`, `merge()` with string keys or a hard
 `merge()` now lasts only until the next `routes()` or `prepareNamed()` call, which keys every
 route by its name, or by its object hash when unnamed. Before, such a key could survive that
-call. Name the route with `setName()` and look it up by that name. `getPathFor()` now finds a
+call. Name the route with the `name:` argument of `respond()` and look it up by that name. `getPathFor()` now finds a
 route by its name only and throws `OutOfBoundsException` for the object hash of an unnamed route.
 `merge()` and `replace()` now convert a callable into a `Route`, as `set()` does, and throw a
 `TypeError` for any other value. A `RouteCollection` subclass that overrides `set()` or
@@ -451,7 +450,7 @@ Give each `Router` its own index: two routers that share one also share their ro
   - The method override (`X-HTTP-Method-Override` header, `_method` param) runs only when the
     request method is exactly `POST`. The override value itself is uppercased.
   - In 3.x the method given to `respond()` is still uppercased: `respond('get', ...)` registers a
-    `GET` route. 4.0.0 refuses it (see "3.x to 4.0.0").
+    `GET` route. 4.0.0-alpha1 refuses it (see "3.x to 4.0.0-alpha1").
   - Apache answers 501 and nginx 400 to a lowercase method, so PHP never sees it behind them. A Go
     server such as FrankenPHP or RoadRunner passes it through: uppercase it before `dispatch()`
     if your clients send it, for example

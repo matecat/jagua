@@ -61,7 +61,7 @@ choosing a router!
 | Laravel | [illuminate/routing](https://github.com/illuminate/routing) | v13.46.0 |
 | Symfony | [symfony/routing](https://symfony.com/doc/current/routing.html) | v8.2.1 |
 | SymfonyCompiled | [symfony/routing](https://symfony.com/doc/current/routing.html) | v8.2.1 |
-| Jagua | [matecat/jagua](https://github.com/matecat/jagua) | 4.2.0-dev |
+| Jagua | [matecat/jagua](https://github.com/matecat/jagua) | 4.0.0-alpha3-dev |
 | FastRoute | [nikic/fast-route](https://github.com/nikic/FastRoute) | 1.4.0 |
 | FastRouteCached | [nikic/fast-route](https://github.com/nikic/FastRoute) | 1.4.0 |
 | Nette | [nette/routing](https://github.com/nette/routing) | dev-master |
@@ -101,7 +101,7 @@ ranking as reference rows.
 
 These tests was run **2026-12-14 19:43:02** on PHP version: **8.4.28**
 
-The Jagua rows were measured with matecat/jagua 4.2.0-dev (branch refactor/route-matcher), whose route index is
+The Jagua rows were measured with matecat/jagua 4.0.0-alpha3-dev (branch refactor/route-matcher), whose route index is
 `FilterRefineRouteIndex` with prefix groups, whose `Request` builds its headers on the first `headers()` call,
 whose `dispatch()` no longer builds the route name keys, and whose `respond()` keeps the routes out of the route
 collection until `routes()`. This is the best of three runs, by the sum of the Jagua times. The "Symfony (compiled)"

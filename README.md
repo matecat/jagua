@@ -394,6 +394,132 @@ $router->get('/users/[i:id]/show', $controller->show(...));
 $router->get('/users', new ListUsers()); // a class with __invoke()
 ```
 
+## Route cache
+
+Under PHP-FPM every request builds a new `Router` and registers every route again. The route cache
+writes the route table to a PHP file that OPcache keeps in memory. A request that loads the file skips
+the route file, and each route is built only when a request hits it.
+
+```php
+$router = new Router();
+$router->onError($handler); // calls made here run on every request, with or without the cache
+if (!$router->useRouteCache('/var/cache/app/jagua-routes-' . BUILD_ID . '.php')) {
+    require __DIR__ . '/routes.php';
+}
+$router->dispatch();
+```
+
+```php
+// routes.php: route registrations only, cacheable and closure routes in any order
+$router->respond('GET', '/users/[i:id]', [UserController::class, 'show'], name: 'user');
+$router->post('/users', [UserController::class, 'create'], name: 'user.create');
+$router->with('/admin', __DIR__ . '/admin-routes.php');
+```
+
+`useRouteCache()` must be called before the first `respond()`. It returns:
+
+- `false` when the file is missing or not valid. The route file runs as without the cache, and the
+  first `match()` (so the first `dispatch()`) writes the file. A file that exists but is ignored is
+  logged as a notice with the reason.
+- `true` when the file holds only cacheable routes. The route file does not run.
+- `false` when the file holds a closure route or a setup call (see below). The route file runs again:
+  each call with a cacheable callback is checked against the file and skipped, and each closure route
+  is registered at its original place. This is the replay.
+
+Measured with OPcache on and JIT off, for a full request (new `Router`, routes, one `dispatch()`):
+
+| Routes | Without the cache | Cache, route file skipped | Cache with one closure route (replay) |
+|-------:|------------------:|--------------------------:|--------------------------------------:|
+|    351 |            288 us |                     10 us |                                130 us |
+|   1000 |            805 us |                     10 us |                                347 us |
+
+### Deploys and route changes
+
+Jagua never checks whether the routes changed. Put something in the file name that every deploy
+changes, such as the build id or the commit hash: a deploy then writes a new file. Any other route
+change needs the file deleted. Call `Router::clearRouteCache($file)`, delete the file, or reload
+PHP-FPM. `clearRouteCache()` works from the CLI too, because `useRouteCache()` checks that the file
+exists before it loads it; its OPcache call reaches only the OPcache of the process that runs it.
+A hotfix that removes a route, and does none of these, keeps serving that route.
+
+When a route file runs with a file written for other routes, Jagua throws
+`RouteCacheStaleException` at the `respond()` call that differs, or at the first `match()` when the
+route file made fewer calls. The message names both routes and says to delete the file.
+
+### Cacheable callbacks
+
+A route is cacheable when its callback is a lazy callback (`[UserController::class, 'show']`), a
+`'Class::method'` string or a function name. A closure, `[$object, 'method']` or an invokable object
+cannot be stored in the file. One such route, middleware included, makes every request run the route
+file (the replay column above). Use lazy callbacks to keep the skip.
+
+### Route names
+
+Give the name as an argument: `respond(..., name: 'user')`, and the same for `get()`, `post()` and
+the other HTTP method helpers. `respond()` returns nothing, because a skipped route is never built.
+`getPathFor('user')` builds only that route.
+
+### The route file
+
+- The route file must register the same routes on every request.
+- Put every route in the route file. A `respond()` made after `useRouteCache()` returned `true` throws
+  `RouteCacheStaleException` with a "Route cache misuse" message, which says to move the route into
+  the route file. An app that runs the route file whatever `useRouteCache()` returns stays correct and
+  pays the replay cost.
+- Keep only route registrations and setup calls made on every request in the route file. Everything
+  else goes before `useRouteCache()`, because a skipped route file does not run it: functions or
+  classes it declares, `app()->register()`, `service()` validators, `define()`, headers.
+- A route registered after the first `match()` is not in the file. Jagua deletes the file and logs a
+  notice, so such an app writes the file again on every request and gets no gain from it.
+
+### Setup calls
+
+A route file skipped by the cache would lose its `onError()`, `onHttpError()`, `afterDispatch()` and
+`setLazyCallbackFactory()` calls. When the route file makes one of them while the routes are recorded,
+the file remembers it, and `useRouteCache()` returns `false` so that the route file runs again (the
+replay). Make these calls before `useRouteCache()` to keep the skip.
+
+`routeCacheState()` says what the cache did for the request, as a `RouteCacheState` case: `Off` (no
+`useRouteCache()`), `Record`, `Warm` (route file skipped), `ReplayClosures` or `ReplaySetup`. Log it or
+check it in a health check to see a replay you did not expect.
+
+### Errors
+
+- Every route cache error is a `RouteCacheException` (`RouteCacheStaleException` extends it). It is
+  a deploy error to fix, not a condition to catch: `dispatch()` never hands it to the `onError()`
+  handlers, and the response code is 500.
+- Jagua lists `RouteCacheException` in `exceptions.uncheckedExceptionClasses` of its `phpstan.neon`.
+  An app that uses PHPStan's checked exceptions should do the same.
+- A file that cannot be written (the directory is missing or not writable, the disk is full) never
+  throws. The request is served without the cache, and a warning goes to the PSR-3 logger set with
+  `setLogger()`, or to `error_log()` without one.
+
+### A custom route factory
+
+A custom `AbstractRouteFactory` works with the cache when it builds the same path and name for the
+same inputs. A factory that adds a `/v1` prefix to every path works. A factory whose output changes
+between requests makes the cached route throw `RouteCacheException` when it is built.
+
+### `routes()`
+
+`routes()` builds every cached route, so it costs as much as registering the routes without the
+cache. `dispatch()` and `getPathFor()` do not call it.
+
+### The cache file
+
+- The file is PHP code that Jagua includes. Keep it outside the web root, in a directory that only
+  the app user can write, never in `/tmp` or `sys_get_temp_dir()`. The path must be absolute.
+- **Security:** a route file that registers routes depending on the request (the host, a role, an
+  environment value, the URI) is frozen by whoever sends the first request, often a health check.
+  The cache may then serve routes meant for others. Use one cache file per variant, with the variant
+  taken from an allowlist, never from a raw header such as `Host`.
+- The cache needs OPcache. Without it PHP compiles the file on every request (about 1.8 ms for 1000
+  routes), which is slower than registering the routes.
+- OPcache caches a new file only once it is older than `opcache.file_update_protection` (2 seconds by
+  default), so the first requests after a deploy may compile it.
+- In worker mode (RoadRunner, Swoole, FrankenPHP) the `Router` is built once, and the cache brings
+  nothing.
+
 ## Views
 
 You can send properties to the view by assigning them
@@ -426,16 +552,22 @@ the exceptions they throw, see the docblocks in `src/Jagua/`.
 
 ```php
 $router->
-    respond($method = null, $path = '*', $callback = null)  // Add a route; $method: an HttpMethod case, an uppercase name, or a list of them
+    respond($method = null, $path = '*', $callback = null, $name = null)  // Add a route; returns nothing
+                                                    // $method: an HttpMethod case, an uppercase name, or a list of them
                                                     // $callback: a callable, or a lazy callback: [SomeClass::class, 'method']
+                                                    // $name: the route name, for getPathFor()
     setLazyCallbackFactory($factory)                // Build and call the lazy callbacks: $factory($class, $method, $args); null for the default
-    get($path = '*', $callback = null)              // Same as respond('GET', ...); also post, put, delete, head, options, patch
+    get($path = '*', $callback = null, $name = null) // Same as respond('GET', ...); also post, put, delete, head, options, patch
     middleware($callback, $method = null)           // Add a callback that runs before the route, on every request it matches (respond($method, '*', $callback))
     with($namespace, $routes)                       // Add the routes of a callable or of a file under a namespace
     match($uri, $method)                            // Return the MatchResult of a request: middleware, routes, params; runs nothing
     dispatch($request = null, $response = null, $send_response = true, $capture = Router::DISPATCH_NO_CAPTURE) // Run the matching routes
     routes()                                        // Return the route collection, named routes keyed by name
     getPathFor($route_name, $params = null, $flatten_regex = true) // Build the path of a named route
+    useRouteCache($file)                            // Load the route cache file; true: skip the route file (see Route cache)
+    routeCacheState()                               // What the route cache did: a RouteCacheState case
+    Router::clearRouteCache($file)                  // Delete the route cache file; false when it is still there
+    setLogger($logger)                              // The PSR-3 logger for the route cache warnings and notices
     request()                                       // Return the request
     response()                                      // Return the response
     service()                                       // Return the service provider
