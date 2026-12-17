@@ -6,10 +6,10 @@
         <directory>src</directory>
     </files>
     <parser>
-        <target>docs</target>
+        <target>docs/api</target>
     </parser>
     <transformer>
-        <target>docs</target>
+        <target>docs/api</target>
     </transformer>
     <transformations>
         <template name="responsive" />

@@ -24,9 +24,7 @@
 /sonar-project.properties export-ignore
 
 /BENCHMARKS.md export-ignore
-/CLAUDE.md export-ignore
 /CONTRIBUTING.md export-ignore
-/MEMORY.md export-ignore
 /docs export-ignore
 /hide export-ignore
 /tools export-ignore
