@@ -26,6 +26,7 @@ use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\RouteCacheException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Exceptions\UnhandledException;
+use Matecat\Jagua\Routes\CachedRouteBuilder;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\Route;
@@ -342,9 +343,7 @@ class Router implements LoggerAwareInterface
      * Puts the routes of a loaded cache in the route index: the middleware and the custom regex routes now, the
      * others when a search first finds them
      *
-     * The index gets a closure that holds the Router through a weak reference: the Router holds the index, and
-     * a closure that held the Router would make a reference cycle, which only the cycle collector frees. The
-     * closure holds the whole cache, which the Router holds anyway.
+     * The index keeps a CachedRouteBuilder, which holds no Router: no reference cycle.
      *
      * The eager routes are built before the import: when one throws, the index stays empty.
      *
@@ -355,98 +354,22 @@ class Router implements LoggerAwareInterface
      */
     private function loadRoutes(RouteCache $cache): void
     {
+        $self = WeakReference::create($this);
+        $builder = new CachedRouteBuilder(
+            $cache,
+            $this->routeFactory,
+            static fn(callable|string|array $callback): Closure => self::wrapCallback($callback, $self)
+        );
         $eager = [];
         foreach ($cache->eagerOrdinals() as $ordinal) {
-            $eager[$ordinal] = $this->buildCachedRoute($cache, $ordinal);
+            $eager[$ordinal] = $builder->build($ordinal);
         }
-        $self = WeakReference::create($this);
-        $this->routeIndex->importCache(
-            $cache->indexState(),
-            static fn(int $ordinal): Route => ($self->get()
-                ?? throw new RouteCacheException('The Router that loaded the route cache was freed'))
-                ->buildCachedRoute($cache, $ordinal)
-        );
+        $this->routeIndex->importCache($cache->indexState(), $builder->build(...));
         foreach ($eager as $ordinal => $route) {
             $this->routeIndex->addRoute($route, $ordinal);
         }
         $this->routeCache = $cache;
         $this->routeCacheState = RouteCacheState::Warm;
-    }
-
-    /**
-     * Builds the route of a cache entry as respond() would: the same Closure, the same route factory call with the
-     * namespace of the entry
-     *
-     * The route must come out with the path and the name the cache holds: a route factory whose output changes
-     * between requests would put a route where the index does not expect it.
-     *
-     * @param RouteCache $cache The loaded cache
-     * @param int $ordinal The ordinal of the route
-     *
-     * @return Route
-     * @throws RouteCacheException When the entry is a closure route, the stored callback is no longer callable,
-     *                             or the route factory builds another path or name than the cache holds
-     */
-    private function buildCachedRoute(RouteCache $cache, int $ordinal): Route
-    {
-        [
-            RouteCache::ENTRY_METHOD => $method,
-            RouteCache::ENTRY_PATH => $path,
-            RouteCache::ENTRY_NAMESPACE => $namespace,
-            RouteCache::ENTRY_SOURCE => $source,
-            RouteCache::ENTRY_NAME => $name,
-            RouteCache::ENTRY_OUTPUT => $output,
-            RouteCache::ENTRY_BUILT_NAME => $builtName,
-        ] = $cache->entry($ordinal);
-        if ($source === null) {
-            throw new RouteCacheException(sprintf(
-                'Route #%d ("%s") is a closure route the route file has not registered yet',
-                $ordinal,
-                $output
-            ));
-        }
-        try {
-            $closure = $this->wrapCallback($source);
-        } catch (InvalidCallableException $e) {
-            // A function a deploy removed while the cache file stayed
-            throw new RouteCacheException(sprintf(
-                'The cached route #%d ("%s") has a callback that is no longer callable: %s',
-                $ordinal,
-                $output,
-                var_export($source, true)
-            ), previous: $e);
-        }
-        $previous = $this->routeFactory->getNamespace();
-        $this->routeFactory->setNamespace($namespace);
-        try {
-            $route = $this->routeFactory->build($closure, $path, $method, $name);
-        } finally {
-            $this->routeFactory->setNamespace($previous);
-        }
-        $built = $route->namespace . $route->originalPath;
-        if ($built !== $output || $route->getName() !== $builtName) {
-            throw new RouteCacheException(sprintf(
-                'The route factory built the cached route #%d as "%s"%s, but the route cache holds "%s"%s: the route '
-                . 'factory must build the same path and name for the same inputs, or the route cache must be off',
-                $ordinal,
-                $built,
-                self::nameNote($route->getName()),
-                $output,
-                self::nameNote($builtName)
-            ));
-        }
-
-        return $route;
-    }
-
-    /**
-     * The name of a route as an error message shows it: " (name: user)", or "" for no name
-     *
-     * @param string|null $name The name
-     */
-    private static function nameNote(?string $name): string
-    {
-        return $name === null ? '' : ' (name: ' . $name . ')';
     }
 
     /**
@@ -635,19 +558,10 @@ class Router implements LoggerAwareInterface
         ?string $name = null
     ): void {
         try {
-            $closure = $this->wrapCallback($callback);
+            $closure = self::wrapCallback($callback, $this);
 
-            // The route factory takes method names: turn enum cases into their values (the uppercase
-            // names) here, so a custom AbstractRouteFactory keeps its string signature.
-            if ($method instanceof HttpMethod) {
-                $method = $method->value;
-            } elseif (is_array($method)) {
-                $names = [];
-                foreach ($method as $m) {
-                    $names[] = $m instanceof HttpMethod ? $m->value : $m;
-                }
-                $method = $names;
-            }
+            // A custom AbstractRouteFactory keeps its string signature
+            $method = HttpMethod::namesOf($method);
             $path ??= Route::STAR_PATH;
 
             $route = $this->routeFactory->build($closure, $path, $method, $name);
@@ -681,23 +595,26 @@ class Router implements LoggerAwareInterface
      * argument) after the Router that registered it was freed, a lazy callback builds the class with
      * CallableResolver::callLazy(), not with that Router's lazy callback factory.
      *
+     * Static, so that the CachedRouteBuilder of a loaded cache can call it without holding the Router.
+     *
      * @param callable|string|array<mixed>|null $callback The callback given to respond(), or the one a route cache
      *                                                    stored, which may be a string no longer callable
+     * @param self|WeakReference<self> $router The Router that registers the route. A lazy callback called with no
+     *                                         Router runs through it. The closure holds it through a weak
+     *                                         reference: a closure that held the Router would make a reference
+     *                                         cycle, which only the cycle collector frees
      *
      * @return Closure
      * @throws InvalidCallableException When the callback is not callable, or is a method that is not public
      *                                  and no __call() or __callStatic() takes the call
      */
-    private function wrapCallback(callable|string|array|null $callback): Closure
+    private static function wrapCallback(callable|string|array|null $callback, self|WeakReference $router): Closure
     {
         $lazy = CallableResolver::lazyParts($callback);
         if ($lazy !== null) {
             [$class, $classMethod] = $lazy;
-
-            // A lazy callback called with no Router runs through the Router that registered it. A weak reference
-            // does not keep that Router alive: a closure that holds $this would make a reference cycle, which
-            // only the cycle collector frees. WeakReference::create() returns the same object for each call.
-            $self = WeakReference::create($this);
+            // Created here, not by respond(): only a lazy callback needs it
+            $self = $router instanceof self ? WeakReference::create($router) : $router;
 
             return static function (mixed ...$args) use ($class, $classMethod, $self): mixed {
                 // The Router that runs the route (the fifth callback arg) picks the factory; a direct
@@ -916,96 +833,11 @@ class Router implements LoggerAwareInterface
         // While dispatch() runs, chunk() on any other response follows the same rule
         $previousRule = AbstractResponse::allowStreamingInDispatch($streams);
         try {
-
-            // Set up some variables for matching
-            $routeRan = false;
-            // The methods of the routes whose path matches, as keys: the Allow header of a 405
-            /** @var array<string, true> $allowedMethods */
-            $allowedMethods = [];
-
             // Start output buffering
             $this->dispatchOutput = DispatchOutput::start();
 
             try {
-                // Kept local to this call so that no match result can survive into a later
-                // dispatch (long-running workers reuse the same Router instance).
-                $result = $this->match($uri, $requestMethod);
-                // Route ordinal (the key the route index gives every route) => captured regex params
-                $matchedParams = $result->params;
-
-                // The middleware runs first, then the other routes.
-                foreach ($result->inRunOrder() as $ordinal => $route) {
-                    // The route matched both path (negation already applied) and method in this dispatch.
-                    // Middleware always runs; of the other routes, only the first one runs (the loop
-                    // stops after it).
-                    if (isset($matchedParams[$ordinal])) {
-                        // If the pattern captured params, decode per RFC 3986 and merge into request.
-                        if (!empty($matchedParams[$ordinal])) {
-                            // RFC 3986: decode percent-encoded octets without converting '+' to space.
-                            // Only merge string-keyed (named) captures; numeric keys are positional
-                            // regex groups (full match, unnamed groups) and not meaningful named params.
-                            // A null value is an optional param absent from the URI: it sets no key, so
-                            // a GET or POST param with the same name, or the value set by an earlier
-                            // route, stays visible.
-                            $paramsNamed = $this->request->paramsNamed()->all();
-                            foreach ($matchedParams[$ordinal] as $key => $value) {
-                                if (is_numeric($key) || $value === null) {
-                                    continue;
-                                }
-                                $paramsNamed[$key] = rawurldecode($value);
-                            }
-                            $this->request->paramsNamed()->replace($paramsNamed);
-                        }
-
-                        try {
-                            // Execute the route callback/middleware chain.
-                            $this->handleRouteCallback($route);
-                        } catch (DispatchHaltedException $e) {
-                            // Control-flow exceptions to alter dispatch:
-                            switch ($e->getCode()) {
-                                case DispatchHaltedException::SKIP_THIS:
-                                    // Skip this route and continue with the next one.
-                                    continue 2;
-                                case DispatchHaltedException::SKIP_REMAINING:
-                                    // Stop processing any more routes.
-                                    break 2;
-                                default:
-                                    // Unknown control code: rethrow.
-                                    throw $e;
-                            }
-                        }
-
-                        // The callback returned without skipThis(): this request has its route, and no later
-                        // route runs. Middleware ("*" or negated) never answers the request: alone it gives 404.
-                        if (!$route->isMiddleware) {
-                            $routeRan = true;
-                            break;
-                        }
-                    }
-
-                    if (!$route->isMiddleware) {
-                        // The methods of the path-matching routes that did not skipThis(), for a 405
-                        foreach ((array)$route->method as $method) {
-                            $allowedMethods[$method] = true;
-                        }
-                    }
-                }
-
-                // Handle our 404/405 conditions. A chunked response has answered the request already
-                // (its status line may be on the wire, and it is locked), so it gets neither.
-                if (!$routeRan && !$this->response->isChunked()) {
-                    if ($allowedMethods) {
-                        $allowed = array_keys($allowedMethods);
-                        // Add our methods to our allowed headers
-                        $this->response->header('Allow', implode(', ', $allowed));
-
-                        if ($requestMethod != HttpMethod::OPTIONS->name) {
-                            throw HttpException::methodNotAllowed($allowed);
-                        }
-                    } else {
-                        throw HttpException::createFromCode(404);
-                    }
-                }
+                $this->runMatchedRoutes($uri, $requestMethod);
             } catch (HttpExceptionInterface $e) {
                 try {
                     // Call our http error handlers
@@ -1053,6 +885,112 @@ class Router implements LoggerAwareInterface
         } finally {
             AbstractResponse::allowStreamingInDispatch($previousRule);
         }
+    }
+
+    /**
+     * Runs the routes that match the request: the middleware first, then the first other route that does not
+     * skipThis()
+     *
+     * @param string $uri The path of the request
+     * @param string $requestMethod The method of the request
+     *
+     * @throws HttpException 404 when no route other than middleware ran and no route path matches; 405 when a route
+     *                       path matches with another method, unless the request is OPTIONS
+     * @throws Throwable What a route callback throws
+     */
+    private function runMatchedRoutes(string $uri, string $requestMethod): void
+    {
+        $routeRan = false;
+        // The methods of the routes whose path matches, as keys: the Allow header of a 405
+        /** @var array<string, true> $allowedMethods */
+        $allowedMethods = [];
+
+        // Kept local to this call so that no match result can survive into a later
+        // dispatch (long-running workers reuse the same Router instance).
+        $result = $this->match($uri, $requestMethod);
+        // Route ordinal (the key the route index gives every route) => captured regex params
+        $matchedParams = $result->params;
+
+        // The middleware runs first, then the other routes.
+        foreach ($result->inRunOrder() as $ordinal => $route) {
+            // The route matched both path (negation already applied) and method in this dispatch.
+            // Middleware always runs; of the other routes, only the first one runs (the loop
+            // stops after it).
+            if (isset($matchedParams[$ordinal])) {
+                $this->mergeRouteParams($matchedParams[$ordinal]);
+
+                try {
+                    // Execute the route callback/middleware chain.
+                    $this->handleRouteCallback($route);
+                } catch (DispatchHaltedException $e) {
+                    // Control-flow exceptions to alter dispatch:
+                    switch ($e->getCode()) {
+                        case DispatchHaltedException::SKIP_THIS:
+                            // Skip this route and continue with the next one.
+                            continue 2;
+                        case DispatchHaltedException::SKIP_REMAINING:
+                            // Stop processing any more routes.
+                            break 2;
+                        default:
+                            // Unknown control code: rethrow.
+                            throw $e;
+                    }
+                }
+
+                // The callback returned without skipThis(): this request has its route, and no later
+                // route runs. Middleware ("*" or negated) never answers the request: alone it gives 404.
+                if (!$route->isMiddleware) {
+                    $routeRan = true;
+                    break;
+                }
+            }
+
+            if (!$route->isMiddleware) {
+                // The methods of the path-matching routes that did not skipThis(), for a 405
+                foreach ((array)$route->method as $method) {
+                    $allowedMethods[$method] = true;
+                }
+            }
+        }
+
+        // Handle our 404/405 conditions. A chunked response has answered the request already
+        // (its status line may be on the wire, and it is locked), so it gets neither.
+        if (!$routeRan && !$this->response->isChunked()) {
+            if ($allowedMethods) {
+                $allowed = array_keys($allowedMethods);
+                // Add our methods to our allowed headers
+                $this->response->header('Allow', implode(', ', $allowed));
+
+                if ($requestMethod != HttpMethod::OPTIONS->name) {
+                    throw HttpException::methodNotAllowed($allowed);
+                }
+            } else {
+                throw HttpException::createFromCode(404);
+            }
+        }
+    }
+
+    /**
+     * Puts the params a route pattern captured into the named params of the request
+     *
+     * RFC 3986: percent-encoded octets are decoded without converting '+' to space. Only string-keyed (named)
+     * captures are merged; numeric keys are positional regex groups (full match, unnamed groups) and not
+     * meaningful named params. A null value is an optional param absent from the URI: it sets no key, so a GET or
+     * POST param with the same name, or the value set by an earlier route, stays visible.
+     *
+     * @param array<int|string, string|null> $params The captured params of one route
+     */
+    private function mergeRouteParams(array $params): void
+    {
+        $decoded = [];
+        foreach ($params as $key => $value) {
+            if (is_numeric($key) || $value === null) {
+                continue;
+            }
+            $decoded[$key] = rawurldecode($value);
+        }
+        // array_replace(): a numeric-string key of an earlier route stays as it is, where array_merge() renumbers
+        $this->request->paramsNamed()->merge($decoded, true);
     }
 
     /**

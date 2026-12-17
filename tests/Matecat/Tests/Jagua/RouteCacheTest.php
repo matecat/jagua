@@ -1870,11 +1870,11 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * An injected route index that outlives its Router cannot build a cached route any more
+     * An injected route index that outlives its Router still builds the cached routes
      *
      * @throws Throwable
      */
-    public function testAnIndexWhoseRouterWasFreedThrowsRouteCacheException(): void
+    public function testAnIndexThatOutlivesItsRouterStillBuildsTheCachedRoutes(): void
     {
         $this->record();
         $index = new FilterRefineRouteIndex();
@@ -1882,9 +1882,10 @@ class RouteCacheTest extends TestCase
         $router->useRouteCache($this->file);
         unset($router);
 
-        $this->expectException(RouteCacheException::class);
-        $this->expectExceptionMessage('The Router that loaded the route cache was freed');
-        $index->routeAt(0);
+        $route = $index->routeAt(0);
+
+        $this->assertSame('/a', $route->originalPath);
+        $this->assertSame('a', $route->getName());
     }
 
     /**
