@@ -35,12 +35,7 @@ enum HttpMethod: string
     {
         if (is_array($method)) {
             // A value of another type reaches the route factory as it is, and the factory rejects it
-            $names = [];
-            foreach ($method as $key => $m) {
-                $names[$key] = $m instanceof self ? $m->value : $m;
-            }
-
-            return $names;
+            return array_map(static fn($m) => $m instanceof self ? $m->value : $m, $method);
         }
 
         return $method instanceof self ? $method->value : $method;

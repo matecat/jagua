@@ -619,6 +619,7 @@ class Router implements LoggerAwareInterface
             return static function (mixed ...$args) use ($class, $classMethod, $self): mixed {
                 // The Router that runs the route (the fifth callback arg) picks the factory; a direct
                 // call without it uses the Router that registered it, while that one is alive
+                /** @var self|null $router */
                 $router = ($args[4] ?? null) instanceof self ? $args[4] : $self->get();
 
                 $factory = $router?->lazyCallbackFactory;
