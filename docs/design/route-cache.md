@@ -95,12 +95,17 @@ $router->with('/admin', __DIR__ . '/admin-routes.php');
 
 - Must be called before the first `respond()`; otherwise it throws `LogicException`. A relative path or a path with a
   NUL byte throws `InvalidArgumentException`.
-- `is_file()` and `is_readable()` run before the `include`: with `opcache.validate_timestamps=0` an `include` of a
-  deleted file still returns the cached script, so the stat is what makes "delete the cache file" work (one stat per
-  request). The `include` raises no warning on a missing file, and a `ParseError` is caught.
-- Cache file missing, unreadable, not an array, or from another cache format version: the Router enters **record
-  mode** and returns `false`. Every `respond()` works as today. Only the format and the top-level keys are
-  validated, never each entry (the warm path budget).
+- `is_file()` runs before the `include`: with `opcache.validate_timestamps=0` an `include` of a deleted file still
+  returns the cached script, so the stat is what makes "delete the cache file" work (one stat per request). The
+  `include` runs under an error handler and inside an output buffer, and what it throws is caught: an unreadable
+  file raises no PHP error, and a file that lacks `<?php` prints nothing.
+- Cache file missing, unreadable, throwing, printing output, not an array, from another cache format version,
+  lacking a top-level key or holding a top-level value of the wrong type: the Router enters **record mode** and
+  returns `false`. Every `respond()` works as today. An existing file that is ignored is logged as a notice with the
+  reason. Only the format and the top-level keys and their types are validated, never each entry (the warm path
+  budget).
+- A `RouteCacheException` while the eager routes are built leaves the index empty: the routes are built before the
+  index state is imported.
 - Cache file valid: the Router loads it into the index (see Index) and returns `true` when the cache holds no closure
   route and no setup flag (see Router setup calls), `false` otherwise (**replay mode**: the app must run the route
   file for the closures or the setup calls).
@@ -115,11 +120,14 @@ $router->with('/admin', __DIR__ . '/admin-routes.php');
   Route::STAR_PATH`) and the factory namespace at the call (the inputs, used by the replay compare and by the
   rebuild), the built Route's `namespace . originalPath` and `getName()` (the outputs, used by the index, the name
   lookup and the rebuild check), callback source (`null` for a closure route), the `name:` argument, and the
-  registration ordinal. Inputs and outputs differ only for a custom factory that rewrites paths or names.
+  registration ordinal. Inputs and outputs differ only for a custom factory that rewrites paths or names. The
+  entries are keyed arrays (`method`, `path`, `namespace`, `source`, `name`, `output`, `builtName`): the writer and
+  the reader share the `RouteCache::ENTRY_*` constants, so adding a field never shifts the others.
   The file also holds the index state the prototype exported (paths, paths by literal prefix, next ordinal), the
-  `closures` and `setup` flags, the ordinals of the eager routes (see Index), the route names as a list of
-  `[name, ordinal]` pairs (a numeric name stays a string), the entry count and a format version. Everything the
-  warm path needs is precomputed: loading the cache walks no entry.
+  `closures` and `setup` flags, the ordinals of the eager routes (see Index), the route names as a name => ordinal
+  map (the first route of each name; PHP keys a numeric name as an int, which a lookup by the string still finds),
+  the first name two routes share with their two ordinals (`duplicate`, or `null`), the entry count and a format
+  version. Everything the warm path needs is precomputed: loading the cache walks no entry.
 - Write: `var_export` into a file made by `tempnam(dirname($file), 'jagua')` (unpredictable name, created
   exclusively), `chmod` to `0644 & ~umask()`, `rename()` onto `<file>` (atomic: concurrent FPM workers never read a
   half-written file), then `opcache_invalidate($file, true)` when the function exists, so the workers of the pool
@@ -255,12 +263,18 @@ file has not registered yet (a `getPathFor()` before the replay is over) throws 
 A factory that rewrites paths the same way every time (for example a `/v1` prefix) works, because the
 index holds the recorded output and the rebuild gives it again; only a factory whose output changes between
 requests throws, and that factory is a bug with or without the cache. The default `RouteFactory` always passes.
+A stored callback that is no longer callable (a function a deploy removed while the cache file stayed) throws
+`RouteCacheException` too, with the route and the callback in the message.
 
 ### Named routes and `routes()`
 
-- The cache holds the `[name, ordinal]` pairs, names taken from the built routes. `getPathFor($name)` builds that
+- The cache holds the name => ordinal map, names taken from the built routes. `getPathFor($name)` builds that
   route if needed. When two routes share a name, `getPathFor()` throws `DuplicateRouteNameException` for any name,
-  with the same pair of routes as `RouteCollection::prepareNamed()` reports without the cache.
+  with the same pair of routes as `RouteCollection::prepareNamed()` reports without the cache (the `duplicate` key,
+  computed when the cache is recorded).
+- Once `routes()` was called, `getPathFor()` reads the names from the collection, as without the cache: a route
+  added through `routes()->addRoute()` is found, and one that reuses a cached name throws
+  `DuplicateRouteNameException`.
 - `routes()` (the public `RouteCollection`) builds every cached route: correct, but it costs the uncached price. It
   is not on the dispatch path; the docblock says so. With a loaded cache the collection holds exactly the index
   routes in registration order; routes a caller added to an injected collection are replaced: the cache and a

@@ -437,8 +437,9 @@ class RouteCacheTest extends TestCase
         chmod($this->file, 0000);
 
         $this->underThrowingErrorHandler(function (): void {
-            $this->assertFalse((new RouteCache($this->file))->load());
+            $this->assertFalse($this->quietCache()->load());
             $router = new Router();
+            $router->setLogger(new RecordingLogger());
             $router->useRouteCache($this->file);
             $router->respond('GET', '/a', [UserController::class, 'show']);
             $router->match('/a', 'GET');
@@ -1019,13 +1020,13 @@ class RouteCacheTest extends TestCase
             'compile error' => ['<?php abstract final class JaguaRouteCacheTestCompileError {} return [];'],
             'not an array' => ["<?php return 'x';"],
             'another format' => ["<?php return ['format' => [999, 1]];"],
+            'throws' => ['<?php throw new \RuntimeException("boom");'],
+            // Text before "<?php" is output: the include must not print it
+            'no php tag' => ['return [];'],
         ];
     }
 
     /**
-     * useRouteCache() does not load the file yet, so this test passes whatever the file holds; it starts to
-     * check the fallback once loading is wired (route cache plan, Task 5)
-     *
      * @throws Throwable
      */
     #[DataProvider('corruptCacheFiles')]
@@ -1033,6 +1034,7 @@ class RouteCacheTest extends TestCase
     {
         file_put_contents($this->file, $content);
         $router = new Router();
+        $router->setLogger(new RecordingLogger());
 
         $this->assertFalse($router->useRouteCache($this->file));
         $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
@@ -1092,7 +1094,7 @@ class RouteCacheTest extends TestCase
      */
     public function testLoadRejectsAMissingFile(): void
     {
-        $this->assertFalse((new RouteCache($this->file))->load());
+        $this->assertFalse($this->quietCache()->load());
         $this->assertFalse((new RouteCache($this->dir))->load());
     }
 
@@ -1105,7 +1107,7 @@ class RouteCacheTest extends TestCase
         file_put_contents($this->file, '<?php return [];');
         chmod($this->file, 0);
 
-        $this->assertFalse((new RouteCache($this->file))->load());
+        $this->assertFalse($this->quietCache()->load());
     }
 
     /**
@@ -1116,7 +1118,7 @@ class RouteCacheTest extends TestCase
     {
         file_put_contents($this->file, $content);
 
-        $this->assertFalse((new RouteCache($this->file))->load());
+        $this->assertFalse($this->quietCache()->load());
     }
 
     /**
@@ -1130,7 +1132,7 @@ class RouteCacheTest extends TestCase
         $data = $this->cached();
         file_put_contents($this->file, '<?php return isset($this) ? null : ' . var_export($data, true) . ';');
 
-        $this->assertTrue((new RouteCache($this->file))->load());
+        $this->assertTrue($this->quietCache()->load());
     }
 
     /**
@@ -1155,9 +1157,122 @@ class RouteCacheTest extends TestCase
         $this->record();
         $data = $this->cached();
         unset($data[$key]);
-        file_put_contents($this->file, '<?php return ' . var_export($data, true) . ';');
+        $this->writeCached($data);
 
-        $this->assertFalse((new RouteCache($this->file))->load());
+        $this->assertFalse($this->quietCache()->load());
+    }
+
+    /**
+     * @return array<string, array{string, mixed, string}>
+     */
+    public static function wrongTypes(): array
+    {
+        return [
+            'count' => ['count', '1', 'the key "count" holds string'],
+            'closures' => ['closures', null, 'the key "closures" holds null'],
+            'setup' => ['setup', 1, 'the key "setup" holds int'],
+            'eager' => ['eager', 'x', 'the key "eager" holds string'],
+            'names' => ['names', 'x', 'the key "names" holds string'],
+            'duplicate' => ['duplicate', 'x', 'the key "duplicate" holds string'],
+            'index' => ['index', 'x', 'the key "index" holds string'],
+            'entries' => ['entries', 'x', 'the key "entries" holds string'],
+        ];
+    }
+
+    /**
+     * A file with a top-level value of the wrong type (a hand-edited file) is logged with the key and recorded
+     * again, and nothing of it reaches the new file
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('wrongTypes')]
+    public function testAValueOfTheWrongTypeFallsBackToRecordMode(string $key, mixed $value, string $reason): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->respond(null, '*', [UserController::class, 'show'], name: 'm');
+            $router->respond('GET', '/a', [UserController::class, 'show'], name: 'a');
+            $router->respond('GET', '/b', [UserController::class, 'show'], name: 'a');
+        });
+        $data = $this->cached();
+        $data[$key] = $value;
+        $this->writeCached($data);
+        $router = new Router();
+        $logger = new RecordingLogger();
+        $router->setLogger($logger);
+
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame($reason, $logger->records[0]['context']['reason'] ?? null);
+        $router->respond('GET', '/c', [UserController::class, 'show'], name: 'c');
+        $router->match('/c', 'GET');
+        $data = $this->cached();
+        $this->assertSame(1, $data['count']);
+        $this->assertSame(['c' => 0], $data['names']);
+        $this->assertSame([], $data['eager']);
+        $this->assertNull($data['duplicate']);
+    }
+
+    /**
+     * A cache file that exists but cannot be used is logged with the reason, once: the Router records it again
+     *
+     * @throws Throwable
+     */
+    public function testLoggerGetsTheIgnoredFile(): void
+    {
+        file_put_contents($this->file, "<?php return ['format' => [999, 1]];");
+
+        $this->assertSame(
+            [[
+                'level' => LogLevel::NOTICE,
+                'message' => 'Jagua route cache: {file} ignored: {reason}',
+                'context' => ['file' => $this->file, 'reason' => 'it has another format'],
+            ]],
+            $this->recordWith($this->file)
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function ignoredFiles(): array
+    {
+        return [
+            'throws' => ['<?php throw new \RuntimeException("boom");', 'RuntimeException: boom'],
+            'prints' => ['x<?php return [];', 'it prints output'],
+            'not an array' => ["<?php return 'x';", 'it does not return an array'],
+            'no key' => [
+                '<?php return ["format" => [' . RouteCache::FORMAT . ', ' . FilterRefineRouteIndex::CACHE_FORMAT
+                . ']];',
+                'it lacks the key "count"',
+            ],
+        ];
+    }
+
+    /**
+     * @throws Throwable
+     */
+    #[DataProvider('ignoredFiles')]
+    public function testTheLogSaysWhyTheFileWasIgnored(string $content, string $reason): void
+    {
+        file_put_contents($this->file, $content);
+
+        $this->assertSame($reason, $this->recordWith($this->file)[0]['context']['reason'] ?? null);
+    }
+
+    /**
+     * An unreadable file is logged with the PHP error of the include
+     *
+     * @throws Throwable
+     */
+    public function testTheLogOfAnUnreadableFileHoldsThePhpError(): void
+    {
+        $this->skipAsRoot();
+        file_put_contents($this->file, '<?php return [];');
+        chmod($this->file, 0);
+
+        $this->assertStringContainsString(
+            'Failed to open stream',
+            (string)($this->recordWith($this->file)[0]['context']['reason'] ?? '')
+        );
     }
 
     /**
@@ -1260,23 +1375,82 @@ class RouteCacheTest extends TestCase
     }
 
     /**
+     * @return array<string, array{string, ?string, RouteFactory, RouteFactory, string, string}>
+     */
+    public static function changedFactories(): array
+    {
+        return [
+            'path' => [
+                '/users/[i:id]', 'user', self::prefixingFactory('/v1'), self::prefixingFactory('/v2'), '/v1/users/1',
+                'The route factory built the cached route #0 as "/v2/users/[i:id]" (name: user), but the route cache '
+                . 'holds "/v1/users/[i:id]" (name: user): the route factory must build the same path and name for '
+                . 'the same inputs, or the route cache must be off',
+            ],
+            'name' => [
+                '/users/[i:id]', 'user', self::renamingFactory('.v1'), self::renamingFactory('.v2'), '/users/1',
+                'The route factory built the cached route #0 as "/users/[i:id]" (name: user.v2), but the route '
+                . 'cache holds "/users/[i:id]" (name: user.v1)',
+            ],
+            'unnamed route' => [
+                '/users', null, self::prefixingFactory('/v1'), self::prefixingFactory('/v2'), '/v1/users',
+                'The route factory built the cached route #0 as "/v2/users", but the route cache holds "/v1/users": ',
+            ],
+        ];
+    }
+
+    /**
+     * A route factory that builds a cached route with another path or name throws, and the message of an
+     * unnamed route shows no name
+     *
      * @throws Throwable
      */
-    public function testFactoryWhoseOutputChangesThrowsRouteCacheException(): void
-    {
-        $this->record(static function (Router $router): void {
-            $router->respond('GET', '/users/[i:id]', [UserController::class, 'show'], name: 'user');
-        }, self::prefixingFactory('/v1'));
-        $warm = new Router(routeFactory: self::prefixingFactory('/v2'));
+    #[DataProvider('changedFactories')]
+    public function testFactoryWhoseOutputChangesThrowsRouteCacheException(
+        string $path,
+        ?string $name,
+        RouteFactory $recordFactory,
+        RouteFactory $warmFactory,
+        string $uri,
+        string $message
+    ): void {
+        $this->record(static function (Router $router) use ($path, $name): void {
+            $router->respond('GET', $path, [UserController::class, 'show'], name: $name);
+        }, $recordFactory);
+        $warm = new Router(routeFactory: $warmFactory);
         $warm->useRouteCache($this->file);
 
         $this->expectException(RouteCacheException::class);
-        $this->expectExceptionMessage(
-            'The route factory built the cached route #0 as "/v2/users/[i:id]" (name: user), but the route cache '
-            . 'holds "/v1/users/[i:id]" (name: user): the route factory must build the same path and name for the '
-            . 'same inputs, or the route cache must be off'
-        );
-        $warm->match('/v1/users/1', 'GET');
+        $this->expectExceptionMessage($message);
+        $warm->match($uri, 'GET');
+    }
+
+    /**
+     * A middleware the factory builds differently fails the load itself, and leaves the Router as new: no route
+     * of the cache stays in the index
+     *
+     * @throws Throwable
+     */
+    public function testAFailedLoadLeavesNoCachedRoute(): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->respond(null, '*', [UserController::class, 'show'], name: 'm');
+            $router->respond('GET', '/a', [UserController::class, 'show'], name: 'a');
+        }, self::renamingFactory('.v1'));
+        $warm = new Router(routeFactory: self::renamingFactory('.v2'));
+
+        try {
+            $warm->useRouteCache($this->file);
+            $this->fail('useRouteCache() must throw');
+        } catch (RouteCacheException $e) {
+            $this->assertStringContainsString(
+                '(name: m.v2), but the route cache holds "*" (name: m.v1)',
+                $e->getMessage()
+            );
+        }
+        $this->assertSame(RouteCacheState::Off, $warm->routeCacheState());
+        $result = $warm->match('/a', 'GET');
+        $this->assertSame([], $result->middleware);
+        $this->assertSame([], $result->routes);
     }
 
     /**
@@ -1284,16 +1458,7 @@ class RouteCacheTest extends TestCase
      */
     public function testRenamingFactoryKeepsNamesAsWithoutTheCache(): void
     {
-        $factory = new class extends RouteFactory {
-            public function build(
-                callable $callback,
-                ?string $path = Route::STAR_PATH,
-                string|array|null $method = null,
-                ?string $name = null
-            ): Route {
-                return parent::build($callback, $path, $method, $name === null ? null : $name . '.v1');
-            }
-        };
+        $factory = self::renamingFactory('.v1');
         $this->record(static function (Router $router): void {
             $router->respond('GET', '/users/[i:id]', [UserController::class, 'show'], name: 'user');
         }, $factory);
@@ -1322,6 +1487,41 @@ class RouteCacheTest extends TestCase
         $this->expectException(OutOfBoundsException::class);
         $this->expectExceptionMessage('No such route with name: nope');
         $warm->getPathFor('nope');
+    }
+
+    /**
+     * A route added through routes() is found by name, as without the cache
+     *
+     * @throws Throwable
+     */
+    public function testGetPathForFindsARouteAddedThroughRoutes(): void
+    {
+        $this->record();
+        $warm = new Router();
+        $warm->useRouteCache($this->file);
+
+        $warm->routes()->addRoute(new Route(fn() => null, '/extra', name: 'extra'));
+
+        $this->assertSame('/extra', $warm->getPathFor('extra'));
+        $this->assertSame('/a', $warm->getPathFor('a'));
+    }
+
+    /**
+     * A route added through routes() with the name of a cached route makes getPathFor() throw, as without the
+     * cache
+     *
+     * @throws Throwable
+     */
+    public function testARouteAddedThroughRoutesWithACachedNameThrows(): void
+    {
+        $this->record();
+        $warm = new Router();
+        $warm->useRouteCache($this->file);
+
+        $warm->routes()->addRoute(new Route(fn() => null, '/other', name: 'a'));
+
+        $this->expectException(DuplicateRouteNameException::class);
+        $warm->getPathFor('a');
     }
 
     /**
@@ -1503,7 +1703,7 @@ class RouteCacheTest extends TestCase
         foreach ([[false, false], [true, false], [false, true], [true, true]] as [$closures, $setup]) {
             $data['closures'] = $closures;
             $data['setup'] = $setup;
-            file_put_contents($this->file, '<?php return ' . var_export($data, true) . ';');
+            $this->writeCached($data);
             $cache = new RouteCache($this->file);
 
             $this->assertTrue($cache->load());
@@ -1528,11 +1728,22 @@ class RouteCacheTest extends TestCase
 
         $cache->markSetup();
         $this->assertFalse($cache->hasSetup());
+        $before = (string)file_get_contents($this->file);
         $router = new Router();
         $router->useRouteCache($this->file);
         $call($router);
         $router->match('/a', 'GET');
-        $this->assertFalse($this->cached()['setup']);
+        $this->assertSame(RouteCacheState::Warm, $router->routeCacheState());
+        $this->assertSame($before, (string)file_get_contents($this->file));
+    }
+
+    /**
+     * A route file that runs although useRouteCache() returned true: each respond() must follow the replay
+     * rules of docs/design/route-cache.md, so every route is registered once and runs once
+     */
+    public function testRespondAfterAWarmLoadRegistersEachRouteOnce(): void
+    {
+        $this->markTestIncomplete('respond() after a warm load waits for the replay of the route file');
     }
 
     /**
@@ -1566,7 +1777,7 @@ class RouteCacheTest extends TestCase
         file_put_contents($this->file, '<?php return $undefined;');
 
         $this->underThrowingErrorHandler(function (): void {
-            $this->assertFalse((new RouteCache($this->file))->load());
+            $this->assertFalse($this->quietCache()->load());
         });
     }
 
@@ -1583,7 +1794,7 @@ class RouteCacheTest extends TestCase
         $router->match('/', 'GET');
         $data = $this->cached();
         $data['closures'] = false;
-        file_put_contents($this->file, '<?php return ' . var_export($data, true) . ';');
+        $this->writeCached($data);
         $warm = new Router();
         $this->assertTrue($warm->useRouteCache($this->file));
 
@@ -1594,11 +1805,11 @@ class RouteCacheTest extends TestCase
 
     /**
      * A stored callback that is no longer callable (a function removed by a deploy that kept the cache file)
-     * throws as respond() would
+     * throws a RouteCacheException that names the route and the callback
      *
      * @throws Throwable
      */
-    public function testAStoredCallbackThatIsNoLongerCallableThrowsInvalidCallableException(): void
+    public function testAStoredCallbackThatIsNoLongerCallableThrowsRouteCacheException(): void
     {
         $router = new Router();
         $router->useRouteCache($this->file);
@@ -1606,12 +1817,20 @@ class RouteCacheTest extends TestCase
         $router->match('/', 'GET');
         $data = $this->cached();
         $data['entries'][0]['source'] = 'jagua_no_such_function';
-        file_put_contents($this->file, '<?php return ' . var_export($data, true) . ';');
+        $this->writeCached($data);
         $warm = new Router();
         $warm->useRouteCache($this->file);
 
-        $this->expectException(InvalidCallableException::class);
-        $warm->match('/a', 'GET');
+        try {
+            $warm->match('/a', 'GET');
+            $this->fail('match() must throw');
+        } catch (RouteCacheException $e) {
+            $this->assertSame(
+                'The cached route #0 ("/a") has a callback that is no longer callable: \'jagua_no_such_function\'',
+                $e->getMessage()
+            );
+            $this->assertInstanceOf(InvalidCallableException::class, $e->getPrevious());
+        }
     }
 
     /**
@@ -1710,6 +1929,30 @@ class RouteCacheTest extends TestCase
     }
 
     /**
+     * A route factory that puts a suffix after every name
+     *
+     * @param string $suffix The suffix
+     */
+    private static function renamingFactory(string $suffix): RouteFactory
+    {
+        return new class ($suffix) extends RouteFactory {
+            public function __construct(private readonly string $suffix)
+            {
+                parent::__construct();
+            }
+
+            public function build(
+                callable $callback,
+                ?string $path = Route::STAR_PATH,
+                string|array|null $method = null,
+                ?string $name = null
+            ): Route {
+                return parent::build($callback, $path, $method, $name === null ? null : $name . $this->suffix);
+            }
+        };
+    }
+
+    /**
      * A route factory that puts a prefix before every path
      *
      * @param string $prefix The prefix
@@ -1734,6 +1977,16 @@ class RouteCacheTest extends TestCase
     }
 
     /**
+     * A RouteCache for the test file with a logger that keeps the notice of an ignored file out of the output
+     *
+     * @throws InvalidArgumentException Never: the test file is absolute
+     */
+    private function quietCache(): RouteCache
+    {
+        return new RouteCache($this->file, new RecordingLogger());
+    }
+
+    /**
      * The array the cache file returns
      *
      * @return array<mixed>
@@ -1744,6 +1997,16 @@ class RouteCacheTest extends TestCase
         $this->assertIsArray($data);
 
         return $data;
+    }
+
+    /**
+     * Writes $data as the cache file, the way a hand edit of the file would
+     *
+     * @param array<mixed> $data
+     */
+    private function writeCached(array $data): void
+    {
+        file_put_contents($this->file, '<?php return ' . var_export($data, true) . ';');
     }
 
     /**

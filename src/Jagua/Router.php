@@ -301,11 +301,18 @@ class Router implements LoggerAwareInterface
      * regex routes now, and every other route on the first match() that finds it. A cache that holds a closure
      * route or a setup call needs the route file again: for now such a cache is recorded again.
      *
+     * A RouteCacheException is a deploy error, not a condition to catch: the cache file no longer fits the code.
+     * Clear the cache file on deploy, or keep the route factory output stable. When it is thrown here, the Router
+     * holds no route of the cache.
+     *
      * @param string $file The absolute path of the cache file, in a directory only the app user can write
      *
      * @return bool Whether the cache holds every route, so the app can skip its route file
      * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
      * @throws LogicException When a route is already registered, or the method was already called
+     * @throws RouteCacheException When the route factory builds a stored middleware or custom regex route with
+     *                             another path or name than the cache holds, or its stored callback is no longer
+     *                             callable
      */
     public function useRouteCache(string $file): bool
     {
@@ -336,16 +343,22 @@ class Router implements LoggerAwareInterface
      * others when a search first finds them
      *
      * The index gets a closure that holds the Router through a weak reference: the Router holds the index, and
-     * a closure that held the Router would make a reference cycle, which only the cycle collector frees.
+     * a closure that held the Router would make a reference cycle, which only the cycle collector frees. The
+     * closure holds the whole cache, which the Router holds anyway.
+     *
+     * The eager routes are built before the import: when one throws, the index stays empty.
      *
      * @param RouteCache $cache The loaded cache
      *
      * @throws RouteCacheException When the route factory builds a route with another path or name than the
-     *                             cache holds
-     * @throws InvalidCallableException When a stored callback is no longer callable
+     *                             cache holds, or a stored callback is no longer callable
      */
     private function loadRoutes(RouteCache $cache): void
     {
+        $eager = [];
+        foreach ($cache->eagerOrdinals() as $ordinal) {
+            $eager[$ordinal] = $this->buildCachedRoute($cache, $ordinal);
+        }
         $self = WeakReference::create($this);
         $this->routeIndex->importCache(
             $cache->indexState(),
@@ -353,8 +366,8 @@ class Router implements LoggerAwareInterface
                 ?? throw new RouteCacheException('The Router that loaded the route cache was freed'))
                 ->buildCachedRoute($cache, $ordinal)
         );
-        foreach ($cache->eagerOrdinals() as $ordinal) {
-            $this->routeIndex->addRoute($this->buildCachedRoute($cache, $ordinal), $ordinal);
+        foreach ($eager as $ordinal => $route) {
+            $this->routeIndex->addRoute($route, $ordinal);
         }
         $this->routeCache = $cache;
         $this->routeCacheState = RouteCacheState::Warm;
@@ -371,9 +384,8 @@ class Router implements LoggerAwareInterface
      * @param int $ordinal The ordinal of the route
      *
      * @return Route
-     * @throws RouteCacheException When the entry is a closure route, or the route factory builds another path or
-     *                             name than the cache holds
-     * @throws InvalidCallableException When the stored callback is no longer callable
+     * @throws RouteCacheException When the entry is a closure route, the stored callback is no longer callable,
+     *                             or the route factory builds another path or name than the cache holds
      */
     private function buildCachedRoute(RouteCache $cache, int $ordinal): Route
     {
@@ -393,7 +405,17 @@ class Router implements LoggerAwareInterface
                 $output
             ));
         }
-        $closure = $this->wrapCallback($source);
+        try {
+            $closure = $this->wrapCallback($source);
+        } catch (InvalidCallableException $e) {
+            // A function a deploy removed while the cache file stayed
+            throw new RouteCacheException(sprintf(
+                'The cached route #%d ("%s") has a callback that is no longer callable: %s',
+                $ordinal,
+                $output,
+                var_export($source, true)
+            ), previous: $e);
+        }
         $previous = $this->routeFactory->getNamespace();
         $this->routeFactory->setNamespace($namespace);
         try {
@@ -432,8 +454,8 @@ class Router implements LoggerAwareInterface
      *
      * Off without useRouteCache(); Record when this request registers the routes and its first match() writes
      * the cache file (the state stays Record after the write); Warm when the routes come from the cache file and
-     * the app skips its route file. It shows, for example in a health check, a route
-     * file that runs on every request although a cache is in use.
+     * the app skips its route file. It shows, for example in a health check, a route file that runs on every
+     * request although a cache is in use.
      *
      * @return RouteCacheState
      */
@@ -495,7 +517,7 @@ class Router implements LoggerAwareInterface
      */
     public function routes(): RouteCollection
     {
-        if ($this->routeCacheState === RouteCacheState::Warm && !$this->routesFromCache) {
+        if ($this->cacheHoldingTheRoutes() !== null) {
             // prepareNamed() keys the routes again, by name or object hash
             $this->routes->replace($this->routeIndex->allRoutes());
             $this->routesFromCache = true;
@@ -506,6 +528,21 @@ class Router implements LoggerAwareInterface
         }
 
         return $this->routes->prepareNamed();
+    }
+
+    /**
+     * Returns the route cache when it is the only place that has the routes, or null.
+     *
+     * That is the case after a cache file was loaded and before routes() was called: routes() moves the
+     * cached routes into the route collection, and from then on the collection has them
+     */
+    private function cacheHoldingTheRoutes(): ?RouteCache
+    {
+        if ($this->routeCacheState !== RouteCacheState::Warm || $this->routesFromCache) {
+            return null;
+        }
+
+        return $this->routeCache;
     }
 
     /**
@@ -617,8 +654,8 @@ class Router implements LoggerAwareInterface
             $this->pendingRoutes[] = $route;
 
             $ordinal = $this->routeIndex->addRoute($route);
-            // Record mode only: the null-safe call skips its args, sourceOf() included, when no cache is
-            // recorded. The cache stores the callback as the app gave it, not the Closure.
+            // Without a cache the null-safe call skips its args, sourceOf() included; a loaded cache records
+            // nothing. The cache stores the callback as the app gave it, not the Closure.
             $this->routeCache?->record(
                 $ordinal,
                 $method,
@@ -810,6 +847,8 @@ class Router implements LoggerAwareInterface
      * @throws HttpException With code 400 when the URI holds a NUL byte, raw or as "%00"
      * @throws RoutePathCompilationException
      * @throws RuntimeException
+     * @throws RouteCacheException When the route cache is loaded and the route factory builds a found route with
+     *                             another path or name than the cache holds
      */
     public function match(string $uri, string $method): MatchResult
     {
@@ -1041,13 +1080,17 @@ class Router implements LoggerAwareInterface
      * @throws DuplicateRouteNameException When two different routes have the same name
      * @throws InvalidArgumentException
      * @throws RuntimeException
+     * @throws RouteCacheException When the route cache is loaded and the route factory builds the named route
+     *                             with another path or name than the cache holds
      */
     public function getPathFor(string $route_name, ?array $params = null, bool $flatten_regex = true): string
     {
         $error = 'No such route with name: ' . $route_name;
-        if ($this->routeCacheState === RouteCacheState::Warm && $this->routeCache !== null) {
-            // The names come from the cache: only the route found is built
-            $duplicate = $this->routeCache->firstDuplicateName();
+        $cache = $this->cacheHoldingTheRoutes();
+        if ($cache !== null) {
+            // The names come from the cache: only the route found is built. After routes(), the collection
+            // holds the cached routes and those added to it, so the names come from there.
+            $duplicate = $cache->firstDuplicateName();
             if ($duplicate !== null) {
                 throw DuplicateRouteNameException::create(
                     $duplicate[0],
@@ -1055,7 +1098,7 @@ class Router implements LoggerAwareInterface
                     $this->routeIndex->routeAt($duplicate[2])
                 );
             }
-            $ordinal = $this->routeCache->ordinalNamed($route_name) ?? throw new OutOfBoundsException($error);
+            $ordinal = $cache->ordinalNamed($route_name) ?? throw new OutOfBoundsException($error);
 
             return RouteRegexCompiler::getPathFor($this->routeIndex->routeAt($ordinal), $params, $flatten_regex);
         }

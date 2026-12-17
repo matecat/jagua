@@ -12,7 +12,6 @@ declare(strict_types=1);
 namespace Matecat\Jagua\Routes;
 
 use Closure;
-use CompileError;
 use InvalidArgumentException;
 use Matecat\Jagua\Callback\CallableResolver;
 use Matecat\Jagua\Exceptions\RouteCacheException;
@@ -36,7 +35,8 @@ use Throwable;
  *   so the app must run its route file to make those calls again;
  * - eager: the ordinals of the stored middleware and custom regex routes, which are built when the file is loaded
  *   because every dispatch tests them;
- * - names: the ordinal of each route name; with two routes of the same name, the first one;
+ * - names: the ordinal of each route name, keyed by name (a numeric name is an int key); with two routes of the
+ *   same name, the first one;
  * - duplicate: the first name two routes share, with their ordinals (see firstDuplicateName()), or null;
  * - index: the state of the route index (FilterRefineRouteIndex::exportCache());
  * - entries: one per respond() call, in registration order, with the keys method, path, namespace, source,
@@ -80,9 +80,19 @@ final class RouteCache implements LoggerAwareInterface
     private const array FILE_FORMAT = [self::FORMAT, FilterRefineRouteIndex::CACHE_FORMAT];
 
     /**
-     * The top-level keys a cache file must have, besides "format", which load() compares by value
+     * The top-level keys a cache file must have, besides "format", which load() compares by value, each with the
+     * types its value may have, as get_debug_type() names them
      */
-    private const array KEYS = ['count', 'closures', 'setup', 'eager', 'names', 'duplicate', 'index', 'entries'];
+    private const array KEYS = [
+        'count' => ['int' => true],
+        'closures' => ['bool' => true],
+        'setup' => ['bool' => true],
+        'eager' => ['array' => true],
+        'names' => ['array' => true],
+        'duplicate' => ['array' => true, 'null' => true],
+        'index' => ['array' => true],
+        'entries' => ['array' => true],
+    ];
 
     /**
      * One entry per recorded respond() call, keyed by the ordinal of its route
@@ -109,9 +119,10 @@ final class RouteCache implements LoggerAwareInterface
     private array $eager = [];
 
     /**
-     * The ordinal of each route name; with two routes of the same name, the first one
+     * The ordinal of each route name; with two routes of the same name, the first one. PHP stores a numeric
+     * name as an int key, which a lookup by the string still finds.
      *
-     * @var array<string, int>
+     * @var array<array-key, int>
      */
     private array $names = [];
 
@@ -159,14 +170,15 @@ final class RouteCache implements LoggerAwareInterface
 
     /**
      * Reads the cache file. Returns false when there is none the Router can use: the file is missing or not
-     * readable, it does not parse, it does not return an array, or the array has another format or lacks a
-     * top-level key. The entries are not checked one by one: loading must stay cheap.
+     * readable, it throws or prints output, it does not return an array, or the array has another format, lacks
+     * a top-level key or holds a top-level value of the wrong type. An existing file that is not used is logged
+     * as a notice with the reason. The entries are not checked one by one: loading must stay cheap.
      *
      * is_file() runs before the include on purpose: with opcache.validate_timestamps=0, an include of a deleted
      * file still returns the script OPcache keeps, and the check is what makes "delete the cache file" work.
-     * The file is included from a static closure, so it cannot see this object, and under silently(): the PHP
-     * error of a file that cannot be read (or that was removed after the check) does not reach the app, and the
-     * include returns false.
+     * The file is included from a static closure, so it cannot see this object, under silently() and inside an
+     * output buffer: the PHP error of a file that cannot be read (or that was removed after the check) does not
+     * reach the app, and the include returns false; the text of a file that lacks "<?php" is not printed.
      *
      * A loaded cache records nothing and writes nothing: see RouteCachePhase::Loaded.
      *
@@ -174,26 +186,58 @@ final class RouteCache implements LoggerAwareInterface
      */
     public function load(): bool
     {
-        $file = $this->file;
-        if (!is_file($file)) {
+        if (!is_file($this->file)) {
             return false;
         }
+        $reason = $this->read();
+        if ($reason !== null) {
+            $this->log(LogLevel::NOTICE, 'Jagua route cache: {file} ignored: {reason}', ['reason' => $reason]);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Includes the cache file and takes its values: see load()
+     *
+     * @return string|null Why the file cannot be used, or null when it was loaded
+     */
+    private function read(): ?string
+    {
+        $file = $this->file;
+        // The try always sets both, as the catch returns; set here for the IDE, which cannot see past the finally
+        $data = $error = null;
+        ob_start();
         try {
             // A plain "include": include_once would return true on a second load()
-            [$data] = self::silently(static fn(): mixed => include $file); // NOSONAR php:S2003
-        } catch (CompileError) {
-            // ParseError is a CompileError
-            return false;
+            [$data, $error] = self::silently(static fn(): mixed => include $file); // NOSONAR php:S2003
+        } catch (Throwable $e) {
+            // A ParseError, or what the file throws
+            return self::describe($e);
+        } finally {
+            $output = ob_get_clean();
         }
-        if (!is_array($data) || ($data['format'] ?? null) !== self::FILE_FORMAT) {
-            return false;
+        if ($output !== '') {
+            return 'it prints output';
         }
-        foreach (self::KEYS as $key) {
+        if (!is_array($data)) {
+            return $error ?? 'it does not return an array';
+        }
+        if (($data['format'] ?? null) !== self::FILE_FORMAT) {
+            return 'it has another format';
+        }
+        foreach (self::KEYS as $key => $types) {
             if (!array_key_exists($key, $data)) {
-                return false;
+                return 'it lacks the key "' . $key . '"';
+            }
+            $type = get_debug_type($data[$key]);
+            if (!isset($types[$type])) {
+                return 'the key "' . $key . '" holds ' . $type;
             }
         }
-        /** @var array{closures: bool, setup: bool, eager: list<int>, names: array<string, int>,
+        /** @var array{closures: bool, setup: bool, eager: list<int>, names: array<array-key, int>,
          *            duplicate: array{0: string, 1: int, 2: int}|null, index: CacheState,
          *            entries: array<int, CacheEntry>} $data */
         $this->closures = $data['closures'];
@@ -205,7 +249,7 @@ final class RouteCache implements LoggerAwareInterface
         $this->entries = $data['entries'];
         $this->phase = RouteCachePhase::Loaded;
 
-        return true;
+        return null;
     }
 
     /**
@@ -566,9 +610,17 @@ final class RouteCache implements LoggerAwareInterface
         try {
             self::emit($this->logger ??= new ErrorLogLogger(), $level, $message, $context);
         } catch (Throwable $e) {
-            $context['error'] = get_debug_type($e) . ': ' . $e->getMessage();
+            $context['error'] = self::describe($e);
             self::emit(new ErrorLogLogger(), $level, $message . ' (the app logger threw: {error})', $context);
         }
+    }
+
+    /**
+     * The class and message of $e, for a log line
+     */
+    private static function describe(Throwable $e): string
+    {
+        return get_debug_type($e) . ': ' . $e->getMessage();
     }
 
     /**

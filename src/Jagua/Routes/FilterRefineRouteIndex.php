@@ -307,9 +307,9 @@ final class FilterRefineRouteIndex
      * No Route object is created here. When a search first returns a cached path, the index calls $build
      * with its ordinal to create the Route, and keeps it. The searches use the cached prefix groups at once.
      *
-     * The index keeps $build as long as it lives, so $build should capture only what it needs to create a
-     * route, not the whole cache. If $build throws, the exception leaves the method that called it
-     * (findPossibleRoutes(), routeAt() or allRoutes()); the routes created before it stay.
+     * The index keeps $build as long as it lives, with all it captures: $build must not hold the object that
+     * owns the index, or the two make a reference cycle. If $build throws, the exception leaves the method that
+     * called it (findPossibleRoutes(), routeAt() or allRoutes()); the routes created before it stay.
      *
      * @param CacheState $state
      * @param Closure(int): Route $build Creates the Route of the cached path at the given ordinal
