@@ -25,6 +25,7 @@ use Matecat\Jagua\Exceptions\InvalidCallableException;
 use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Exceptions\UnhandledException;
+use Matecat\Jagua\Log\ErrorLogLogger;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\Route;
@@ -37,6 +38,8 @@ use Closure;
 use InvalidArgumentException;
 use LogicException;
 use OutOfBoundsException;
+use Psr\Log\LoggerAwareInterface;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use SplQueue;
 use SplStack;
@@ -46,8 +49,11 @@ use Throwable;
  * Router
  *
  * Main router class
+ *
+ * It takes a PSR-3 logger (setLogger()) for what it reports without throwing, such as a route cache file it
+ * cannot write. Without one, it writes those lines with error_log().
  */
-class Router
+class Router implements LoggerAwareInterface
 {
 
     /**
@@ -207,13 +213,18 @@ class Router
     private RouteCacheState $routeCacheState = RouteCacheState::Off;
 
     /**
-     * The cache being recorded: set by useRouteCache() in record mode, and back to null once the first
-     * match() has tried to write the file, whether the write worked or not
+     * The cache being recorded: set by useRouteCache() in record mode
      *
      * respond() records each route in it. The setup calls (onError(), onHttpError(), afterDispatch(),
      * setLazyCallbackFactory()) mark it, because a route file skipped by a later request would not make them.
+     * The first match() closes it, which writes the file; a respond() after that removes the file.
      */
     private ?RouteCache $routeCache = null;
+
+    /**
+     * The logger of setLogger(); null until one is given or needed, then an ErrorLogLogger
+     */
+    private ?LoggerInterface $logger = null;
 
     /**
      * Builds and calls the lazy callbacks: [SomeClass::class, 'method'] route callbacks
@@ -296,7 +307,7 @@ class Router
             throw new LogicException('useRouteCache() must be called before the first respond()');
         }
 
-        $this->routeCache = new RouteCache($file);
+        $this->routeCache = new RouteCache($file, fn(): LoggerInterface => $this->logger());
         $this->routeCacheState = RouteCacheState::Record;
 
         return false;
@@ -314,6 +325,43 @@ class Router
     public function routeCacheState(): RouteCacheState
     {
         return $this->routeCacheState;
+    }
+
+    /**
+     * Remove a route cache file, and drop it from OPcache: the next request records the routes again
+     *
+     * OPcache memory belongs to the PHP-FPM pool: from the CLI this drops only the CLI's own copy. Call it from
+     * a request served by the pool, or reload PHP-FPM. A missing file raises no PHP error.
+     *
+     * @param string $file The cache file given to useRouteCache()
+     */
+    public static function clearRouteCache(string $file): void
+    {
+        RouteCache::delete($file);
+    }
+
+    /**
+     * Give the Router a PSR-3 logger, for what it reports without throwing
+     *
+     * The route cache logs a warning when it cannot write its file or skips the write (a respond() threw while
+     * recording), and a notice when it removes the file (a route registered after the first match()). Without a
+     * logger these lines go to error_log(). It can be called at any time: each line goes to the logger set then.
+     *
+     * @param LoggerInterface $logger The logger of the app
+     */
+    public function setLogger(LoggerInterface $logger): void
+    {
+        $this->logger = $logger;
+    }
+
+    /**
+     * The logger of setLogger(), or the ErrorLogLogger when none was given
+     *
+     * @return LoggerInterface
+     */
+    private function logger(): LoggerInterface
+    {
+        return $this->logger ??= new ErrorLogLogger();
     }
 
     /**
@@ -419,6 +467,7 @@ class Router
      *
      * @throws InvalidCallableException
      * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function respond(
         HttpMethod|string|array|null $method = null,
@@ -426,36 +475,43 @@ class Router
         callable|array|null $callback = null,
         ?string $name = null
     ): void {
-        $closure = $this->wrapCallback($callback);
+        try {
+            $closure = $this->wrapCallback($callback);
 
-        // The route factory takes method names: turn enum cases into their values (the uppercase
-        // names) here, so a custom AbstractRouteFactory keeps its string signature.
-        if ($method instanceof HttpMethod) {
-            $method = $method->value;
-        } elseif (is_array($method)) {
-            $names = [];
-            foreach ($method as $m) {
-                $names[] = $m instanceof HttpMethod ? $m->value : $m;
+            // The route factory takes method names: turn enum cases into their values (the uppercase
+            // names) here, so a custom AbstractRouteFactory keeps its string signature.
+            if ($method instanceof HttpMethod) {
+                $method = $method->value;
+            } elseif (is_array($method)) {
+                $names = [];
+                foreach ($method as $m) {
+                    $names[] = $m instanceof HttpMethod ? $m->value : $m;
+                }
+                $method = $names;
             }
-            $method = $names;
+            $path ??= Route::STAR_PATH;
+
+            $route = $this->routeFactory->build($closure, $path, $method, $name);
+            $this->pendingRoutes[] = $route;
+
+            $ordinal = $this->routeIndex->addRoute($route);
+            // Record mode only: the null-safe call skips its args, sourceOf() included, when no cache is
+            // recorded. The cache stores the callback as the app gave it, not the Closure.
+            $this->routeCache?->record(
+                $ordinal,
+                $method,
+                $path,
+                $this->routeFactory->getNamespace(),
+                RouteCache::sourceOf($callback),
+                $name,
+                $route
+            );
+        } catch (Throwable $e) {
+            // A respond() that threw (the app may catch it and go on) leaves the recorded table partial.
+            // A catch, not a finally: a try costs nothing when nothing is thrown.
+            $this->routeCache?->markFailed();
+            throw $e;
         }
-        $path ??= Route::STAR_PATH;
-
-        $route = $this->routeFactory->build($closure, $path, $method, $name);
-        $this->pendingRoutes[] = $route;
-
-        $ordinal = $this->routeIndex->addRoute($route);
-        // Record mode only: the null-safe call skips its args, sourceOf() included, when no cache is recorded.
-        // The cache stores the callback as the app gave it, not the Closure.
-        $this->routeCache?->record(
-            $ordinal,
-            $method,
-            $path,
-            $this->routeFactory->getNamespace(),
-            RouteCache::sourceOf($callback),
-            $name,
-            $route
-        );
     }
 
     /**
@@ -621,14 +677,8 @@ class Router
      */
     public function match(string $uri, string $method): MatchResult
     {
-        // Record mode: registration is over at the first match(), so the route table is complete. Write it once:
-        // the handle is cleared first, so a write that throws (a warning turned into an exception) is not
-        // tried again on every match()
-        if ($this->routeCache !== null) {
-            $cache = $this->routeCache;
-            $this->routeCache = null;
-            $cache->write($this->routeIndex->exportCache());
-        }
+        // Record mode: registration is over at the first match(), so the route table is complete: write it once
+        $this->routeCache?->close($this->routeIndex);
 
         // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
         // it can truncate the value in C-based sinks (file system, some DB drivers).

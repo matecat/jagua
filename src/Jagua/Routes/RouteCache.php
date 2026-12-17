@@ -11,9 +11,12 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua\Routes;
 
+use Closure;
 use CompileError;
 use InvalidArgumentException;
 use Matecat\Jagua\Callback\CallableResolver;
+use Matecat\Jagua\Log\ErrorLogLogger;
+use Psr\Log\LoggerInterface;
 
 /**
  * The route cache file: what Router::useRouteCache() writes on the first match() and loads on the next requests
@@ -105,15 +108,40 @@ final class RouteCache
     private array $names = [];
 
     /**
+     * The phases of a recorded cache: it records until the first match() closes it, which writes the file
+     * (WRITTEN) or does not (CLOSED). A respond() that threw while recording (FAILED) leaves the table partial,
+     * so closing it writes nothing. A route recorded once WRITTEN removes the file, which lacks it.
+     */
+    private const int RECORDING = 0;
+    private const int FAILED = 1;
+    private const int WRITTEN = 2;
+    private const int CLOSED = 3;
+
+    /**
+     * One of the phase constants
+     */
+    private int $phase = self::RECORDING;
+
+    /**
+     * Gives the logger for the write warnings and the removal notice, read when a line is logged
+     *
+     * @var Closure(): LoggerInterface
+     */
+    private readonly Closure $logger;
+
+    /**
      * @param string $file The absolute path of the cache file: "/..." or, on Windows, "C:\..." or "C:/..."
+     * @param (Closure(): LoggerInterface)|null $logger Gives the logger when a line is logged (Router::setLogger()
+     *                                                 may come later); null for an ErrorLogLogger
      *
      * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
      */
-    public function __construct(private readonly string $file)
+    public function __construct(private readonly string $file, ?Closure $logger = null)
     {
         if (str_contains($file, "\0") || preg_match('~^(/|[A-Za-z]:[\\\\/])~', $file) !== 1) {
             throw new InvalidArgumentException('The route cache file must be an absolute path with no NUL byte');
         }
+        $this->logger = $logger ?? static fn(): LoggerInterface => new ErrorLogLogger();
     }
 
     /**
@@ -170,6 +198,9 @@ final class RouteCache
     /**
      * Records one respond() call and the Route it built
      *
+     * Only while recording: a route recorded once the first match() wrote the file removes the file, which
+     * lacks it.
+     *
      * @param int $ordinal The ordinal the route index gave the route
      * @param string|array<string>|null $method The method or methods given to respond(), as names
      * @param string $path The path given to respond(), "*" when it was null
@@ -187,6 +218,13 @@ final class RouteCache
         ?string $name,
         Route $route
     ): void {
+        if ($this->phase !== self::RECORDING) {
+            if ($this->phase === self::WRITTEN) {
+                $this->discard();
+            }
+
+            return;
+        }
         $builtName = $route->getName();
         $this->entries[$ordinal] = [
             self::ENTRY_METHOD => $method,
@@ -217,15 +255,180 @@ final class RouteCache
     }
 
     /**
+     * Records that a respond() threw while recording (the app may have caught it): the table may lack a route,
+     * so close() writes nothing
+     */
+    public function markFailed(): void
+    {
+        if ($this->phase === self::RECORDING) {
+            $this->phase = self::FAILED;
+        }
+    }
+
+    /**
+     * Ends the record at the first match(): registration is over, so the route table is complete. It writes the
+     * file once; later calls do nothing.
+     *
+     * After a markFailed() it writes nothing and logs a warning that says why.
+     *
+     * @param FilterRefineRouteIndex $index The route index the routes were recorded in
+     */
+    public function close(FilterRefineRouteIndex $index): void
+    {
+        if ($this->phase === self::RECORDING) {
+            $this->phase = self::CLOSED;
+            if ($this->write($index->exportCache())) {
+                $this->phase = self::WRITTEN;
+            }
+        } elseif ($this->phase === self::FAILED) {
+            $this->phase = self::CLOSED;
+            ($this->logger)()->warning(
+                'Jagua route cache: {file} not written: a respond() threw while the routes were recorded',
+                ['file' => $this->file]
+            );
+        }
+    }
+
+    /**
      * Writes the cache file
+     *
+     * The data goes to a temp file in the same directory, made by tempnam() (an unpredictable name, created
+     * exclusively), which is renamed onto the file: a concurrent request never reads a half-written file. Then
+     * OPcache drops the old copy of the file it may hold.
+     *
+     * A write that fails (the directory is missing or not writable, the disk is full) removes the temp file,
+     * logs a warning with the path and the reason, and returns false: it never throws and never raises a PHP
+     * error, so an app error handler that turns warnings into exceptions does not turn a cache problem into a
+     * 500.
      *
      * @param CacheState $indexState The state of the route index: FilterRefineRouteIndex::exportCache()
      *
      * @return bool Whether the file was written
      */
-    public function write(array $indexState): bool
+    private function write(array $indexState): bool
     {
-        $data = [
+        $file = $this->file;
+        $code = '<?php return ' . var_export($this->data($indexState), true) . ";\n";
+        [$written, $error] = self::silently(static fn(): bool => self::replaceFile($file, $code));
+        if (!$written) {
+            ($this->logger)()->warning(
+                'Jagua route cache: cannot write {file}: {reason}',
+                ['file' => $file, 'reason' => $error ?? 'unknown reason']
+            );
+
+            return false;
+        }
+        self::invalidate($file);
+
+        return true;
+    }
+
+    /**
+     * Replaces a file with the given content through a temp file in its directory and a rename
+     *
+     * Call it under silently(): each file call may raise a PHP error.
+     *
+     * @param string $file The file to replace
+     * @param string $code The new content
+     *
+     * @return bool Whether the file was replaced; the temp file is removed when not
+     */
+    private static function replaceFile(string $file, string $code): bool
+    {
+        $dir = dirname($file);
+        $tmp = tempnam($dir, 'jagua');
+        if ($tmp === false) {
+            return false;
+        }
+        // tempnam() makes the file in the system temp dir, with a notice, when $dir is missing or not writable:
+        // a rename from there would not be atomic
+        $replaced = dirname($tmp) === realpath($dir)
+            && file_put_contents($tmp, $code) === strlen($code)
+            && chmod($tmp, 0644 & ~umask())
+            && rename($tmp, $file);
+        if (!$replaced) {
+            unlink($tmp);
+        }
+
+        return $replaced;
+    }
+
+    /**
+     * Removes the written file, which lacks a route registered after the first match()
+     */
+    private function discard(): void
+    {
+        $this->phase = self::CLOSED;
+        self::delete($this->file);
+        ($this->logger)()->notice(
+            'Jagua route cache: {file} removed: a route was registered after the first match()',
+            ['file' => $this->file]
+        );
+    }
+
+    /**
+     * Removes a cache file, and drops it from OPcache, with no PHP error when it is missing
+     *
+     * @param string $file The cache file
+     */
+    public static function delete(string $file): void
+    {
+        self::silently(static fn(): bool => unlink($file));
+        self::invalidate($file);
+    }
+
+    /**
+     * Drops a file from OPcache, so that the next include reads it again from disk
+     *
+     * OPcache memory belongs to the PHP-FPM pool: from the CLI this drops only the CLI's own copy.
+     *
+     * @param string $file The cache file
+     */
+    private static function invalidate(string $file): void
+    {
+        if (function_exists('opcache_invalidate')) {
+            // It warns when opcache.restrict_api keeps this script out
+            self::silently(static fn(): bool => opcache_invalidate($file, true));
+        }
+    }
+
+    /**
+     * Calls $call with PHP errors kept from the app: "@" is not enough, because an app error handler that throws
+     * is called under "@" too
+     *
+     * @template T
+     *
+     * @param Closure(): T $call
+     *
+     * @return array{T, string|null} What $call returned, and the message of the first PHP error it raised
+     */
+    private static function silently(Closure $call): array
+    {
+        $error = null;
+        set_error_handler(static function (int $level, string $message) use (&$error): bool {
+            $error ??= $message;
+
+            return true;
+        });
+        try {
+            $result = $call();
+        } finally {
+            restore_error_handler();
+        }
+
+        return [$result, $error];
+    }
+
+    /**
+     * The array the cache file returns: see the class docblock
+     *
+     * @param CacheState $indexState The state of the route index
+     *
+     * @return array<string, mixed>
+     */
+    private function data(array $indexState): array
+    {
+        return [
             'format' => self::FILE_FORMAT,
             'count' => count($this->entries),
             'closures' => $this->closures,
@@ -235,7 +438,5 @@ final class RouteCache
             'index' => $indexState,
             'entries' => $this->entries,
         ];
-
-        return file_put_contents($this->file, '<?php return ' . var_export($data, true) . ";\n") !== false;
     }
 }

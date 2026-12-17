@@ -16,6 +16,7 @@ use ErrorException;
 use InvalidArgumentException;
 use LogicException;
 use Matecat\Jagua\Exceptions\HttpException;
+use Matecat\Jagua\Exceptions\InvalidCallableException;
 use Matecat\Jagua\HttpMethod;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
@@ -24,9 +25,12 @@ use Matecat\Jagua\Routes\RouteCache;
 use Matecat\Jagua\Routes\RouteCacheState;
 use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Tests\Mocks\InvokableController;
+use Matecat\Jagua\Tests\Mocks\RecordingLogger;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerAwareInterface;
+use Psr\Log\LogLevel;
 use Throwable;
 
 /**
@@ -55,7 +59,9 @@ class RouteCacheTest extends TestCase
         // scandir(), not glob() with GLOB_BRACE: musl builds (Alpine) do not define GLOB_BRACE
         foreach (array_diff(scandir($this->dir) ?: [], ['.', '..']) as $name) {
             $path = $this->dir . '/' . $name;
-            if (is_file($path)) {
+            if (is_dir($path)) {
+                rmdir($path);
+            } elseif (is_file($path)) {
                 chmod($path, 0600);
                 unlink($path);
             }
@@ -197,12 +203,18 @@ class RouteCacheTest extends TestCase
     /**
      * @throws Throwable
      */
-    public function testWriteSaysTheFileWasWritten(): void
+    public function testCloseWritesTheFileOnce(): void
     {
-        $cache = new RouteCache($this->file);
+        $logger = new RecordingLogger();
+        $cache = new RouteCache($this->file, static fn(): RecordingLogger => $logger);
 
-        $this->assertTrue($cache->write((new FilterRefineRouteIndex())->exportCache()));
+        $cache->close(new FilterRefineRouteIndex());
         $this->assertSame(0, $this->cached()['count']);
+        unlink($this->file);
+        $cache->close(new FilterRefineRouteIndex());
+
+        $this->assertFileDoesNotExist($this->file);
+        $this->assertSame([], $logger->records);
     }
 
     public function testSourceOfClassifiesCallbacks(): void
@@ -324,52 +336,43 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * A failed write is tried once: an error handler that turns the warning into an exception fails the first
-     * match() only, and the next match() routes as usual
+     * A failed write raises no PHP error: an app error handler that turns warnings into exceptions does not
+     * turn a cache problem into a 500
      *
      * @throws Throwable
      */
-    public function testAFailedWriteThatThrowsIsNotRetried(): void
+    public function testUnwritableDirectoryWithAThrowingErrorHandlerStillMatches(): void
     {
-        $router = new Router();
-        $router->useRouteCache($this->dir . '/missing/routes.php');
-        $router->respond('GET', '/a', [UserController::class, 'show']);
-
-        set_error_handler(static function (int $level, string $message): never {
-            throw new ErrorException($message, 0, $level);
+        $this->logToFile();
+        $this->underThrowingErrorHandler(function (): void {
+            $router = new Router();
+            $router->useRouteCache($this->dir . '/missing-dir/routes.php');
+            $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+            $this->assertCount(1, $router->match('/users/1', 'GET')->routes);
+            $this->assertCount(1, $router->match('/users/1', 'GET')->routes);
         });
-        $thrown = null;
-        try {
-            try {
-                // The first match() writes, and the write fails
-                $router->match('/a', 'GET');
-            } catch (Throwable $e) {
-                $thrown = $e;
-            }
-            $this->assertInstanceOf(ErrorException::class, $thrown);
-            $this->assertCount(1, $router->match('/a', 'GET')->routes);
-        } finally {
-            restore_error_handler();
-        }
+        $this->assertDirectoryDoesNotExist($this->dir . '/missing-dir');
     }
 
     /**
-     * A failed write leaves no file, and the next match() does not try again
+     * A failed write calls no error handler, and the next match() does not try again: one log line
      *
      * @throws Throwable
      */
     public function testAFailedWriteIsNotRetried(): void
     {
+        $this->logToFile();
         $router = new Router();
         $router->useRouteCache($this->dir . '/missing/routes.php');
         $router->respond('GET', '/a', [UserController::class, 'show']);
 
-        $warnings = 0;
-        set_error_handler(static function () use (&$warnings): bool {
-            $warnings++;
+        $errors = 0;
+        set_error_handler(static function () use (&$errors): bool {
+            $errors++;
 
             return true;
         });
+        error_clear_last();
         try {
             $router->match('/a', 'GET');
             $router->match('/a', 'GET');
@@ -377,8 +380,240 @@ class RouteCacheTest extends TestCase
             restore_error_handler();
         }
 
-        $this->assertSame(1, $warnings);
-        $this->assertDirectoryDoesNotExist($this->dir . '/missing');
+        $this->assertSame(0, $errors);
+        $this->assertNull(error_get_last());
+        $this->assertCount(1, $this->logLines());
+    }
+
+    /**
+     * An unreadable cache file is not loaded, and the write replaces it, with no PHP error
+     *
+     * @throws Throwable
+     */
+    public function testUnreadableCacheFileWithAThrowingErrorHandlerRecords(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root reads any file');
+        }
+        $this->record();
+        chmod($this->file, 0000);
+
+        $this->underThrowingErrorHandler(function (): void {
+            $router = new Router();
+            $this->assertFalse($router->useRouteCache($this->file));
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+            $router->match('/a', 'GET');
+        });
+        $this->assertIsReadable($this->file);
+    }
+
+    /**
+     * tempnam() falls back to the system temp dir when the directory is missing: that temp file is removed
+     *
+     * @throws Throwable
+     */
+    public function testFailedWriteInAMissingDirectoryLeavesNoTempFile(): void
+    {
+        $this->logToFile();
+        // The temp files of the write, not the "jagua-route-cache-" test directories
+        $pattern = sys_get_temp_dir() . '/jagua[!-]*';
+        $before = glob($pattern) ?: [];
+
+        $router = new Router();
+        $router->useRouteCache($this->dir . '/missing/routes.php');
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        $this->assertSame($before, glob($pattern) ?: []);
+    }
+
+    /**
+     * A write that fails after the temp file is made (here the rename, onto a directory) removes the temp file
+     *
+     * @throws Throwable
+     */
+    public function testFailedWriteLeavesNoTempFile(): void
+    {
+        $this->logToFile();
+        mkdir($this->file);
+
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        $this->assertSame([], glob($this->dir . '/jagua*'));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testFailedWriteLogsThePathAndReason(): void
+    {
+        $this->logToFile();
+        mkdir($this->file);
+
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        $lines = $this->logLines();
+        $this->assertCount(1, $lines);
+        $this->assertStringContainsString('Jagua route cache: cannot write ' . $this->file . ': rename(', $lines[0]);
+    }
+
+    /**
+     * @return array<string, array{int, int}>
+     */
+    public static function umasks(): array
+    {
+        return [
+            'no umask: not world writable' => [0, 0644],
+            'group write and other off' => [0027, 0640],
+            'owner only' => [0077, 0600],
+        ];
+    }
+
+    /**
+     * The file gets 0644 minus the umask, not the 0600 of tempnam() nor a world writable mode
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('umasks')]
+    public function testCacheFileIsNotWorldWritable(int $umask, int $mode): void
+    {
+        $old = umask($umask);
+        try {
+            $this->record();
+        } finally {
+            umask($old);
+        }
+
+        $this->assertSame($mode, fileperms($this->file) & 0777);
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testRouterTakesAPsr3Logger(): void
+    {
+        $this->assertInstanceOf(LoggerAwareInterface::class, new Router());
+    }
+
+    /**
+     * A logger given with setLogger(), even after useRouteCache(), gets the record instead of error_log()
+     *
+     * @throws Throwable
+     */
+    public function testLoggerGetsTheFailedWrite(): void
+    {
+        $this->logToFile();
+        mkdir($this->file);
+        $logger = new RecordingLogger();
+
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->setLogger($logger);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+        // No file was written, so there is none to remove: no second record
+        $router->respond('GET', '/b', [UserController::class, 'show']);
+
+        $this->assertSame([], $this->logLines());
+        $this->assertCount(1, $logger->records);
+        [$record] = $logger->records;
+        $this->assertSame(LogLevel::WARNING, $record['level']);
+        $this->assertSame('Jagua route cache: cannot write {file}: {reason}', $record['message']);
+        $this->assertSame($this->file, $record['context']['file']);
+        $this->assertIsString($record['context']['reason']);
+        $this->assertStringStartsWith('rename(', $record['context']['reason']);
+    }
+
+    /**
+     * A respond() that threw while recording (the app caught it) leaves a partial table: no write, one warning
+     *
+     * @throws Throwable
+     */
+    public function testLoggerGetsTheSkippedWrite(): void
+    {
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        try {
+            $router->respond('GET', '/b');
+        } catch (InvalidCallableException) {
+            // The app goes on without the route
+        }
+        $router->match('/a', 'GET');
+        // No file was written, so there is none to remove: no second record
+        $router->respond('GET', '/b', [UserController::class, 'show']);
+
+        $this->assertFileDoesNotExist($this->file);
+        $this->assertSame(
+            [[
+                'level' => LogLevel::WARNING,
+                'message' => 'Jagua route cache: {file} not written: a respond() threw while the routes were recorded',
+                'context' => ['file' => $this->file],
+            ]],
+            $logger->records
+        );
+    }
+
+    /**
+     * The file written by the first match() lacks a route registered after it: the file is removed, once
+     *
+     * @throws Throwable
+     */
+    public function testLoggerGetsTheRemovedFile(): void
+    {
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+        $this->assertFileExists($this->file);
+
+        $router->respond('GET', '/b', [UserController::class, 'show']);
+        $this->assertFileDoesNotExist($this->file);
+        $router->respond('GET', '/c', [UserController::class, 'show']);
+        $router->match('/b', 'GET');
+
+        $this->assertFileDoesNotExist($this->file);
+        $this->assertSame(
+            [[
+                'level' => LogLevel::NOTICE,
+                'message' => 'Jagua route cache: {file} removed: a route was registered after the first match()',
+                'context' => ['file' => $this->file],
+            ]],
+            $logger->records
+        );
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testClearRouteCacheRemovesTheFile(): void
+    {
+        $this->record();
+
+        Router::clearRouteCache($this->file);
+
+        $this->assertFileDoesNotExist($this->file);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testClearRouteCacheOfAMissingFileRaisesNoPhpError(): void
+    {
+        $this->underThrowingErrorHandler(function (): void {
+            Router::clearRouteCache($this->file);
+        });
+
+        $this->assertFileDoesNotExist($this->file);
     }
 
     /**
@@ -629,5 +864,46 @@ class RouteCacheTest extends TestCase
         $router->useRouteCache($this->file);
         $router->respond('GET', '/a', [UserController::class, 'show'], name: 'a');
         $router->match('/a', 'GET');
+    }
+
+    /**
+     * Sends error_log() to a file in the test directory, read by logLines()
+     *
+     * Call it in the test body: PHPUnit captures error_log() after setUp(), and restores the setting after the
+     * test.
+     */
+    private function logToFile(): void
+    {
+        ini_set('error_log', $this->dir . '/error.log');
+    }
+
+    /**
+     * The lines error_log() wrote since logToFile()
+     *
+     * @return list<string>
+     */
+    private function logLines(): array
+    {
+        $log = $this->dir . '/error.log';
+
+        return is_file($log) ? (file($log, FILE_IGNORE_NEW_LINES) ?: []) : [];
+    }
+
+    /**
+     * Runs $test under an error handler that turns every PHP error into an ErrorException, even under "@", as
+     * some apps do
+     *
+     * @param Closure(): void $test
+     */
+    private function underThrowingErrorHandler(Closure $test): void
+    {
+        set_error_handler(static function (int $level, string $message): never {
+            throw new ErrorException($message, 0, $level);
+        });
+        try {
+            $test();
+        } finally {
+            restore_error_handler();
+        }
     }
 }
