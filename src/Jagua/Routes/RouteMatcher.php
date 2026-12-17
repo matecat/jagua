@@ -17,7 +17,7 @@ use RuntimeException;
 /**
  * Finds the routes that match a URI, for Router::match() (which Router::dispatch() calls)
  *
- * addRoute() puts a route in the route index. match() keeps the middleware whose path and method match,
+ * Router adds the routes to the route index. match() keeps the middleware whose path and method match,
  * asks the index for the routes whose path can match the URI, adds the custom-regex routes, and keeps
  * the routes whose path matches.
  *
@@ -33,18 +33,6 @@ final class RouteMatcher
      */
     public function __construct(private readonly FilterRefineRouteIndex $index)
     {
-    }
-
-    /**
-     * Add a route to the index, after the routes already there
-     *
-     * @param Route $route
-     *
-     * @return void
-     */
-    public function addRoute(Route $route): void
-    {
-        $this->index->addRoute($route);
     }
 
     /**

@@ -74,6 +74,8 @@ use Matecat\Jagua\Exceptions\InvalidRouteOrdinalException;
  * Middleware and custom-regex routes are not in the cache: the caller registers them again with
  * addRoute($route, $ordinal). So does a route the cache cannot build, such as a route with a closure
  * handler: its path is in the cache, and the live route goes back to that path's ordinal.
+ *
+ * @phpstan-type CacheState array{paths: array<int, string>, byPrefix: array<string, array<int, string>>, next: int}
  */
 final class FilterRefineRouteIndex
 {
@@ -195,10 +197,11 @@ final class FilterRefineRouteIndex
      *
      * @param int|null $ordinal The ordinal the route had when the cache was written; null for the next one
      *
+     * @return int The ordinal the route got
      * @throws InvalidRouteOrdinalException If the ordinal is out of range, already holds a Route object, or
      *                                      holds a cached path that is not the path of the route
      */
-    public function addRoute(Route $route, ?int $ordinal = null): void
+    public function addRoute(Route $route, ?int $ordinal = null): int
     {
         if ($ordinal === null) {
             $ordinal = $this->nextOrdinal++;
@@ -211,7 +214,7 @@ final class FilterRefineRouteIndex
             if (isset($this->paths[$ordinal])) {
                 $this->takeImportedPath($route, $ordinal);
 
-                return;
+                return $ordinal;
             }
             // The route may land before routes already in $filterable: allFilterable() must sort again.
             $this->filterableComplete = false;
@@ -223,12 +226,12 @@ final class FilterRefineRouteIndex
         if ($route->isMiddleware) {
             self::place($this->middleware, $ordinal, $route);
 
-            return;
+            return $ordinal;
         }
         if ($route->isCustomRegex) {
             self::place($this->regexRoutes, $ordinal, $route);
 
-            return;
+            return $ordinal;
         }
 
         $path = $route->namespace . $route->originalPath;
@@ -237,6 +240,8 @@ final class FilterRefineRouteIndex
         if ($this->pathsByPrefix !== null) {
             $this->group($ordinal, $path);
         }
+
+        return $ordinal;
     }
 
     /**
@@ -289,7 +294,7 @@ final class FilterRefineRouteIndex
      * paths grouped by literal prefix, and the next ordinal. Middleware and custom-regex routes are not in
      * it. Builds the prefix groups first if no search did.
      *
-     * @return array{paths: array<int, string>, byPrefix: array<string, array<int, string>>, next: int}
+     * @return CacheState
      */
     public function exportCache(): array
     {
@@ -306,7 +311,7 @@ final class FilterRefineRouteIndex
      * route, not the whole cache. If $build throws, the exception leaves the method that called it
      * (findPossibleRoutes(), routeAt() or allRoutes()); the routes created before it stay.
      *
-     * @param array{paths: array<int, string>, byPrefix: array<string, array<int, string>>, next: int} $state
+     * @param CacheState $state
      * @param Closure(int): Route $build Creates the Route of the cached path at the given ordinal
      *
      * @throws InvalidRouteOrdinalException If the index is not empty: a route was added or a cache was

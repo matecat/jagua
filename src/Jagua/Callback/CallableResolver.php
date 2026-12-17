@@ -27,6 +27,25 @@ use ReflectionMethod;
 final class CallableResolver
 {
     /**
+     * The class and the method of a lazy callback, [SomeClass::class, 'method'], or null for any other value
+     *
+     * Only the shape is checked: a full is_callable() would autoload the class. Router wraps the callback
+     * by it, and the route cache stores the callback by it, so the two always agree on what is lazy.
+     *
+     * @param mixed $callback
+     *
+     * @return array{string, string}|null
+     */
+    public static function lazyParts(mixed $callback): ?array
+    {
+        if (is_array($callback) && is_callable($callback, true) && is_string($callback[0])) {
+            return [$callback[0], $callback[1]];
+        }
+
+        return null;
+    }
+
+    /**
      * Runs a lazy callback: the default factory, used when Router::setLazyCallbackFactory() set none
      *
      * It calls a static method (or __callStatic()) statically, and builds the class with no

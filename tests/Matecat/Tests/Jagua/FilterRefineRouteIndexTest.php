@@ -491,6 +491,25 @@ final class FilterRefineRouteIndexTest extends TestCase
     }
 
     /**
+     * addRoute() returns the ordinal the route got: the next one, or the one given. The route cache
+     * records each route under it.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testAddRouteReturnsTheOrdinal(): void
+    {
+        $live = new FilterRefineRouteIndex();
+        $this->assertSame(0, $live->addRoute(new Route(fn() => null, '/a')));
+        $this->assertSame(1, $live->addRoute(new Route(fn() => null)));
+        $this->assertSame(2, $live->addRoute(new Route(fn() => null, '@^/x')));
+
+        $index = self::imported(['/a', '*', '/c', '*']);
+        $this->assertSame(1, $index->addRoute(new Route(fn() => null), 1));
+        $this->assertSame(2, $index->addRoute(new Route(fn() => null, '/c'), 2));
+        $this->assertSame(3, $index->addRoute(new Route(fn() => null, '/d'), 3));
+    }
+
+    /**
      * An imported index uses the cached prefix groups from its first search, so no search reads every
      * path: a path missing from the groups is never found.
      */
@@ -664,7 +683,7 @@ final class FilterRefineRouteIndexTest extends TestCase
     }
 
     /**
-     * @return array<string, array{Closure(FilterRefineRouteIndex): void}>
+     * @return array<string, array{Closure(FilterRefineRouteIndex): mixed}>
      */
     public static function indexesThatAreNotEmpty(): array
     {

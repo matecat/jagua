@@ -20,11 +20,14 @@ use Throwable;
  */
 class RouteMatcherTest extends TestCase
 {
+    private FilterRefineRouteIndex $index;
+
     private RouteMatcher $matcher;
 
     protected function setUp(): void
     {
-        $this->matcher = new RouteMatcher(new FilterRefineRouteIndex());
+        $this->index = new FilterRefineRouteIndex();
+        $this->matcher = new RouteMatcher($this->index);
     }
 
     /**
@@ -217,7 +220,7 @@ class RouteMatcherTest extends TestCase
     private function add(string $path, string|array|null $method, string $namespace = ''): Route
     {
         $route = (new RouteFactory($namespace))->build(static fn(): null => null, $path, $method);
-        $this->matcher->addRoute($route);
+        $this->index->addRoute($route);
 
         return $route;
     }

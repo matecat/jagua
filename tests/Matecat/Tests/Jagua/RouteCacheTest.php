@@ -1,0 +1,574 @@
+<?php
+/**
+ * Jagua - A fast & flexible router for PHP (formerly klein.php)
+ *
+ * @author      Domenico Lupinetti (Ostico <ostico@gmail.com>)
+ * @link        https://github.com/matecat/jagua
+ * @license     MIT
+ */
+
+declare(strict_types=1);
+
+namespace Matecat\Jagua\Tests;
+
+use Closure;
+use InvalidArgumentException;
+use LogicException;
+use Matecat\Jagua\Exceptions\HttpException;
+use Matecat\Jagua\HttpMethod;
+use Matecat\Jagua\Router;
+use Matecat\Jagua\Routes\FilterRefineRouteIndex;
+use Matecat\Jagua\Routes\Route;
+use Matecat\Jagua\Routes\RouteCache;
+use Matecat\Jagua\Routes\RouteCacheState;
+use Matecat\Jagua\Routes\RouteFactory;
+use Matecat\Jagua\Tests\Mocks\InvokableController;
+use Matecat\Jagua\Tests\Mocks\UserController;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Throwable;
+
+/**
+ * The route cache in record mode: Router::useRouteCache() with no valid cache file registers the routes as
+ * usual, and the first match() writes the cache file.
+ *
+ * Each test gets its own directory under sys_get_temp_dir(). Tests only: the README says to keep a real
+ * cache file out of the temp directory.
+ */
+class RouteCacheTest extends TestCase
+{
+    private string $dir;
+
+    private string $file;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->dir = sys_get_temp_dir() . '/jagua-route-cache-' . uniqid(more_entropy: true);
+        mkdir($this->dir, 0700);
+        $this->file = $this->dir . '/routes.php';
+    }
+
+    protected function tearDown(): void
+    {
+        // scandir(), not glob() with GLOB_BRACE: musl builds (Alpine) do not define GLOB_BRACE
+        foreach (array_diff(scandir($this->dir) ?: [], ['.', '..']) as $name) {
+            $path = $this->dir . '/' . $name;
+            if (is_file($path)) {
+                chmod($path, 0600);
+                unlink($path);
+            }
+        }
+        rmdir($this->dir);
+        parent::tearDown();
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testRecordModeWritesTheCacheOnTheFirstMatch(): void
+    {
+        $router = new Router();
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
+        $router->respond('GET', '/users/[i:id]', [UserController::class, 'show'], name: 'user');
+        $router->middleware(fn() => null);
+        $this->assertFileDoesNotExist($this->file);
+        $router->match('/users/1', 'GET');
+
+        $data = $this->cached();
+        $this->assertSame(
+            ['format', 'count', 'closures', 'setup', 'eager', 'names', 'index', 'entries'],
+            array_keys($data)
+        );
+        $this->assertSame([RouteCache::FORMAT, FilterRefineRouteIndex::CACHE_FORMAT], $data['format']);
+        $this->assertSame(2, $data['count']);
+        $this->assertTrue($data['closures']);
+        $this->assertFalse($data['setup']);
+        $this->assertSame([], $data['eager']);
+        $this->assertSame([['user', 0]], $data['names']);
+        $this->assertSame(
+            ['GET', '/users/[i:id]', '', [UserController::class, 'show'], 'user', '/users/[i:id]', 'user'],
+            $data['entries'][0]
+        );
+        $this->assertNull($data['entries'][1][RouteCache::ENTRY_SOURCE]);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function nulUris(): array
+    {
+        return ['raw' => ["/a\0"], 'encoded' => ['/a%00']];
+    }
+
+    /**
+     * The first match() writes the cache before it rejects a URI with a NUL byte: registration is over
+     * whatever the URI is, and a scanner probe as the first request must not leave the app without a cache
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('nulUris')]
+    public function testMatchWritesTheCacheBeforeTheNulCheck(string $uri): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+
+        try {
+            $router->match($uri, 'GET');
+            $this->fail('match() must reject a URI with a NUL byte');
+        } catch (HttpException $e) {
+            $this->assertSame(400, $e->getCode());
+        }
+        $this->assertSame(1, $this->cached()['count']);
+    }
+
+    /**
+     * The values show in logs and health checks: snake_case, not the lowercased case name
+     */
+    public function testRouteCacheStateValues(): void
+    {
+        $this->assertSame(
+            ['off', 'record', 'warm', 'replay_closures', 'replay_setup'],
+            array_map(fn(RouteCacheState $state) => $state->value, RouteCacheState::cases())
+        );
+    }
+
+    /**
+     * The index part of the file is what the index exports once every route is registered
+     *
+     * @throws Throwable
+     */
+    public function testTheFileHoldsTheIndexState(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+        $router->respond('GET', '/teams', [UserController::class, 'list']);
+        $router->match('/teams', 'GET');
+
+        $index = new FilterRefineRouteIndex();
+        $index->addRoute(new Route(fn() => null, '/users/[i:id]'));
+        $index->addRoute(new Route(fn() => null, '/teams'));
+
+        $data = $this->cached();
+        $this->assertSame($index->exportCache(), $data['index']);
+        $this->assertSame(2, $data['count']);
+        $this->assertFalse($data['closures']);
+    }
+
+    /**
+     * An entry keeps both what respond() got (method, path, namespace, source, name) and what the route
+     * factory built from it (the full path and the name of the Route): a custom factory may change them
+     *
+     * @throws Throwable
+     */
+    public function testAnEntryKeepsTheRespondArgsAndTheBuiltRoute(): void
+    {
+        $factory = new class extends RouteFactory {
+            public function build(
+                callable $callback,
+                ?string $path = Route::STAR_PATH,
+                string|array|null $method = null,
+                ?string $name = null
+            ): Route {
+                return parent::build($callback, '/v1' . $path, $method, $name === null ? null : 'v1.' . $name);
+            }
+        };
+        $router = new Router(routeFactory: $factory);
+        $router->useRouteCache($this->file);
+        $router->with('/ns', function (Router $router): void {
+            $router->respond([HttpMethod::GET, 'POST'], '/a', UserController::class . '::list', name: 'a');
+        });
+        $router->respond(callback: 'strlen');
+        $router->match('/ns/v1/a', 'GET');
+
+        $data = $this->cached();
+        $this->assertSame(
+            [['GET', 'POST'], '/a', '/ns', UserController::class . '::list', 'a', '/ns/v1/a', 'v1.a'],
+            $data['entries'][0]
+        );
+        $this->assertSame([null, '*', '', 'strlen', null, '/v1*', null], $data['entries'][1]);
+        $this->assertSame([['v1.a', 0]], $data['names']);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testWriteSaysTheFileWasWritten(): void
+    {
+        $cache = new RouteCache($this->file);
+
+        $this->assertTrue($cache->write((new FilterRefineRouteIndex())->exportCache()));
+        $this->assertSame(0, $this->cached()['count']);
+    }
+
+    public function testSourceOfClassifiesCallbacks(): void
+    {
+        $this->assertSame([UserController::class, 'show'], RouteCache::sourceOf([UserController::class, 'show']));
+        $this->assertSame('Foo::bar', RouteCache::sourceOf('Foo::bar'));
+        $this->assertSame('strlen', RouteCache::sourceOf('strlen'));
+        $this->assertNull(RouteCache::sourceOf(fn() => 1));
+        $this->assertNull(RouteCache::sourceOf([new UserController(), 'show']));
+        $this->assertNull(RouteCache::sourceOf(new InvokableController()));
+        $this->assertNull(RouteCache::sourceOf(null));
+        // The keys in another order: the source is a list, as respond() would compare it on a replay
+        $this->assertSame(
+            [UserController::class, 'show'],
+            RouteCache::sourceOf([1 => 'show', 0 => UserController::class])
+        );
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testNumericNameStaysAString(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show'], name: '123');
+        $router->match('/a', 'GET');
+
+        $data = $this->cached();
+        $this->assertSame([['123', 0]], $data['names']);
+    }
+
+    /**
+     * Cached middleware and custom regex routes are built when the cache is loaded: the file lists them.
+     * A closure route is never built from the cache, and a plain cached route is built on its first hit.
+     *
+     * @throws Throwable
+     */
+    public function testEagerListsCacheableMiddlewareAndRegex(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->middleware([UserController::class, 'list']);
+        $router->respond('GET', '@^/x', [UserController::class, 'show']);
+        $router->respond('GET', '/plain', [UserController::class, 'show']);
+        $router->middleware(fn() => null);
+        $router->respond('GET', '@^/y', fn() => null);
+        $router->match('/plain', 'GET');
+
+        $data = $this->cached();
+        $this->assertSame([0, 1], $data['eager']);
+    }
+
+    /**
+     * @return array<string, array{Closure(Router): mixed}>
+     */
+    public static function setupCalls(): array
+    {
+        return [
+            'onError' => [fn(Router $router) => $router->onError(fn() => null)],
+            'onHttpError' => [fn(Router $router) => $router->onHttpError(fn() => null)],
+            'afterDispatch' => [fn(Router $router) => $router->afterDispatch(fn() => null)],
+            'setLazyCallbackFactory' => [fn(Router $router) => $router->setLazyCallbackFactory(null)],
+        ];
+    }
+
+    /**
+     * A setup call made by the route file is lost when the route file is skipped: the file records it
+     *
+     * @param Closure(Router): mixed $call
+     * @throws Throwable
+     */
+    #[DataProvider('setupCalls')]
+    public function testSetupCallAfterUseRouteCacheSetsTheFlag(Closure $call): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $call($router);
+        $router->match('/a', 'GET');
+
+        $data = $this->cached();
+        $this->assertTrue($data['setup']);
+    }
+
+    /**
+     * @param Closure(Router): mixed $call
+     * @throws Throwable
+     */
+    #[DataProvider('setupCalls')]
+    public function testSetupCallBeforeUseRouteCacheIsNotRecorded(Closure $call): void
+    {
+        $router = new Router();
+        $call($router);
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        $data = $this->cached();
+        $this->assertFalse($data['setup']);
+    }
+
+    /**
+     * The cache is written once: a later match() writes nothing
+     *
+     * @throws Throwable
+     */
+    public function testTheCacheIsWrittenOnlyOnTheFirstMatch(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+        unlink($this->file);
+        $router->match('/a', 'GET');
+
+        $this->assertFileDoesNotExist($this->file);
+        $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testUseRouteCacheAfterRespondThrows(): void
+    {
+        $router = new Router();
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('useRouteCache() must be called before the first respond()');
+        $router->useRouteCache($this->file);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testUseRouteCacheTwiceThrows(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('useRouteCache() can be called only once');
+        $router->useRouteCache($this->dir . '/other.php');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function badPaths(): array
+    {
+        return [
+            'relative' => ['routes.php'],
+            'dot relative' => ['./routes.php'],
+            'empty' => [''],
+            'NUL byte' => ["/x\0y"],
+            'drive relative' => ['C:routes.php'],
+        ];
+    }
+
+    /**
+     * @throws Throwable
+     */
+    #[DataProvider('badPaths')]
+    public function testUseRouteCacheRejectsRelativeOrNulPath(string $file): void
+    {
+        $router = new Router();
+
+        $this->expectException(InvalidArgumentException::class);
+        $router->useRouteCache($file);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function windowsPaths(): array
+    {
+        return ['backslash' => ['C:\\cache\\routes.php'], 'slash' => ['c:/cache/routes.php']];
+    }
+
+    /**
+     * The drive form is accepted on every OS: PHP_OS_FAMILY is not "Windows" under Cygwin, which takes it too
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('windowsPaths')]
+    public function testUseRouteCacheTakesAWindowsAbsolutePath(string $file): void
+    {
+        $router = new Router();
+
+        $this->assertFalse($router->useRouteCache($file));
+        $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function corruptCacheFiles(): array
+    {
+        return [
+            'parse error' => ['<?php return ['],
+            // A CompileError that is not a ParseError
+            'compile error' => ['<?php abstract final class JaguaRouteCacheTestCompileError {} return [];'],
+            'not an array' => ["<?php return 'x';"],
+            'another format' => ["<?php return ['format' => [999, 1]];"],
+        ];
+    }
+
+    /**
+     * useRouteCache() does not load the file yet, so this test passes whatever the file holds; it starts to
+     * check the fallback once loading is wired (route cache plan, Task 5)
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('corruptCacheFiles')]
+    public function testCorruptCacheFileFallsBackToRecordMode(string $content): void
+    {
+        file_put_contents($this->file, $content);
+        $router = new Router();
+
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+
+        $data = $this->cached();
+        $this->assertSame([RouteCache::FORMAT, FilterRefineRouteIndex::CACHE_FORMAT], $data['format']);
+    }
+
+    /**
+     * Until loading is wired, a valid cache file is recorded again too, never half used
+     *
+     * @throws Throwable
+     */
+    public function testValidCacheFileIsRecordedAgainForNow(): void
+    {
+        $this->record();
+        $router = new Router();
+
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->respond('GET', '/b', [UserController::class, 'show']);
+        $router->match('/b', 'GET');
+
+        $this->assertSame(2, $this->cached()['count']);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testRouteCacheStateIsOffWithoutUseRouteCache(): void
+    {
+        $this->assertSame(RouteCacheState::Off, (new Router())->routeCacheState());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testLoadReturnsAValidCache(): void
+    {
+        $this->record();
+
+        $this->assertSame($this->cached(), (new RouteCache($this->file))->load());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testLoadRejectsAMissingFile(): void
+    {
+        $this->assertNull((new RouteCache($this->file))->load());
+        $this->assertNull((new RouteCache($this->dir))->load());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testLoadRejectsAnUnreadableFile(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            $this->markTestSkipped('root reads every file');
+        }
+        file_put_contents($this->file, '<?php return [];');
+        chmod($this->file, 0);
+
+        $this->assertNull((new RouteCache($this->file))->load());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    #[DataProvider('corruptCacheFiles')]
+    public function testLoadRejectsACorruptFile(string $content): void
+    {
+        file_put_contents($this->file, $content);
+
+        $this->assertNull((new RouteCache($this->file))->load());
+    }
+
+    /**
+     * The cache file runs outside the RouteCache object: it cannot see $this
+     *
+     * @throws Throwable
+     */
+    public function testLoadIncludesTheFileWithoutThis(): void
+    {
+        $this->record();
+        $data = $this->cached();
+        file_put_contents($this->file, '<?php return isset($this) ? null : ' . var_export($data, true) . ';');
+
+        $this->assertSame($data, (new RouteCache($this->file))->load());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function topLevelKeys(): array
+    {
+        $keys = [];
+        foreach (['format', 'count', 'closures', 'setup', 'eager', 'names', 'index', 'entries'] as $key) {
+            $keys[$key] = [$key];
+        }
+
+        return $keys;
+    }
+
+    /**
+     * @throws Throwable
+     */
+    #[DataProvider('topLevelKeys')]
+    public function testLoadRejectsAFileWithoutATopLevelKey(string $key): void
+    {
+        $this->record();
+        $data = $this->cached();
+        unset($data[$key]);
+        file_put_contents($this->file, '<?php return ' . var_export($data, true) . ';');
+
+        $this->assertNull((new RouteCache($this->file))->load());
+    }
+
+    /**
+     * The array the cache file returns
+     *
+     * @return array<mixed>
+     */
+    private function cached(): array
+    {
+        $data = include $this->file;
+        $this->assertIsArray($data);
+
+        return $data;
+    }
+
+    /**
+     * Records a cache file with one route
+     *
+     * @throws Throwable
+     */
+    private function record(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show'], name: 'a');
+        $router->match('/a', 'GET');
+    }
+}

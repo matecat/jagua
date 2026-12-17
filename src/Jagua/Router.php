@@ -28,11 +28,14 @@ use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\Route;
+use Matecat\Jagua\Routes\RouteCache;
+use Matecat\Jagua\Routes\RouteCacheState;
 use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Routes\RouteMatcher;
 use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Closure;
 use InvalidArgumentException;
+use LogicException;
 use OutOfBoundsException;
 use RuntimeException;
 use SplQueue;
@@ -189,9 +192,28 @@ class Router
     private mixed $app;
 
     /**
-     * Finds the routes that match the request, with the route index it owns
+     * The route index: every registered route, keyed by its ordinal (its position in registration order)
+     */
+    private FilterRefineRouteIndex $routeIndex;
+
+    /**
+     * Finds the routes that match the request, in the route index
      */
     private RouteMatcher $routeMatcher;
+
+    /**
+     * What the route cache does in this request: see useRouteCache()
+     */
+    private RouteCacheState $routeCacheState = RouteCacheState::Off;
+
+    /**
+     * The cache being recorded: set by useRouteCache() in record mode, and back to null once the first
+     * match() has tried to write the file, whether the write worked or not
+     *
+     * respond() records each route in it. The setup calls (onError(), onHttpError(), afterDispatch(),
+     * setLazyCallbackFactory()) mark it, because a route file skipped by a later request would not make them.
+     */
+    private ?RouteCache $routeCache = null;
 
     /**
      * Builds and calls the lazy callbacks: [SomeClass::class, 'method'] route callbacks
@@ -238,7 +260,60 @@ class Router
         $this->httpErrorCallbacks = new SplStack();
         $this->afterFilterCallbacks = new SplQueue();
 
-        $this->routeMatcher = new RouteMatcher($routeIndex ?: new FilterRefineRouteIndex());
+        $this->routeIndex = $routeIndex ?: new FilterRefineRouteIndex();
+        $this->routeMatcher = new RouteMatcher($this->routeIndex);
+    }
+
+    /**
+     * Use a route cache file, so that a request can skip building the routes
+     *
+     * Call it before the first respond(). When the cache file is missing or cannot be used, the Router enters
+     * record mode: the routes are registered as usual, and the first match() (so the first dispatch()) writes
+     * the file. It returns whether the app can skip its route file.
+     *
+     * <code>
+     * $router = new Router();
+     * if (!$router->useRouteCache('/var/cache/app/jagua-routes-' . BUILD_ID . '.php')) {
+     *     require __DIR__ . '/routes.php';
+     * }
+     * $router->dispatch();
+     * </code>
+     *
+     * For now it always records: loading a cache file comes later.
+     *
+     * @param string $file The absolute path of the cache file, in a directory only the app user can write
+     *
+     * @return bool Whether the cache holds every route, so the app can skip its route file
+     * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
+     * @throws LogicException When a route is already registered, or the method was already called
+     */
+    public function useRouteCache(string $file): bool
+    {
+        if ($this->routeCacheState !== RouteCacheState::Off) {
+            throw new LogicException('useRouteCache() can be called only once');
+        }
+        if (!$this->routeIndex->isEmpty()) {
+            throw new LogicException('useRouteCache() must be called before the first respond()');
+        }
+
+        $this->routeCache = new RouteCache($file);
+        $this->routeCacheState = RouteCacheState::Record;
+
+        return false;
+    }
+
+    /**
+     * What the route cache does in this request
+     *
+     * Off without useRouteCache(); Record when this request registers the routes and its first match() writes
+     * the cache file (the state stays Record after the write). It shows, for example in a health check, a route
+     * file that runs on every request although a cache is in use.
+     *
+     * @return RouteCacheState
+     */
+    public function routeCacheState(): RouteCacheState
+    {
+        return $this->routeCacheState;
     }
 
     /**
@@ -351,25 +426,7 @@ class Router
         callable|array|null $callback = null,
         ?string $name = null
     ): void {
-        if (is_array($callback) && is_callable($callback, true) && is_string($callback[0])) {
-            // A lazy callback. Only the shape is checked: a full is_callable() would autoload the class
-            [$class, $classMethod] = $callback;
-            $callback = function (mixed ...$args) use ($class, $classMethod): mixed {
-                // The Router that runs the route (the fifth callback arg) picks the factory; a direct
-                // call without it uses this one
-                $router = ($args[4] ?? null) instanceof self ? $args[4] : $this;
-
-                $factory = $router->lazyCallbackFactory;
-
-                return $factory !== null
-                    ? $factory($class, $classMethod, $args)
-                    : CallableResolver::callLazy($class, $classMethod, $args);
-            };
-        } elseif (is_callable($callback)) {
-            $callback = CallableResolver::closureOrThrow($callback, 'route callback');
-        } else {
-            throw new InvalidCallableException(gettype($callback));
-        }
+        $closure = $this->wrapCallback($callback);
 
         // The route factory takes method names: turn enum cases into their values (the uppercase
         // names) here, so a custom AbstractRouteFactory keeps its string signature.
@@ -382,11 +439,60 @@ class Router
             }
             $method = $names;
         }
+        $path ??= Route::STAR_PATH;
 
-        $route = $this->routeFactory->build($callback, $path ?? Route::STAR_PATH, $method, $name);
+        $route = $this->routeFactory->build($closure, $path, $method, $name);
         $this->pendingRoutes[] = $route;
 
-        $this->routeMatcher->addRoute($route);
+        $ordinal = $this->routeIndex->addRoute($route);
+        // Record mode only: the null-safe call skips its args, sourceOf() included, when no cache is recorded.
+        // The cache stores the callback as the app gave it, not the Closure.
+        $this->routeCache?->record(
+            $ordinal,
+            $method,
+            $path,
+            $this->routeFactory->getNamespace(),
+            RouteCache::sourceOf($callback),
+            $name,
+            $route
+        );
+    }
+
+    /**
+     * Turns a route callback into the Closure a Route runs
+     *
+     * A lazy callback, [SomeClass::class, 'method'], becomes a Closure that loads and builds the class only
+     * when the route runs; any other callable becomes a Closure as it is.
+     *
+     * @param callable|array<mixed>|null $callback The callback given to respond()
+     *
+     * @return Closure
+     * @throws InvalidCallableException When the callback is not callable, or is a method that is not public
+     *                                  and no __call() or __callStatic() takes the call
+     */
+    private function wrapCallback(callable|array|null $callback): Closure
+    {
+        $lazy = CallableResolver::lazyParts($callback);
+        if ($lazy !== null) {
+            [$class, $classMethod] = $lazy;
+
+            return function (mixed ...$args) use ($class, $classMethod): mixed {
+                // The Router that runs the route (the fifth callback arg) picks the factory; a direct
+                // call without it uses this one
+                $router = ($args[4] ?? null) instanceof self ? $args[4] : $this;
+
+                $factory = $router->lazyCallbackFactory;
+
+                return $factory !== null
+                    ? $factory($class, $classMethod, $args)
+                    : CallableResolver::callLazy($class, $classMethod, $args);
+            };
+        }
+        if (is_callable($callback)) {
+            return CallableResolver::closureOrThrow($callback, 'route callback');
+        }
+
+        throw new InvalidCallableException(gettype($callback));
     }
 
     /**
@@ -433,6 +539,7 @@ class Router
      */
     public function setLazyCallbackFactory(?callable $factory): static
     {
+        $this->routeCache?->markSetup();
         if ($factory === null) {
             $this->lazyCallbackFactory = null;
 
@@ -498,6 +605,9 @@ class Router
      * dispatch() calls it: it runs every middleware of the result, then the first route that has
      * params. See MatchResult.
      *
+     * In record mode (see useRouteCache()) the first call writes the route cache file, before any check of
+     * the URI: registration is over once a request is matched.
+     *
      * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 middleware must find the
      * route of a ServerRequestInterface without dispatch(), which runs Jagua's own Request and Response.
      *
@@ -511,6 +621,12 @@ class Router
      */
     public function match(string $uri, string $method): MatchResult
     {
+        // Record mode: registration is over at the first match(), so the route table is complete. Write it once
+        if ($this->routeCache !== null) {
+            $this->routeCache->write($this->routeIndex->exportCache());
+            $this->routeCache = null;
+        }
+
         // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param
         // it can truncate the value in C-based sinks (file system, some DB drivers).
         // Reject the request before any route runs.
@@ -812,6 +928,7 @@ class Router
      */
     public function onError(callable|string $callback): void
     {
+        $this->routeCache?->markSetup();
         // A string that is not callable yet stays a string: error() decides between a function and a redirect target
         $this->errorCallbacks->push(
             is_callable($callback) ? CallableResolver::closureOrThrow($callback, 'error callback') : $callback
@@ -884,6 +1001,7 @@ class Router
      */
     public function onHttpError(callable $callback): void
     {
+        $this->routeCache?->markSetup();
         // A Route stays a Route: httpError() runs it as a route, with the route callback args
         $this->httpErrorCallbacks->push(
             $callback instanceof Route ? $callback : CallableResolver::closureOrThrow($callback, 'HTTP error callback')
@@ -926,6 +1044,7 @@ class Router
      */
     public function afterDispatch(callable $callback): void
     {
+        $this->routeCache?->markSetup();
         $this->afterFilterCallbacks->enqueue(CallableResolver::closureOrThrow($callback, 'after dispatch callback'));
     }
 

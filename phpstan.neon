@@ -25,4 +25,6 @@ parameters:
             - PHPUnit\Framework\InvalidArgumentException
             # A bug in the code that drives the route index: see the class
             - Matecat\Jagua\Exceptions\InvalidRouteOrdinalException
+            # A route cache error is a deploy error to fix, not a condition to catch: see the class
+            - Matecat\Jagua\Exceptions\RouteCacheException
     treatPhpDocTypesAsCertain: false
