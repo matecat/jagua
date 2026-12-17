@@ -621,10 +621,13 @@ class Router
      */
     public function match(string $uri, string $method): MatchResult
     {
-        // Record mode: registration is over at the first match(), so the route table is complete. Write it once
+        // Record mode: registration is over at the first match(), so the route table is complete. Write it once:
+        // the handle is cleared first, so a write that throws (a warning turned into an exception) is not
+        // tried again on every match()
         if ($this->routeCache !== null) {
-            $this->routeCache->write($this->routeIndex->exportCache());
+            $cache = $this->routeCache;
             $this->routeCache = null;
+            $cache->write($this->routeIndex->exportCache());
         }
 
         // A NUL byte (raw or "%00") has no use in a path, and once decoded into a named param

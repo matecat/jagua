@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Matecat\Jagua\Tests;
 
 use Closure;
+use ErrorException;
 use InvalidArgumentException;
 use LogicException;
 use Matecat\Jagua\Exceptions\HttpException;
@@ -32,8 +33,8 @@ use Throwable;
  * The route cache in record mode: Router::useRouteCache() with no valid cache file registers the routes as
  * usual, and the first match() writes the cache file.
  *
- * Each test gets its own directory under sys_get_temp_dir(). Tests only: the README says to keep a real
- * cache file out of the temp directory.
+ * Each test gets its own directory under sys_get_temp_dir(). Tests only: the route cache spec says to keep
+ * a real cache file out of the temp directory.
  */
 class RouteCacheTest extends TestCase
 {
@@ -320,6 +321,64 @@ class RouteCacheTest extends TestCase
 
         $this->assertFileDoesNotExist($this->file);
         $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
+    }
+
+    /**
+     * A failed write is tried once: an error handler that turns the warning into an exception fails the first
+     * match() only, and the next match() routes as usual
+     *
+     * @throws Throwable
+     */
+    public function testAFailedWriteThatThrowsIsNotRetried(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->dir . '/missing/routes.php');
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+
+        set_error_handler(static function (int $level, string $message): never {
+            throw new ErrorException($message, 0, $level);
+        });
+        $thrown = null;
+        try {
+            try {
+                // The first match() writes, and the write fails
+                $router->match('/a', 'GET');
+            } catch (Throwable $e) {
+                $thrown = $e;
+            }
+            $this->assertInstanceOf(ErrorException::class, $thrown);
+            $this->assertCount(1, $router->match('/a', 'GET')->routes);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
+     * A failed write leaves no file, and the next match() does not try again
+     *
+     * @throws Throwable
+     */
+    public function testAFailedWriteIsNotRetried(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->dir . '/missing/routes.php');
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+
+        $warnings = 0;
+        set_error_handler(static function () use (&$warnings): bool {
+            $warnings++;
+
+            return true;
+        });
+        try {
+            $router->match('/a', 'GET');
+            $router->match('/a', 'GET');
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame(1, $warnings);
+        $this->assertDirectoryDoesNotExist($this->dir . '/missing');
     }
 
     /**
