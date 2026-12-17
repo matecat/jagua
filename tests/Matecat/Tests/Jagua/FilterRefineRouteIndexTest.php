@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua\Tests;
 
+use Closure;
 use InvalidArgumentException;
 use JsonException;
+use Matecat\Jagua\Exceptions\InvalidRouteOrdinalException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
@@ -15,6 +17,7 @@ use Matecat\Jagua\Tests\Support\Differential\ReferenceMatcher;
 use Matecat\Jagua\Tests\Support\MateCatRouteTable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionClassConstant;
 use RuntimeException;
 use Throwable;
 
@@ -307,6 +310,27 @@ final class FilterRefineRouteIndexTest extends TestCase
     }
 
     /**
+     * @throws InvalidArgumentException
+     */
+    public function testAPcreLimitOnAnImportedIndexBuildsEveryRoute(): void
+    {
+        $built = [];
+        $index = self::imported(['/a/b', '/x/[:name]', '/[:one]'], $built);
+
+        // The pattern is compiled with JIT first, then the limits change.
+        $this->assertSame([0], array_keys($index->findPossibleRoutes('/a/b')));
+        try {
+            ini_set('pcre.jit', '0');
+            ini_set('pcre.backtrack_limit', '1');
+            $this->assertSame(['/a/b', '/x/[:name]', '/[:one]'], self::fullPaths($index->findPossibleRoutes('/a/b')));
+        } finally {
+            ini_restore('pcre.jit');
+            ini_restore('pcre.backtrack_limit');
+        }
+        $this->assertSame([0, 1, 2], $built);
+    }
+
+    /**
      * A URI segment that is the token text itself matches both the URI segment and the token. The walk
      * must not try both: on 12 segments that is 2^12 walks, and the fallback would keep every route.
      *
@@ -355,6 +379,366 @@ final class FilterRefineRouteIndexTest extends TestCase
 
         $this->assertSame($kept, self::candidatePaths($index, ''));
         $this->assertSame($kept, self::candidatePaths($index, 'users/7'));
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testImportedIndexBuildsOnlyTheHitRoutes(): void
+    {
+        $built = [];
+        $index = self::imported(['/a', '/b/[i:id]'], $built);
+
+        $this->assertSame([1], array_keys($index->findPossibleRoutes('/b/7')));
+        $this->assertSame([1], $built);
+        $this->assertSame('/b/[i:id]', $index->routeAt(1)->originalPath);
+        $this->assertSame([1], $built);
+    }
+
+    /**
+     * A cache written by an older index must not be loaded. CACHE_FORMAT, stored in the cache file, must
+     * change whenever the index regexes change.
+     */
+    public function testCacheFormatTracksTheIndexRegexes(): void
+    {
+        $prefix = (new ReflectionClassConstant(FilterRefineRouteIndex::class, 'LITERAL_PREFIX'))->getValue();
+        $pieces = (new ReflectionClassConstant(FilterRefineRouteIndex::class, 'PIECES'))->getValue();
+        $this->assertIsString($prefix);
+        $this->assertIsString($pieces);
+
+        $this->assertSame(1, FilterRefineRouteIndex::CACHE_FORMAT);
+        $this->assertSame(
+            'c8cc5343580b992d84c966c729f8af60',
+            md5($prefix . $pieces),
+            'the index regexes changed: bump CACHE_FORMAT and update this hash'
+        );
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testTheExportHoldsThePathsTheirGroupsAndTheNextOrdinal(): void
+    {
+        $source = self::index(['/a', '*', '/b/[i:id]', '@^/x']);
+        $expected = [
+            'paths' => [0 => '/a', 2 => '/b/[i:id]'],
+            'byPrefix' => ['a/' => [0 => '/a'], 'b/' => [2 => '/b/[i:id]']],
+            'next' => 4,
+        ];
+
+        // The export builds the groups; a second search builds the same ones
+        $searched = self::index(['/a', '*', '/b/[i:id]', '@^/x']);
+        self::search($searched, '/a');
+        $this->assertSame($expected, $source->exportCache());
+        $this->assertSame($expected, $searched->exportCache());
+        // An imported index exports what it imported
+        $this->assertSame($expected, self::imported(['/a', '*', '/b/[i:id]', '@^/x'])->exportCache());
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testImportedIndexReturnsEveryRouteInOrderOnAnOverlongKey(): void
+    {
+        $built = [];
+        $index = self::imported(['/a/b', '/x/[:name]', '/[:one]'], $built);
+        $uri = '/' . str_repeat('x', 2000);
+
+        $first = $index->findPossibleRoutes($uri);
+        $second = $index->findPossibleRoutes($uri);
+        $this->assertSame([0, 1, 2], array_keys($first));
+        $this->assertSame($first, $second);
+        $this->assertSame([0, 1, 2], $built);
+    }
+
+    /**
+     * Middleware and custom-regex routes are not in the cache: the caller adds them again at their
+     * ordinals, in any order, and each list stays sorted by ordinal.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testPlacedMiddlewareAndRegexRoutesKeepOrdinalOrder(): void
+    {
+        $index = new FilterRefineRouteIndex();
+        $index->importCache(['paths' => [], 'byPrefix' => [], 'next' => 4], self::noBuild());
+        $index->addRoute(new Route(fn() => null, '*'), 2);
+        $index->addRoute(new Route(fn() => null, '!/login'), 0);
+        $index->addRoute(new Route(fn() => null, '@^/y'), 3);
+        $index->addRoute(new Route(fn() => null, '@^/x'), 1);
+
+        $this->assertSame([0, 2], array_keys($index->getMiddleware()));
+        $this->assertSame([1, 3], array_keys($index->getRegexRoutes()));
+        $this->assertSame('@^/x', $index->routeAt(1)->originalPath);
+        $this->assertSame('*', $index->routeAt(2)->originalPath);
+    }
+
+    /**
+     * A plain route added after the import, at an ordinal the cache has no path for, goes into its prefix
+     * group, so the searches find it.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testAPlacedPlainRouteIsACandidate(): void
+    {
+        $index = self::imported(['/a', '*', '/c']);
+        $overlong = '/' . str_repeat('x', 2000);
+        $this->assertSame([0, 2], array_keys($index->findPossibleRoutes($overlong)));
+        $index->addRoute(new Route(fn() => null, '/b'), 1);
+
+        $this->assertSame([1], array_keys(self::search($index, '/b')));
+        // A key over the cap returns every route: the added one comes back at its ordinal
+        $this->assertSame([0, 1, 2], array_keys($index->findPossibleRoutes($overlong)));
+    }
+
+    /**
+     * An imported index uses the cached prefix groups from its first search, so no search reads every
+     * path: a path missing from the groups is never found.
+     */
+    public function testAnImportedIndexSearchesTheGroupsAtOnce(): void
+    {
+        $index = new FilterRefineRouteIndex();
+        // A path left out of the groups is a path no search reads
+        $index->importCache(['paths' => [0 => '/a'], 'byPrefix' => [], 'next' => 1], self::noBuild());
+
+        $this->assertSame([], $index->findPossibleRoutes('/a'));
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testAGivenOrdinalMustBeInRangeAndHoldNoRoute(): void
+    {
+        $built = [];
+        $index = self::imported(['/a', '*', '/c'], $built);
+        $index->addRoute(new Route(fn() => null, '*'), 1);
+        // A search builds the route at 2, so ordinal 2 now holds a Route object
+        self::search($index, '/c');
+
+        foreach ([3, -1, 1, 2] as $ordinal) {
+            try {
+                $index->addRoute(new Route(fn() => null, '/z'), $ordinal);
+                $this->fail('ordinal ' . $ordinal . ' was accepted');
+            } catch (InvalidRouteOrdinalException $e) {
+                $this->assertSame(
+                    'Cannot add a route at ordinal ' . $ordinal . ': it is out of range or already holds a route',
+                    $e->getMessage()
+                );
+            }
+        }
+        $this->assertSame([2], $built);
+        $this->assertSame([0, 1, 2], array_keys($index->allRoutes()));
+    }
+
+    /**
+     * The cache cannot rebuild a route with a closure handler, but it keeps the route's path. On a warm
+     * request the route file adds the live route again at its ordinal: the index stores it there without
+     * building anything, and the searches return that exact object.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testALiveRouteTakesItsImportedPathBack(): void
+    {
+        $built = [];
+        $index = self::imported(['/a', '/ping', '/b'], $built);
+        $live = new Route(fn() => 'live', '/ping');
+        $index->addRoute($live, 1);
+
+        $this->assertSame([1 => $live], self::search($index, '/ping'));
+        $this->assertSame($live, $index->routeAt(1));
+        $this->assertSame(['/a', '/ping', '/b'], self::fullPaths($index->allRoutes()));
+        $this->assertSame([0, 2], $built);
+        // The export is the same as the one of the original index
+        $this->assertSame(self::index(['/a', '/ping', '/b'])->exportCache(), $index->exportCache());
+
+        $this->expectException(InvalidRouteOrdinalException::class);
+        $this->expectExceptionMessage('Cannot add a route at ordinal 1: it is out of range or already holds a route');
+        $index->addRoute(new Route(fn() => 'again', '/ping'), 1);
+    }
+
+    /**
+     * A cached path accepts only a plain route with exactly that full path. Any other route means the
+     * cache was written for another route file.
+     *
+     * @param list<string> $placed the namespace and the path of the route added, then the cached path at
+     *                             its ordinal
+     *
+     * @throws InvalidArgumentException
+     */
+    #[DataProvider('routesThatAreNotTheImportedPath')]
+    public function testAnImportedPathRefusesAnotherRoute(array $placed): void
+    {
+        $index = self::imported([$placed[2], '/b']);
+
+        $this->expectException(InvalidRouteOrdinalException::class);
+        $this->expectExceptionMessage('Cannot add a route at ordinal 0: the cache has the path "' . $placed[2]
+            . '" there, and only a plain route with that path can take it');
+        $index->addRoute(new Route(fn() => null, $placed[1], namespace: $placed[0]), 0);
+    }
+
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function routesThatAreNotTheImportedPath(): array
+    {
+        return [
+            'another path' => [['', '/z', '/ns/a']],
+            'another namespace' => [['/x', '/a', '/ns/a']],
+            'a middleware' => [['', '*', '/ns/a']],
+            // "/ns" . "*" gives the cached text "/ns*", but a namespaced "*" is a middleware, not a plain route
+            'a middleware with the same text' => [['/ns', '*', '/ns*']],
+            'a custom regex' => [['', '@^/ns/a', '/ns/a']],
+        ];
+    }
+
+    /**
+     * The full path is namespace . path: a route registered as "/a" inside with('/ns') takes back the
+     * cached path "/ns/a".
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testAnImportedPathTakesItsRouteBackFromANamespace(): void
+    {
+        $index = self::imported(['/ns/a']);
+        $live = new Route(fn() => null, '/a', namespace: '/ns');
+        $index->addRoute($live, 0);
+
+        $this->assertSame([0 => $live], self::search($index, '/ns/a'));
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testAllRoutesMergesTheThreeSetsByOrdinal(): void
+    {
+        $index = self::index(['*', '/a', '@^/x']);
+
+        $this->assertSame(['*', '/a', '@^/x'], self::fullPaths($index->allRoutes()));
+        $this->assertSame([0, 1, 2], array_keys($index->allRoutes()));
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testRouteAtAnOrdinalWithNoRouteThrows(): void
+    {
+        $index = self::imported(['/a', '*']);
+
+        $this->expectException(InvalidRouteOrdinalException::class);
+        $this->expectExceptionMessage('No route at ordinal 1 in the route index');
+        $index->routeAt(1);
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     */
+    public function testIsEmptyUntilARouteIsAddedOrAStateImported(): void
+    {
+        $index = new FilterRefineRouteIndex();
+        $this->assertTrue($index->isEmpty());
+        $index->addRoute(new Route(fn() => null, '*'));
+        $this->assertFalse($index->isEmpty());
+
+        $this->assertFalse(self::imported(['*'])->isEmpty());
+        // A route file with no route still gives a cache
+        $this->assertFalse(self::imported([])->isEmpty());
+    }
+
+    /**
+     * An import replaces the whole state: after a route was added, or after an earlier import, it would
+     * mix two route files.
+     *
+     * @param Closure(FilterRefineRouteIndex): void $fill
+     */
+    #[DataProvider('indexesThatAreNotEmpty')]
+    public function testAStateIsImportedOnlyIntoAnEmptyIndex(Closure $fill): void
+    {
+        $index = new FilterRefineRouteIndex();
+        $fill($index);
+
+        $this->expectException(InvalidRouteOrdinalException::class);
+        $this->expectExceptionMessage('A route cache is imported only into an empty route index');
+        $index->importCache(
+            ['paths' => [0 => '/a'], 'byPrefix' => ['a/' => [0 => '/a']], 'next' => 1],
+            self::noBuild()
+        );
+    }
+
+    /**
+     * @return array<string, array{Closure(FilterRefineRouteIndex): void}>
+     */
+    public static function indexesThatAreNotEmpty(): array
+    {
+        $empty = ['paths' => [], 'byPrefix' => [], 'next' => 0];
+
+        return [
+            'a route added' => [static fn(FilterRefineRouteIndex $index) => $index->addRoute(
+                new Route(static fn() => null, '/old')
+            )],
+            'a state imported' => [static fn(FilterRefineRouteIndex $index) => $index->importCache(
+                ['paths' => [0 => '/first'], 'byPrefix' => ['first/' => [0 => '/first']], 'next' => 1],
+                self::noBuild()
+            )],
+            'an empty state imported' => [static fn(FilterRefineRouteIndex $index) => $index->importCache(
+                $empty,
+                self::noBuild()
+            )],
+        ];
+    }
+
+    /**
+     * The route cache must not change routing: an imported index finds what the live index finds.
+     *
+     * @throws InvalidArgumentException
+     * @throws JsonException
+     */
+    #[DataProvider('mateCatUris')]
+    public function testAnImportedIndexFindsWhatTheLiveIndexFinds(string $uri, int $most): void
+    {
+        $live = new FilterRefineRouteIndex();
+        (new MateCatRouteTable())->build($live);
+        $state = $live->exportCache();
+        $paths = $state['paths'];
+        $imported = new FilterRefineRouteIndex();
+        $imported->importCache(
+            $state,
+            static fn(int $ordinal): Route => new Route(static fn() => null, $paths[$ordinal])
+        );
+
+        $found = self::search($imported, $uri);
+        $this->assertSame(array_keys(self::search($live, $uri)), array_keys($found));
+        $this->assertSame(self::fullPaths(self::search($live, $uri)), self::fullPaths($found));
+        $this->assertLessThanOrEqual($most, count($found));
+        $this->assertSame($state, $imported->exportCache());
+    }
+
+    /**
+     * Registers $paths on an index, exports it, and imports the export into a new index, which it returns.
+     * The build closure of the new index appends each ordinal it builds to $built.
+     *
+     * @param list<string> $paths
+     * @param list<int>    $built
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function imported(array $paths, array &$built = []): FilterRefineRouteIndex
+    {
+        $state = self::index($paths)->exportCache();
+        $index = new FilterRefineRouteIndex();
+        $paths = $state['paths'];
+        $index->importCache($state, static function (int $ordinal) use ($paths, &$built): Route {
+            $built[] = $ordinal;
+            return new Route(static fn() => null, $paths[$ordinal]);
+        });
+
+        return $index;
+    }
+
+    /**
+     * @return Closure(int): Route
+     */
+    private static function noBuild(): Closure
+    {
+        return static fn(int $ordinal): Route => self::fail('built ' . $ordinal);
     }
 
     /**

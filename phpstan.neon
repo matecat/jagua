@@ -23,4 +23,6 @@ parameters:
             - PHPUnit\Framework\ExpectationFailedException
             - PHPUnit\Framework\GeneratorNotSupportedException
             - PHPUnit\Framework\InvalidArgumentException
+            # A bug in the code that drives the route index: see the class
+            - Matecat\Jagua\Exceptions\InvalidRouteOrdinalException
     treatPhpDocTypesAsCertain: false
