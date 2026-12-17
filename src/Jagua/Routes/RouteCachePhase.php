@@ -38,4 +38,9 @@ enum RouteCachePhase
      * (a failed removal is logged as a warning and not retried)
      */
     case Closed;
+
+    /**
+     * The file was loaded: nothing is recorded or written, and the setup flag stays as the file has it
+     */
+    case Loaded;
 }

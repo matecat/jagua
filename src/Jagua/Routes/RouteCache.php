@@ -15,6 +15,7 @@ use Closure;
 use CompileError;
 use InvalidArgumentException;
 use Matecat\Jagua\Callback\CallableResolver;
+use Matecat\Jagua\Exceptions\RouteCacheException;
 use Matecat\Jagua\Log\ErrorLogLogger;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
@@ -35,18 +36,22 @@ use Throwable;
  *   so the app must run its route file to make those calls again;
  * - eager: the ordinals of the stored middleware and custom regex routes, which are built when the file is loaded
  *   because every dispatch tests them;
- * - names: the route names, as [name, ordinal] pairs (a list, so a numeric name stays a string);
+ * - names: the ordinal of each route name; with two routes of the same name, the first one;
+ * - duplicate: the first name two routes share, with their ordinals (see firstDuplicateName()), or null;
  * - index: the state of the route index (FilterRefineRouteIndex::exportCache());
- * - entries: one per respond() call, in registration order: [method, path, namespace, source, name, output,
- *   builtName], at the indexes the ENTRY_* constants name. The first five are what respond() got (the path
- *   as given, the namespace of the with() block); source is the callback when the cache can store it, else
- *   null (see sourceOf()). The last two are what the route factory built: the full path of the Route
+ * - entries: one per respond() call, in registration order, with the keys method, path, namespace, source,
+ *   name, output and builtName (the ENTRY_* constants). The first five are what respond() got (the path as
+ *   given, the namespace of the with() block); source is the callback when the cache can store it, else null
+ *   (see sourceOf()). The last two are what the route factory built: the full path of the Route
  *   (namespace . originalPath) and its name. They differ from the inputs only for a custom factory that
  *   changes paths or names.
  *
  * @internal Router uses it; the file layout may change in any release (FORMAT says when).
  *
  * @phpstan-import-type CacheState from FilterRefineRouteIndex
+ * @phpstan-type CacheEntry array{method: string|array<string>|null, path: string, namespace: string,
+ *                                source: string|array{string, string}|null, name: string|null, output: string,
+ *                                builtName: string|null}
  */
 final class RouteCache implements LoggerAwareInterface
 {
@@ -57,16 +62,17 @@ final class RouteCache implements LoggerAwareInterface
     public const int FORMAT = 1;
 
     /**
-     * The indexes of an entry: what respond() got (method, path, namespace, source, name), then what the route
-     * factory built (output: the full path of the Route; builtName: its name)
+     * The keys of an entry: what respond() got (method, path, namespace, source, name), then what the route
+     * factory built (output: the full path of the Route; builtName: its name). record() writes them and
+     * Router reads them, both through these constants.
      */
-    public const int ENTRY_METHOD = 0;
-    public const int ENTRY_PATH = 1;
-    public const int ENTRY_NAMESPACE = 2;
-    public const int ENTRY_SOURCE = 3;
-    public const int ENTRY_NAME = 4;
-    public const int ENTRY_OUTPUT = 5;
-    public const int ENTRY_BUILT_NAME = 6;
+    public const string ENTRY_METHOD = 'method';
+    public const string ENTRY_PATH = 'path';
+    public const string ENTRY_NAMESPACE = 'namespace';
+    public const string ENTRY_SOURCE = 'source';
+    public const string ENTRY_NAME = 'name';
+    public const string ENTRY_OUTPUT = 'output';
+    public const string ENTRY_BUILT_NAME = 'builtName';
 
     /**
      * The value of the "format" key: the file layout and the route index state it holds
@@ -76,13 +82,12 @@ final class RouteCache implements LoggerAwareInterface
     /**
      * The top-level keys a cache file must have, besides "format", which load() compares by value
      */
-    private const array KEYS = ['count', 'closures', 'setup', 'eager', 'names', 'index', 'entries'];
+    private const array KEYS = ['count', 'closures', 'setup', 'eager', 'names', 'duplicate', 'index', 'entries'];
 
     /**
      * One entry per recorded respond() call, keyed by the ordinal of its route
      *
-     * @var array<int, array{0: string|array<string>|null, 1: string, 2: string, 3: string|array{string, string}|null,
-     *                        4: string|null, 5: string, 6: string|null}>
+     * @var array<int, CacheEntry>
      */
     private array $entries = [];
 
@@ -104,11 +109,25 @@ final class RouteCache implements LoggerAwareInterface
     private array $eager = [];
 
     /**
-     * The route names, as [name, ordinal] pairs
+     * The ordinal of each route name; with two routes of the same name, the first one
      *
-     * @var list<array{0: string, 1: int}>
+     * @var array<string, int>
      */
     private array $names = [];
+
+    /**
+     * The state of the route index the loaded file holds; an empty index until load()
+     *
+     * @var CacheState
+     */
+    private array $indexState = ['paths' => [], 'byPrefix' => [], 'next' => 0];
+
+    /**
+     * The first name two routes share, with their ordinals: see firstDuplicateName()
+     *
+     * @var array{0: string, 1: int, 2: int}|null
+     */
+    private ?array $duplicateName = null;
 
     /**
      * Where the record is: see RouteCachePhase
@@ -139,38 +158,138 @@ final class RouteCache implements LoggerAwareInterface
     }
 
     /**
-     * Reads the cache file. Returns null when there is none the Router can use: the file is missing or not
+     * Reads the cache file. Returns false when there is none the Router can use: the file is missing or not
      * readable, it does not parse, it does not return an array, or the array has another format or lacks a
      * top-level key. The entries are not checked one by one: loading must stay cheap.
      *
      * is_file() runs before the include on purpose: with opcache.validate_timestamps=0, an include of a deleted
      * file still returns the script OPcache keeps, and the check is what makes "delete the cache file" work.
-     * The file is included from a static closure, so it cannot see this object.
+     * The file is included from a static closure, so it cannot see this object, and under silently(): the PHP
+     * error of a file that cannot be read (or that was removed after the check) does not reach the app, and the
+     * include returns false.
      *
-     * @return array<mixed>|null
+     * A loaded cache records nothing and writes nothing: see RouteCachePhase::Loaded.
+     *
+     * @return bool Whether the file was loaded
      */
-    public function load(): ?array
+    public function load(): bool
     {
-        if (!is_file($this->file) || !is_readable($this->file)) {
-            return null;
+        $file = $this->file;
+        if (!is_file($file)) {
+            return false;
         }
         try {
             // A plain "include": include_once would return true on a second load()
-            $data = (static fn(string $file): mixed => include $file)($this->file); // NOSONAR php:S2003
+            [$data] = self::silently(static fn(): mixed => include $file); // NOSONAR php:S2003
         } catch (CompileError) {
             // ParseError is a CompileError
-            return null;
+            return false;
         }
         if (!is_array($data) || ($data['format'] ?? null) !== self::FILE_FORMAT) {
-            return null;
+            return false;
         }
         foreach (self::KEYS as $key) {
             if (!array_key_exists($key, $data)) {
-                return null;
+                return false;
             }
         }
+        /** @var array{closures: bool, setup: bool, eager: list<int>, names: array<string, int>,
+         *            duplicate: array{0: string, 1: int, 2: int}|null, index: CacheState,
+         *            entries: array<int, CacheEntry>} $data */
+        $this->closures = $data['closures'];
+        $this->setup = $data['setup'];
+        $this->eager = $data['eager'];
+        $this->names = $data['names'];
+        $this->duplicateName = $data['duplicate'];
+        $this->indexState = $data['index'];
+        $this->entries = $data['entries'];
+        $this->phase = RouteCachePhase::Loaded;
 
-        return $data;
+        return true;
+    }
+
+    /**
+     * Whether the app must run its route file although the cache was loaded: some route has a callback the
+     * cache cannot store, or the route file made a setup call
+     */
+    public function needsReplay(): bool
+    {
+        return $this->closures || $this->setup;
+    }
+
+    /**
+     * Whether some route has a callback the cache cannot store (a closure, an object)
+     */
+    public function hasClosures(): bool
+    {
+        return $this->closures;
+    }
+
+    /**
+     * Whether the route file made a setup call (onError() and the like) before the first match()
+     */
+    public function hasSetup(): bool
+    {
+        return $this->setup;
+    }
+
+    /**
+     * The entry of the route at an ordinal: see the class docblock
+     *
+     * @param int $ordinal The ordinal of the route
+     *
+     * @return CacheEntry
+     * @throws RouteCacheException When the cache has no entry at the ordinal
+     */
+    public function entry(int $ordinal): array
+    {
+        return $this->entries[$ordinal]
+            ?? throw new RouteCacheException('The route cache has no entry #' . $ordinal);
+    }
+
+    /**
+     * The ordinals of the stored middleware and custom regex routes, which the Router builds when it loads the
+     * cache
+     *
+     * @return list<int>
+     */
+    public function eagerOrdinals(): array
+    {
+        return $this->eager;
+    }
+
+    /**
+     * The state of the route index the file holds, for FilterRefineRouteIndex::importCache()
+     *
+     * @return CacheState
+     */
+    public function indexState(): array
+    {
+        return $this->indexState;
+    }
+
+    /**
+     * The ordinal of the route with a name, or null when no route has it; with two routes of the same name,
+     * the first one (see firstDuplicateName())
+     *
+     * @param string $name The name of the route, as the route factory built it
+     */
+    public function ordinalNamed(string $name): ?int
+    {
+        return $this->names[$name] ?? null;
+    }
+
+    /**
+     * The first name two routes share, with the ordinals of the two routes, or null when every name is unique
+     *
+     * It is the name whose second route comes first, which is the pair RouteCollection::prepareNamed() reports
+     * without the cache.
+     *
+     * @return array{0: string, 1: int, 2: int}|null
+     */
+    public function firstDuplicateName(): ?array
+    {
+        return $this->duplicateName;
     }
 
     /**
@@ -250,8 +369,14 @@ final class RouteCache implements LoggerAwareInterface
         } elseif ($route->isMiddleware || $route->isCustomRegex) {
             $this->eager[] = $ordinal;
         }
-        if ($builtName !== null) {
-            $this->names[] = [$builtName, $ordinal];
+        if ($builtName === null) {
+            return;
+        }
+        if (!isset($this->names[$builtName])) {
+            $this->names[$builtName] = $ordinal;
+        } else {
+            // In registration order, the first repeat is the pair RouteCollection::prepareNamed() reports
+            $this->duplicateName ??= [$builtName, $this->names[$builtName], $ordinal];
         }
     }
 
@@ -521,6 +646,7 @@ final class RouteCache implements LoggerAwareInterface
             'setup' => $this->setup,
             'eager' => $this->eager,
             'names' => $this->names,
+            'duplicate' => $this->duplicateName,
             'index' => $indexState,
             'entries' => $this->entries,
         ];
