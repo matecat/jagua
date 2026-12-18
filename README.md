@@ -437,10 +437,13 @@ Measured with OPcache on and JIT off, for a full request (new `Router`, routes, 
 
 Jagua never checks whether the routes changed. Put something in the file name that every deploy
 changes, such as the build id or the commit hash: a deploy then writes a new file. Any other route
-change needs the file deleted. Call `Router::clearRouteCache($file)`, delete the file, or reload
-PHP-FPM. `clearRouteCache()` works from the CLI too, because `useRouteCache()` checks that the file
-exists before it loads it; its OPcache call reaches only the OPcache of the process that runs it.
-A hotfix that removes a route, and does none of these, keeps serving that route.
+change needs the cache dropped: delete the file and reload the web server gracefully (PHP-FPM, or
+Apache with mod_php), or call `Router::clearRouteCache($file)` from a request that the pool serves.
+`useRouteCache()` does not check that the file exists before it loads it, to save a stat on every
+request. With `opcache.validate_timestamps=0`, the usual production setting, OPcache keeps serving a
+deleted file until the reload. `clearRouteCache()` run from the CLI deletes
+the file but drops it only from the CLI's own OPcache: reload the web server after it. A hotfix that
+removes a route, and does none of these, keeps serving that route.
 
 When a route file runs with a file written for other routes, Jagua throws
 `RouteCacheStaleException` at the `respond()` call that differs, or at the first `match()` when the

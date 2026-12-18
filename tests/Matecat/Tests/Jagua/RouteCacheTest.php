@@ -23,6 +23,7 @@ use Matecat\Jagua\Exceptions\HttpException;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
 use Matecat\Jagua\Exceptions\RouteCacheException;
 use Matecat\Jagua\Exceptions\RouteCacheStaleException;
+use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\HttpMethod;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
@@ -31,6 +32,7 @@ use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\Routes\RouteCache;
 use Matecat\Jagua\Routes\RouteCacheState;
 use Matecat\Jagua\Routes\RouteFactory;
+use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Matecat\Jagua\Tests\Mocks\InvokableController;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use Matecat\Jagua\Tests\Mocks\RecordingLogger;
@@ -116,10 +118,13 @@ class RouteCacheTest extends TestCase
                 'name' => 'user',
                 'output' => '/users/[i:id]',
                 'builtName' => 'user',
+                'regex' => RouteRegexCompiler::compileRouteRegexp('/users/[i:id]'),
             ],
             $data['entries'][0]
         );
         $this->assertNull($data['entries'][1]['source']);
+        // The route file registers a closure route again on each request, which compiles its regex
+        $this->assertNull($data['entries'][1]['regex']);
     }
 
     /**
@@ -222,6 +227,7 @@ class RouteCacheTest extends TestCase
                 'name' => 'a',
                 'output' => '/ns/v1/a',
                 'builtName' => 'v1.a',
+                'regex' => (new Route('strlen', '/v1/a', namespace: '/ns'))->getCompiledRegex(),
             ],
             $data['entries'][0]
         );
@@ -234,6 +240,7 @@ class RouteCacheTest extends TestCase
                 'name' => null,
                 'output' => '/v1*',
                 'builtName' => null,
+                'regex' => (new Route('strlen', '/v1*'))->getCompiledRegex(),
             ],
             $data['entries'][1]
         );
@@ -1069,12 +1076,100 @@ class RouteCacheTest extends TestCase
     }
 
     /**
+     * A missing file is the normal state before the first request, and a path that names a directory is no file
+     * either: the load fails, and neither one is logged
+     *
      * @throws Throwable
      */
-    public function testLoadRejectsAMissingFile(): void
+    public function testLoadRejectsAMissingFileOrADirectoryWithoutALogLine(): void
     {
-        $this->assertFalse($this->quietCache()->load());
-        $this->assertFalse((new RouteCache($this->dir))->load());
+        $logger = new RecordingLogger();
+
+        $this->assertFalse((new RouteCache($this->file, $logger))->load());
+        $this->assertFalse((new RouteCache($this->dir, $logger))->load());
+        $this->assertSame([], $logger->records);
+    }
+
+    /**
+     * A route built from a loaded cache matches with the regex the file holds: the cache saves its compile
+     *
+     * @throws Throwable
+     */
+    public function testAWarmRouteMatchesWithTheStoredRegex(): void
+    {
+        $this->record(static function (Router $router): void {
+            $router->respond('GET', '/users/[:id]', [UserController::class, 'show']);
+        });
+        $data = $this->cached();
+        $data['entries'][0]['regex'] = '`^/users/(?P<id>x+)$`D';
+        $this->writeCached($data);
+
+        $router = new Router();
+        $this->assertTrue($router->useRouteCache($this->file));
+
+        $this->assertSame('xx', $router->match('/users/xx', 'GET')->params[0]['id'] ?? null);
+        $this->assertSame([], $router->match('/users/y', 'GET')->routes);
+    }
+
+    /**
+     * A route whose regex does not compile is stored without one: the write does not fail, and a warm Router
+     * fails on it as a Router without the cache does
+     *
+     * @throws Throwable
+     */
+    public function testARouteWithAnInvalidRegexIsStoredWithoutOne(): void
+    {
+        $register = static function (Router $router): void {
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+            $router->respond('GET', '@^/broken(', [UserController::class, 'show']);
+        };
+        try {
+            $this->record($register);
+            $this->fail('The invalid regex must fail the match');
+        } catch (RoutePathCompilationException) {
+            // The first match() wrote the file before the matcher compiled the broken route
+        }
+        $entry = $this->cached()['entries'][1];
+        $this->assertArrayHasKey('regex', $entry);
+        $this->assertNull($entry['regex']);
+
+        $router = new Router();
+        $this->assertTrue($router->useRouteCache($this->file));
+        $this->expectException(RoutePathCompilationException::class);
+        $router->match('/a', 'GET');
+    }
+
+    /**
+     * A cache written by an older Jagua must not be loaded: the file holds the route regexes, so FORMAT must
+     * change whenever the regex a route compiles to changes
+     *
+     * @throws Throwable
+     */
+    public function testFormatTracksTheRouteRegexes(): void
+    {
+        $paths = [
+            '/a',
+            '/users/[i:id]',
+            '/[:a]/[:b]?/[*:rest]',
+            '/f/[a:x].[json|xml:fmt]?',
+            '/h/[h:hex]/[**:all]',
+            '@^/custom/(\d+)$',
+            '!/negated',
+            '!@^/neg-custom',
+            '*',
+        ];
+        $regexes = '';
+        foreach ($paths as $path) {
+            $regexes .= (new Route('strlen', $path))->getCompiledRegex() . "\n";
+            $regexes .= (new Route('strlen', $path, namespace: '/ns/[i:nsid]'))->getCompiledRegex() . "\n";
+        }
+
+        $this->assertSame(2, RouteCache::FORMAT);
+        $this->assertSame(
+            '782f49159a1c657621dcab9b778023f5',
+            md5($regexes),
+            'the route regexes changed: bump RouteCache::FORMAT and update this hash'
+        );
     }
 
     /**

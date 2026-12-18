@@ -289,6 +289,20 @@ class Route
     }
 
     /**
+     * Gives the route the regex that a route cache stored for it, so that getCompiledRegex() does not compile and
+     * validate it again
+     *
+     * @internal The route cache calls it on a route it has just built, before the route is matched.
+     *
+     * @param string $regex The regex getCompiledRegex() returned for this route when the cache was written
+     */
+    public function useCompiledRegex(string $regex): void
+    {
+        $this->regex = $regex;
+        $this->isCompiled = true;
+    }
+
+    /**
      * Magic "__invoke" method
      *
      * The __invoke() method is called when a script tries to call an object as a function.

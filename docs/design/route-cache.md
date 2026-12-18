@@ -95,10 +95,13 @@ $router->with('/admin', __DIR__ . '/admin-routes.php');
 
 - Must be called before the first `respond()`; otherwise it throws `LogicException`. A relative path or a path with a
   NUL byte throws `InvalidArgumentException`.
-- `is_file()` runs before the `include`: with `opcache.validate_timestamps=0` an `include` of a deleted file still
-  returns the cached script, so the stat is what makes "delete the cache file" work (one stat per request). The
-  `include` runs under an error handler and inside an output buffer, and what it throws is caught: an unreadable
-  file raises no PHP error, and a file that lacks `<?php` prints nothing.
+- No `is_file()` before the `include`: the stat costs about 1 µs per request, a tenth of a warm request.
+  `is_file()` runs only when the `include` fails, so that a missing file is not logged. With
+  `opcache.validate_timestamps=0` an `include` of a deleted file still returns the cached script, so dropping the
+  cache takes the file deleted and a graceful reload of the web server, or `clearRouteCache()` from a request the
+  pool serves (decision of 2026-12-18).
+- The `include` runs under an error handler and inside an output buffer, and what it throws is caught: an
+  unreadable file raises no PHP error, and a file that lacks `<?php` prints nothing.
 - Cache file missing, unreadable, throwing, printing output, not an array, from another cache format version,
   lacking a top-level key or holding a top-level value of the wrong type: the Router enters **record mode** and
   returns `false`. Every `respond()` works as today. An existing file that is ignored is logged as a notice with the
@@ -121,8 +124,10 @@ $router->with('/admin', __DIR__ . '/admin-routes.php');
   rebuild), the built Route's `namespace . originalPath` and `getName()` (the outputs, used by the index, the name
   lookup and the rebuild check), callback source (`null` for a closure route), the `name:` argument, and the
   registration ordinal. Inputs and outputs differ only for a custom factory that rewrites paths or names. The
-  entries are keyed arrays (`method`, `path`, `namespace`, `source`, `name`, `output`, `builtName`): the writer and
-  the reader share the `RouteCache::ENTRY_*` constants, so adding a field never shifts the others.
+  entries are keyed arrays (`method`, `path`, `namespace`, `source`, `name`, `output`, `builtName`, `regex`): the
+  writer and the reader share the `RouteCache::ENTRY_*` constants, so adding a field never shifts the others.
+  `regex` is the compiled regex of the Route, so that a warm request does not compile it again; it is `null` for a
+  closure route and for a regex that does not compile.
   The file also holds the index state the prototype exported (paths, paths by literal prefix, next ordinal), the
   `closures` and `setup` flags, the ordinals of the eager routes (see Index), the route names as a name => ordinal
   map (the first route of each name; PHP keys a numeric name as an int, which a lookup by the string still finds),
@@ -248,6 +253,8 @@ a Closure; on the first hit `wrapCallback($source)` rebuilds the same Closure `r
 - The cache format covers the index algorithm: `FilterRefineRouteIndex::CACHE_FORMAT` (an int) is part of the file's
   format check, and a unit test pins `md5(LITERAL_PREFIX . PIECES)`, so a change to the index regexes fails that test
   until the constant is bumped. A Jagua upgrade with the same cache path then records again instead of misrouting.
+  The stored route regexes are covered the same way: a unit test pins the md5 of the regexes a set of routes compiles
+  to, so a change to `RouteRegexCompiler` or `Route::compileRegexp()` fails it until `RouteCache::FORMAT` is bumped.
 - A URI longer than the index key limit, or one that hits a PCRE limit, builds every filterable route: the same cost
   as without the cache, bounded.
 
@@ -288,7 +295,7 @@ A stored callback that is no longer callable (a function a deploy removed while 
 - `Router::clearRouteCache(string $file): bool` (static): removes the file and calls `opcache_invalidate()`. It
   checks the path as `useRouteCache()` does, and returns `false` when the file is still there. OPcache
   memory belongs to the PHP-FPM pool: from the CLI it clears only the CLI's own OPcache, so the README says to call
-  it from a request served by the pool, or to delete the file (the `is_file()` check sees it) or reload PHP-FPM.
+  it from a request served by the pool, or to delete the file and reload the web server gracefully.
 
 ### Route names and the `respond()` signature
 
@@ -323,14 +330,14 @@ A stored callback that is no longer callable (a function a deploy removed while 
 ## Documentation
 
 The README gets a "Route cache" section: the usage block; that a deploy needs a new file name (build id from something
-every deploy changes) and any other route change needs the file deleted (or `clearRouteCache()` from the pool, or a
-PHP-FPM reload), in plain words: a hotfix that removes a route without either keeps serving it; cacheable callbacks and
-why closures cost every request; route names through `name:`; the route file rule (route registrations and unconditional
-setup calls only, every route inside the `if`); the setup calls guard (put handlers before `useRouteCache()` to keep the
-skip) and `routeCacheState()`; the stale exceptions and their unchecked status for PHPStan; the custom factory rule;
-`routes()` cost; routes registered after the first `match()`; the security warning on request-dependent route files
-(below); the file permissions and path note; OPcache required; no benefit in worker mode; numbers (warm vs 2.3 ms, 1000
-routes).
+every deploy changes) and any other route change needs the file deleted and a graceful reload of the web server (or
+`clearRouteCache()` from the pool), in plain words: a hotfix that removes a route without either keeps serving it;
+cacheable callbacks and why closures cost every request; route names through `name:`; the route file rule (route
+registrations and unconditional setup calls only, every route inside the `if`); the setup calls guard (put handlers
+before `useRouteCache()` to keep the skip) and `routeCacheState()`; the stale exceptions and their unchecked status
+for PHPStan; the custom factory rule; `routes()` cost; routes registered after the first `match()`; the security
+warning on request-dependent route files (below); the file permissions and path note; OPcache required; no benefit
+in worker mode; numbers (warm vs 2.3 ms, 1000 routes).
 
 ## Out of scope
 

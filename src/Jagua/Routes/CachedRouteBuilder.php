@@ -62,6 +62,7 @@ final class CachedRouteBuilder
             RouteCache::ENTRY_NAME => $name,
             RouteCache::ENTRY_OUTPUT => $output,
             RouteCache::ENTRY_BUILT_NAME => $builtName,
+            RouteCache::ENTRY_REGEX => $regex,
         ] = $this->cache->entry($ordinal);
         if ($source === null) {
             throw new RouteCacheException(sprintf(
@@ -98,6 +99,9 @@ final class CachedRouteBuilder
                 $output,
                 RouteCache::nameNote($builtName)
             ));
+        }
+        if ($regex !== null) {
+            $route->useCompiledRegex($regex);
         }
 
         return $route;

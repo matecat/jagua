@@ -20,6 +20,7 @@ use Matecat\Jagua\Log\ErrorLogLogger;
 use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -41,18 +42,19 @@ use Throwable;
  * - duplicate: the first name two routes share, with their ordinals (see firstDuplicateName()), or null;
  * - index: the state of the route index (FilterRefineRouteIndex::exportCache());
  * - entries: one per respond() call, in registration order, with the keys method, path, namespace, source,
- *   name, output and builtName (the ENTRY_* constants). The first five are what respond() got (the path as
- *   given, the namespace of the with() block); source is the callback when the cache can store it, else null
- *   (see sourceOf()). The last two are what the route factory built: the full path of the Route
+ *   name, output, builtName and regex (the ENTRY_* constants). The first five are what respond() got (the path
+ *   as given, the namespace of the with() block); source is the callback when the cache can store it, else null
+ *   (see sourceOf()). Output and builtName are what the route factory built: the full path of the Route
  *   (namespace . originalPath) and its name. They differ from the inputs only for a custom factory that
- *   changes paths or names.
+ *   changes paths or names. Regex is the compiled regex of the Route, so that a loaded cache does not compile it
+ *   again; it is null for a route the cache cannot store, and for a route whose regex does not compile.
  *
  * @internal Router uses it; the file layout may change in any release (FORMAT says when).
  *
  * @phpstan-import-type CacheState from FilterRefineRouteIndex
  * @phpstan-type CacheEntry array{method: string|array<string>|null, path: string, namespace: string,
  *                                source: string|array{string, string}|null, name: string|null, output: string,
- *                                builtName: string|null}
+ *                                builtName: string|null, regex: string|null}
  */
 final class RouteCache implements LoggerAwareInterface
 {
@@ -60,12 +62,13 @@ final class RouteCache implements LoggerAwareInterface
      * The version of the file layout. Raise it on any change to the keys or the entries: a file with
      * another version is ignored and written again.
      */
-    public const int FORMAT = 1;
+    public const int FORMAT = 2;
 
     /**
      * The keys of an entry: what respond() got (method, path, namespace, source, name), then what the route
      * factory built (output: the full path of the Route; builtName: its name). record() writes them and
-     * Router reads them, both through these constants.
+     * Router reads them, both through these constants. regex is the compiled regex of the Route, which close()
+     * adds before it writes the file.
      */
     public const string ENTRY_METHOD = 'method';
     public const string ENTRY_PATH = 'path';
@@ -74,6 +77,7 @@ final class RouteCache implements LoggerAwareInterface
     public const string ENTRY_NAME = 'name';
     public const string ENTRY_OUTPUT = 'output';
     public const string ENTRY_BUILT_NAME = 'builtName';
+    public const string ENTRY_REGEX = 'regex';
 
     /**
      * The value of the "format" key: the file layout and the route index state it holds
@@ -180,11 +184,13 @@ final class RouteCache implements LoggerAwareInterface
      * a top-level key or holds a top-level value of the wrong type. An existing file that is not used is logged
      * as a notice with the reason. The entries are not checked one by one: loading must stay cheap.
      *
-     * is_file() runs before the include on purpose: with opcache.validate_timestamps=0, an include of a deleted
-     * file still returns the script OPcache keeps, and the check is what makes "delete the cache file" work.
+     * The file is included with no is_file() check first, to save a stat on every request. is_file() runs only
+     * when the file cannot be used, so that a missing file is not logged. With opcache.validate_timestamps=0
+     * OPcache keeps serving a deleted file: Route cache in the README says how to drop the cache.
+     *
      * The file is included from a static closure, so it cannot see this object, under silently() and inside an
-     * output buffer: the PHP error of a file that cannot be read (or that was removed after the check) does not
-     * reach the app, and the include returns false; the text of a file that lacks "<?php" is not printed.
+     * output buffer: the PHP error of a file that is missing or cannot be read does not reach the app, and the
+     * include returns false; the text of a file that lacks "<?php" is not printed.
      *
      * A loaded cache records nothing and writes nothing: see RouteCachePhase::Loaded.
      *
@@ -192,12 +198,12 @@ final class RouteCache implements LoggerAwareInterface
      */
     public function load(): bool
     {
-        if (!is_file($this->file)) {
-            return false;
-        }
         $reason = $this->read();
         if ($reason !== null) {
-            $this->log(LogLevel::NOTICE, 'Jagua route cache: {file} ignored: {reason}', ['reason' => $reason]);
+            // A missing file is the normal state before the first request: only an existing file is worth a line
+            if (is_file($this->file)) {
+                $this->log(LogLevel::NOTICE, 'Jagua route cache: {file} ignored: {reason}', ['reason' => $reason]);
+            }
 
             return false;
         }
@@ -556,6 +562,7 @@ final class RouteCache implements LoggerAwareInterface
             self::ENTRY_NAME => $name,
             self::ENTRY_OUTPUT => $route->namespace . $route->originalPath,
             self::ENTRY_BUILT_NAME => $builtName,
+            self::ENTRY_REGEX => null,
         ];
         if ($source === null) {
             $this->closures = true;
@@ -620,6 +627,7 @@ final class RouteCache implements LoggerAwareInterface
             $this->checkReplayCount();
         } elseif ($this->phase === RouteCachePhase::Recording) {
             $this->phase = RouteCachePhase::Closed;
+            $this->storeRegexes($index);
             if ($this->write($index->exportCache())) {
                 $this->phase = RouteCachePhase::Written;
             }
@@ -629,6 +637,30 @@ final class RouteCache implements LoggerAwareInterface
                 LogLevel::WARNING,
                 'Jagua route cache: {file} not written: a route registration threw while the routes were recorded'
             );
+        }
+    }
+
+    /**
+     * Stores in each entry the compiled regex of its Route, so that a loaded cache does not compile and validate
+     * it again on each request
+     *
+     * A route the cache cannot store keeps no regex: the route file registers it again, which compiles it. A route
+     * whose regex does not compile keeps none either: the write must not fail, and the matcher reports the error
+     * when it tests the route, as it does without the cache.
+     *
+     * @param FilterRefineRouteIndex $index The route index the routes were recorded in
+     */
+    private function storeRegexes(FilterRefineRouteIndex $index): void
+    {
+        foreach ($this->entries as $ordinal => $entry) {
+            if ($entry[self::ENTRY_SOURCE] === null) {
+                continue;
+            }
+            try {
+                $this->entries[$ordinal][self::ENTRY_REGEX] = $index->routeAt($ordinal)->getCompiledRegex();
+            } catch (RuntimeException) {
+                // RoutePathCompilationException, or a compile that failed inside PCRE: the entry keeps no regex
+            }
         }
     }
 
