@@ -21,6 +21,9 @@ use Matecat\Jagua\Exceptions\ReadOnlyCollectionException;
 use Random\RandomException;
 use stdClass;
 
+// Imported, so the compiler turns the call into its own opcode in place of a function call on the param() path
+use function array_key_exists;
+
 /**
  * Request
  */
@@ -410,15 +413,23 @@ class Request
         if ((string)(int)$key === $key) {
             return $this->params()[$key] ?? null;
         }
-        foreach ([$this->params_named, $this->params_post, $this->params_get, $this->cookies] as $collection) {
-            // isset() answers a hit at once; array_key_exists() finds a key that holds null, which stops the
-            // lookup too, as params() keeps the null of the last collection
-            if (isset($collection->values[$key]) || array_key_exists($key, $collection->values)) {
-                return $collection->values[$key];
-            }
+        // Written out, not a loop over the four collections, so a call builds no array. isset() answers a hit at
+        // once; array_key_exists() finds a key that holds null, which stops the lookup too, as params() keeps the
+        // null of the last collection.
+        $values = $this->params_named->values;
+        if (isset($values[$key]) || array_key_exists($key, $values)) {
+            return $values[$key];
+        }
+        $values = $this->params_post->values;
+        if (isset($values[$key]) || array_key_exists($key, $values)) {
+            return $values[$key];
+        }
+        $values = $this->params_get->values;
+        if (isset($values[$key]) || array_key_exists($key, $values)) {
+            return $values[$key];
         }
 
-        return null;
+        return $this->cookies->values[$key] ?? null;
     }
 
     /**
@@ -448,7 +459,8 @@ class Request
      */
     public function __get(string $param)
     {
-        return $this->param($param);
+        // lastParam() directly: param() would only add its null default
+        return $this->lastParam($param);
     }
 
     /**

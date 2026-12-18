@@ -48,6 +48,9 @@ use SplStack;
 use Throwable;
 use WeakReference;
 
+// Imported, so the compiler turns the call into its own opcode in place of a function call for each route param
+use function is_int;
+
 /**
  * Router
  *
@@ -1037,7 +1040,7 @@ class Router implements LoggerAwareInterface
      * Puts the params a route pattern captured into the named params of the request
      *
      * RFC 3986: percent-encoded octets are decoded without converting '+' to space. Only string-keyed (named)
-     * captures are merged; numeric keys are positional regex groups (full match, unnamed groups) and not
+     * captures are merged; int keys are positional regex groups (full match, unnamed groups) and not
      * meaningful named params. A null value is an optional param absent from the URI: it sets no key, so a GET or
      * POST param with the same name, or the value set by an earlier route, stays visible.
      *
@@ -1047,7 +1050,7 @@ class Router implements LoggerAwareInterface
     {
         $decoded = [];
         foreach ($params as $key => $value) {
-            if (is_numeric($key) || $value === null) {
+            if (is_int($key) || $value === null) {
                 continue;
             }
             $decoded[$key] = rawurldecode($value);
@@ -1057,7 +1060,8 @@ class Router implements LoggerAwareInterface
         }
         // array_replace(): a numeric-string key of an earlier route stays as it is, where array_merge() renumbers.
         // The request gets a new collection, so one that an earlier callback holds keeps its values.
-        $this->request->setParamsNamed(array_replace($this->request->paramsNamed()->values, $decoded));
+        $named = $this->request->paramsNamed()->values;
+        $this->request->setParamsNamed([] === $named ? $decoded : array_replace($named, $decoded));
     }
 
     /**

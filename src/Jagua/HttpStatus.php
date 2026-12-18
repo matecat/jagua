@@ -104,13 +104,10 @@ class HttpStatus
      */
     public function __construct(int $code, ?string $message = null)
     {
-        $this->setCode($code);
-
-        if (null === $message) {
-            $message = self::getMessageFromCode($code);
-        }
-
-        $this->message = $message ?? '';
+        // Assigned here, not through setCode() and getMessageFromCode(): every response builds one, so the two
+        // method calls showed in the dispatch cost
+        $this->code = $code;
+        $this->message = $message ?? static::$httpMessages[$code] ?? '';
     }
 
     /**

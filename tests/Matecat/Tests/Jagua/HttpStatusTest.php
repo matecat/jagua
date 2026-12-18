@@ -68,6 +68,30 @@ class HttpStatusTest extends Tests\AbstractJaguaTestCase
         $this->assertSame($expected_message, $http_status->getMessage());
     }
 
+    /**
+     * The message is the one of the constructor code: a later setCode() does not change it, even when the message
+     * was not read before
+     */
+    public function testSetCodeKeepsTheMessageOfTheConstructorCode(): void
+    {
+        $http_status = new HttpStatus(200);
+        $http_status->setCode(404);
+
+        $this->assertSame('OK', $http_status->getMessage());
+        $this->assertSame('404 OK', $http_status->getFormattedString());
+    }
+
+    /**
+     * A code with no HTTP 1.1 message gets an empty one
+     */
+    public function testUnknownCodeGivesAnEmptyMessage(): void
+    {
+        $http_status = new HttpStatus(799);
+
+        $this->assertSame('', $http_status->getMessage());
+        $this->assertSame('799 ', (string)$http_status);
+    }
+
     public function testStringOutput(): void
     {
         // Set our manual test data
