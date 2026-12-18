@@ -96,18 +96,15 @@ class DataCollection implements ReadableDataCollectionInterface
     public static function maskKeys(array $attributes, ?array $mask, bool $fill_with_nulls): array
     {
         if (null !== $mask) {
-            // The masked keys the array holds, in its order
+            // Keep the masked keys the array holds, in its order. They are unique, as the keys of an array are.
             $keys = array_intersect(array_keys($attributes), $mask);
-
-            /*
-             * Then, when asked, the masked keys it lacks. array_merge appends them: the union operator would
-             * drop a mask entry whose index the first part already uses.
-             */
             if ($fill_with_nulls) {
-                $keys = array_merge($keys, $mask);
+                // Append the masked keys it lacks, each once. The union operator would drop a mask entry whose
+                // index the first part already uses, so array_merge() appends them.
+                $keys = array_unique(array_merge($keys, $mask));
             }
 
-            return array_values(array_unique($keys));
+            return array_values($keys);
         }
 
         return array_keys($attributes);

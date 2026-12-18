@@ -132,16 +132,16 @@ class Request
         array $files = [],
         ?string $body = null
     ) {
-        // Assignment city...
-        $this->params_get = new ReadOnlyDataCollection($params_get);
-        $this->params_post = new ReadOnlyDataCollection($params_post);
-        $this->cookies = new ReadOnlyDataCollection($cookies);
-        $this->server = new ReadOnlyDataCollection($server);
-        $this->files = new ReadOnlyDataCollection($files);
+        // of() gives an empty array the shared empty collection
+        $this->params_get = ReadOnlyDataCollection::of($params_get);
+        $this->params_post = ReadOnlyDataCollection::of($params_post);
+        $this->cookies = ReadOnlyDataCollection::of($cookies);
+        $this->server = ReadOnlyDataCollection::of($server);
+        $this->files = ReadOnlyDataCollection::of($files);
         $this->body = $body;
 
         // Non-injected assignments
-        $this->params_named = new ReadOnlyDataCollection();
+        $this->params_named = ReadOnlyDataCollection::of([]);
     }
 
     /**
@@ -230,7 +230,7 @@ class Request
      */
     public function setParamsNamed(array $params): void
     {
-        $this->params_named = new ReadOnlyDataCollection($params);
+        $this->params_named = ReadOnlyDataCollection::of($params);
     }
 
     /**
@@ -262,7 +262,7 @@ class Request
      */
     public function headers(): ReadOnlyDataCollection
     {
-        return $this->headers ??= new ReadOnlyDataCollection(HeaderDataCollection::normalize($this->server->values));
+        return $this->headers ??= ReadOnlyDataCollection::of(HeaderDataCollection::normalize($this->server->values));
     }
 
     /**

@@ -106,6 +106,38 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     }
 
     /**
+     * The lazy callback keeps what it learned about the method, never the instance.
+     *
+     * @throws Throwable
+     */
+    public function testEveryCallOfANonStaticMethodBuildsANewInstance(): void
+    {
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+
+        $this->assertDispatch('show:1', 200, '/users/1');
+        $this->assertDispatch('show:2', 200, '/users/2');
+        $this->assertSame(2, UserController::$instances);
+    }
+
+    /**
+     * A lazy callback that failed is checked again on the next call, so a class that exists by then runs.
+     *
+     * @throws Throwable
+     */
+    public function testALazyCallbackThatFailedIsCheckedAgain(): void
+    {
+        $later = __NAMESPACE__ . '\\Mocks\\DefinedLaterController';
+        $this->router->respond('GET', '/users', [$later, 'list']);
+        $this->catchErrors();
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/users'));
+        $this->assertCount(1, $this->caught);
+
+        class_alias(UserController::class, $later);
+        $this->assertSame('static:/users', $this->dispatchAndReturnOutput(MockRequestFactory::create('/users')));
+    }
+
+    /**
      * @throws Throwable
      */
     public function testAConcreteStaticMethodOfAnAbstractClassRuns(): void

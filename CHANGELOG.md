@@ -21,6 +21,7 @@
 - New `Matecat\Jagua\DataCollection\ReadOnlyDataCollection`: the read API of `DataCollection` (`get()`, `getOrThrow()`, `exists()`, `all()`, `keys()`, `isEmpty()`, iteration, `count()`, array and property reads) over a public `readonly array $values`. A write through array or property syntax throws the new `ReadOnlyCollectionException` (a `LogicException`, unchecked in Jagua's `phpstan.neon`).
 - New `Matecat\Jagua\DataCollection\ReadableDataCollectionInterface`: the read API that `DataCollection` and `ReadOnlyDataCollection` share (`keys()`, `all()`, `get()`, `getOrThrow()`, `exists()`, `isEmpty()`, iteration, `count()`, array access). Code that only reads takes this type and accepts both collections. Both classes implement it, in place of their direct `IteratorAggregate`, `ArrayAccess` and `Countable` declarations, which the interface extends.
 - `HeaderDataCollection::normalize(array $server): array` (static) turns server vars into headers, as the constructor does.
+- `ReadOnlyDataCollection::of(array $values): ReadOnlyDataCollection` builds a collection, and gives one shared instance for every empty array: the collection cannot change, so an empty one costs no allocation. `Request` builds its collections with it, and a PSR-7 bridge can too.
 
 ### Behavior changes
 
@@ -43,6 +44,8 @@
 - The router gives the request a new named params collection for each matching route, through the internal `Request::setParamsNamed()`. A collection that a callback already holds keeps its values; read `paramsNamed()` again to see the params of a later route.
 - `userAgent()` reads only the `User-Agent` header. The fallback to a `USER_AGENT` key, which only code that changed `headers()` could set, is gone. The protected `Request` properties of the request data are typed `ReadOnlyDataCollection`, and the private `$headerSource` property is removed: `headers()` is built from `server()`.
 - `param()` and `__isset()` read the `values` arrays directly: a `param()` call takes about 20 to 40 ns less than with `exists()` and `get()`, for example 67 ns instead of 95 ns for a named param (PHP 8.4, OPcache on, JIT off).
+- A request shares one empty `ReadOnlyDataCollection` for its empty GET, POST, cookie, server, header, file and named data, so `paramsGet()` of two requests with no query string returns the same object. Before, each request built its own empty collections.
+- The default lazy callback factory checks the class and the method of a lazy callback once, and later calls skip the checks and the reflection. A non-static method still runs on a new instance on every call, and a callback that failed is checked again on the next call. With the shared empty collections, a warm dispatch of the 1,000 routes of benchmark suite 8 runs about 4.6% fewer instructions: 79.19M instead of 82.97M for the 1,000 dispatches (PHP 8.4, OPcache on, JIT off).
 
 ### Bug fixes
 

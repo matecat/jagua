@@ -43,6 +43,23 @@ class ReadOnlyDataCollection implements ReadableDataCollectionInterface
     }
 
     /**
+     * Builds the collection, or gives the shared empty collection for an empty array
+     *
+     * The collection cannot change, so one empty instance serves every caller, and an empty array costs no
+     * allocation.
+     *
+     * @param array<array-key, mixed> $values The values of the collection, fixed from now on
+     *
+     * @return self
+     */
+    public static function of(array $values): self
+    {
+        static $empty = new self();
+
+        return [] === $values ? $empty : new self($values);
+    }
+
+    /**
      * Returns the keys, with the mask and the null filling of DataCollection::keys()
      *
      * @param string[]|null $mask The keys to keep, or null for every key

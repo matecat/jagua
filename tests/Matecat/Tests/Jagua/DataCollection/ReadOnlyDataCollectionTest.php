@@ -44,6 +44,19 @@ class ReadOnlyDataCollectionTest extends AbstractJaguaTestCase
     }
 
     /**
+     * of() builds a collection, and gives one shared instance for every empty array, since it cannot change
+     */
+    public function testOfSharesOneEmptyInstance(): void
+    {
+        $empty = ReadOnlyDataCollection::of([]);
+
+        $this->assertSame([], $empty->values);
+        $this->assertSame($empty, ReadOnlyDataCollection::of([]));
+        $this->assertSame(self::VALUES, ReadOnlyDataCollection::of(self::VALUES)->values);
+        $this->assertNotSame(ReadOnlyDataCollection::of(self::VALUES), ReadOnlyDataCollection::of(self::VALUES));
+    }
+
+    /**
      * get() gives the value, or the default when the key is missing or holds null, as DataCollection::get() does
      */
     public function testGetGivesTheValueOrTheDefault(): void

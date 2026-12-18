@@ -295,6 +295,34 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $this->assertSame('2', $request->param('id'));
     }
 
+    /**
+     * An empty collection cannot change, so every request shares one instance instead of building its own
+     */
+    public function testEmptyCollectionsAreOneSharedInstance(): void
+    {
+        $first = new Request();
+        $second = new Request(['id' => '1']);
+        $second->setParamsNamed([]);
+
+        $empty = $first->paramsGet();
+        $this->assertSame([], $empty->values);
+        $collections = [
+            $first->paramsPost(),
+            $first->cookies(),
+            $first->server(),
+            $first->headers(),
+            $first->files(),
+            $first->paramsNamed(),
+            $second->paramsPost(),
+            $second->paramsNamed(),
+        ];
+        foreach ($collections as $collection) {
+            $this->assertSame($empty, $collection);
+        }
+        $this->assertNotSame($empty, $second->paramsGet());
+        $this->assertSame(['id' => '1'], $second->paramsGet()->values);
+    }
+
     public function testMagic(): void
     {
         // Test data

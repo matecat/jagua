@@ -27,6 +27,16 @@ use ReflectionMethod;
 final class CallableResolver
 {
     /**
+     * The public methods that callLazy() checked, by class and method name: the closure that calls each one
+     *
+     * The closure of a static method is the method itself; the closure of any other method builds a new
+     * instance on every call.
+     *
+     * @var array<string, array<string, Closure>>
+     */
+    private static array $publicMethods = [];
+
+    /**
      * The class and the method of a lazy callback, [SomeClass::class, 'method'], or null for any other value
      *
      * Only the shape is checked: a full is_callable() would autoload the class. Router wraps the callback
@@ -61,6 +71,13 @@ final class CallableResolver
      */
     public static function callLazy(string $class, string $method, array $args): mixed
     {
+        // A public method that an earlier call checked. A class and its methods never change, so the checks and
+        // the reflection run once. A callback that failed is not kept, and the next call checks it again.
+        $known = self::$publicMethods[$class][$method] ?? null;
+        if ($known !== null) {
+            return $known(...$args);
+        }
+
         $lazyCallback = 'lazy callback ' . $class . '::' . $method;
         // PHP calls the static methods of a trait as it calls those of a class. class_exists() already ran
         // the autoloader, which declares a trait too
@@ -87,10 +104,17 @@ final class CallableResolver
         if ($reflection->isAbstract()) {
             throw new InvalidCallableException($lazyCallback . ' (method is abstract)');
         }
-        $instance = $reflection->isStatic() ? null : self::newLazyInstance($class, $lazyCallback);
-
         // A call from this file keeps its strict_types; ReflectionMethod::invoke() would coerce the args
-        return $reflection->getClosure($instance)(...$args);
+        if ($reflection->isStatic()) {
+            $closure = self::$publicMethods[$class][$method] = $reflection->getClosure();
+
+            return $closure(...$args);
+        }
+        // The first call checks that the class can be built. Every call builds its own instance
+        $instance = self::newLazyInstance($class, $lazyCallback);
+        self::$publicMethods[$class][$method] = static fn(mixed ...$args): mixed => (new $class())->$method(...$args);
+
+        return $instance->$method(...$args);
     }
 
     /**
