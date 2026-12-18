@@ -25,7 +25,9 @@ use OutOfBoundsException;
  * request parts through it without depending on which class holds them.
  *
  * Array syntax can always read. A write through array syntax depends on the class: DataCollection stores the
- * value, and ReadOnlyDataCollection throws ReadOnlyCollectionException. json_encode() gives the values.
+ * value, and ReadOnlyDataCollection throws ReadOnlyCollectionException. json_encode() gives the values as a JSON
+ * object, also when there is no value or the keys are 0 to n, where an array would give [] and [...]: the shape
+ * stays the same whatever the collection holds.
  *
  * @extends IteratorAggregate<array-key, mixed>
  * @extends ArrayAccess<array-key, mixed>

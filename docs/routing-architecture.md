@@ -324,6 +324,7 @@ abort(code?): void      // Halt with HTTP error
 paramsGet(): ReadOnlyDataCollection    // $_GET wrapper
 paramsPost(): ReadOnlyDataCollection   // $_POST wrapper
 paramsNamed(): ReadOnlyDataCollection  // Named route parameters; a new collection for each matching route
+withParamsNamed(array): static         // A copy whose named params are the given ones; the original is unchanged
 cookies(): ReadOnlyDataCollection      // $_COOKIE wrapper
 server(): ReadOnlyDataCollection       // $_SERVER wrapper
 headers(): ReadOnlyDataCollection      // Request headers, built from the HTTP_* and CONTENT_* server vars

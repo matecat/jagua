@@ -17,6 +17,7 @@ namespace Matecat\Jagua\DataCollection;
 
 use ArrayIterator;
 use OutOfBoundsException;
+use TypeError;
 
 /**
  * DataCollection
@@ -363,13 +364,17 @@ class DataCollection implements ReadableDataCollectionInterface
      * @param mixed $value The value of the parameter to set
      *
      * @return void
+     * @throws TypeError For a key that is neither a string nor an int, such as the missing key of an append
      * @see set()
      * @see ArrayAccess::offsetSet
      */
     public function offsetSet(mixed $offset, mixed $value): void
     {
-        // Only an int key is cast: an append ($collection[] = ...) gives null, and set() refuses it
-        $this->set(is_int($offset) ? (string)$offset : $offset, $value);
+        if (!is_int($offset) && !is_string($offset)) {
+            throw new TypeError('A key must be a string or an int; an append ($collection[] = $value) has none.');
+        }
+
+        $this->set((string)$offset, $value);
     }
 
     /**
@@ -419,12 +424,10 @@ class DataCollection implements ReadableDataCollectionInterface
     }
 
     /**
-     * Returns the values for json_encode()
-     *
-     * @return array<array-key, mixed>
+     * Returns the values for json_encode() as an object, as ReadableDataCollectionInterface requires
      */
-    public function jsonSerialize(): array
+    public function jsonSerialize(): object
     {
-        return $this->attributes;
+        return (object)$this->attributes;
     }
 }

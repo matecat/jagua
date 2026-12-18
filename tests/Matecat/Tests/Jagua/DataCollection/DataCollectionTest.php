@@ -423,13 +423,15 @@ class DataCollectionTest extends AbstractJaguaTestCase
     }
 
     /**
-     * An append has no key to set, so it fails rather than store the value under an empty key
+     * An append has no key to set, so it fails with a TypeError that says so, rather than store the value under an
+     * empty key
      */
     public function testAnAppendThroughArraySyntaxFails(): void
     {
         $data_collection = new DataCollection();
 
         $this->expectException(TypeError::class);
+        $this->expectExceptionMessage('an append ($collection[] = $value) has none');
         // @phpstan-ignore offsetAssign.dimType (the append is what this test checks)
         $data_collection[] = 'a';
     }
@@ -447,5 +449,17 @@ class DataCollectionTest extends AbstractJaguaTestCase
             json_encode($values, JSON_THROW_ON_ERROR),
             json_encode(new DataCollection($values), JSON_THROW_ON_ERROR)
         );
+    }
+
+    /**
+     * json_encode() gives a JSON object even with no value or with keys 0 to n, which PHP encodes as a JSON array,
+     * so a client reads the same shape whatever the collection holds
+     *
+     * @throws JsonException
+     */
+    public function testJsonEncodeGivesAnObjectForAnEmptyOrAListCollection(): void
+    {
+        $this->assertSame('{}', json_encode(new DataCollection(), JSON_THROW_ON_ERROR));
+        $this->assertSame('{"0":"a","1":"b"}', json_encode(new DataCollection(['a', 'b']), JSON_THROW_ON_ERROR));
     }
 }

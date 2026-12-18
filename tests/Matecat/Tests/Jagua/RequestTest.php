@@ -306,6 +306,19 @@ class RequestTest extends Tests\AbstractJaguaTestCase
     }
 
     /**
+     * The array is kept as given, int keys included, and replaces the named params the request had
+     */
+    public function testWithParamsNamedKeepsTheArrayAsGiven(): void
+    {
+        $request = (new Request())->withParamsNamed(['old' => 'x']);
+
+        $copy = $request->withParamsNamed([0 => 'a', 'id' => '7']);
+
+        $this->assertSame([0 => 'a', 'id' => '7'], $copy->paramsNamed()->values);
+        $this->assertSame('a', $copy->paramsNamed()[0]);
+    }
+
+    /**
      * A clone gets its own attributes bag: a value one of them sets stays out of the other
      */
     public function testACloneHasItsOwnAttributes(): void
@@ -466,6 +479,16 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $this->assertSame('', $body);
     }
 
+    /**
+     * A body of "0" is a body: only a failed read gives an empty one
+     */
+    public function testBodyKeepsABodyOfZero(): void
+    {
+        $body = PhpInputStream::serve('0', fn() => (new Request())->body());
+
+        $this->assertSame('0', $body);
+    }
+
     public function testMethod(): void
     {
         // Test data
@@ -602,16 +625,47 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $request_one = new Request();
         $request_two = new Request();
 
-        // Make sure the ID's aren't null
-        $this->assertNotNull($request_one->id());
-        $this->assertNotNull($request_two->id());
-
         // Make sure that multiple calls yield the same result
         $this->assertSame($request_one->id(), $request_one->id());
         $this->assertSame($request_two->id(), $request_two->id());
 
         // Make sure the ID's are unique to each request
         $this->assertNotSame($request_one->id(), $request_two->id());
+    }
+
+    /**
+     * The short id is 13 hex chars, as uniqid() gave, stays the same on a later call, and is the end of the long id
+     * whichever form the first call asked for
+     *
+     * The id is random, so the length is what shows a change to the substr() offset.
+     *
+     * @throws \Random\RandomException
+     */
+    public function testShortIdIsTheLastThirteenHexCharsOfTheLongId(): void
+    {
+        $request = new Request();
+        $short = $request->id(false);
+        $long = $request->id();
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{13}$/', $short);
+        $this->assertSame($short, $request->id(false));
+        $this->assertSame(40, strlen($long));
+        $this->assertSame($short, substr($long, -13));
+    }
+
+    /**
+     * A copy is the same request, so it has the same id, even when the id was not read before the copy
+     *
+     * @throws \Random\RandomException
+     */
+    public function testACopyHasTheSameIdAsTheOriginal(): void
+    {
+        $request = new Request();
+        $copy = $request->withParamsNamed(['id' => 7]);
+        $clone = clone $request;
+
+        $this->assertSame($request->id(), $copy->id());
+        $this->assertSame($request->id(), $clone->id());
     }
 
     public function testMockFactory(): void

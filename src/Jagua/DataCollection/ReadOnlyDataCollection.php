@@ -271,12 +271,10 @@ final class ReadOnlyDataCollection implements ReadableDataCollectionInterface
     }
 
     /**
-     * Returns the values for json_encode()
-     *
-     * @return array<array-key, mixed>
+     * Returns the values for json_encode() as an object, as ReadableDataCollectionInterface requires
      */
-    public function jsonSerialize(): array
+    public function jsonSerialize(): object
     {
-        return $this->values;
+        return (object)$this->values;
     }
 }

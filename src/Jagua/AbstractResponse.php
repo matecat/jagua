@@ -181,8 +181,8 @@ abstract class AbstractResponse
         // The default status is not a choice, so sendHeaders() may still follow PHP's own
         $this->ownStatus = $status_code === 200 ? self::DEFAULT_STATUS : null;
 
-        // Headers, not server vars: they are kept as given, as header() keeps them
-        $this->headers = (new HeaderDataCollection())->replace($headers);
+        // Kept as given, as header() keeps them
+        $this->headers = new HeaderDataCollection($headers);
         $this->cookies = new ResponseCookieDataCollection();
     }
 

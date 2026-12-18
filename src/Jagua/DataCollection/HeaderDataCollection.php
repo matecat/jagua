@@ -18,22 +18,12 @@ namespace Matecat\Jagua\DataCollection;
  * HeaderDataCollection
  *
  * A DataCollection for HTTP headers
+ *
+ * The constructor keeps the header names as given. To build one from server vars, pass them through normalize()
+ * first: new HeaderDataCollection(HeaderDataCollection::normalize($server)).
  */
 class HeaderDataCollection extends DataCollection
 {
-    /**
-     * Builds the collection from server vars, with the keys normalize() gives
-     *
-     * A key that is already a header name, such as "Content-Type", is dropped: to keep headers as given, build an
-     * empty collection and set() or replace() them.
-     *
-     * @param array<array-key, mixed> $headers
-     */
-    public function __construct(array $headers = [])
-    {
-        parent::__construct(self::normalize($headers));
-    }
-
     /**
      * Turns server vars into headers: "HTTP_FOO_BAR" becomes "Foo-Bar" and "CONTENT_TYPE" becomes "Content-Type"
      *

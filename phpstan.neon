@@ -35,4 +35,5 @@ parameters:
         # compete.php measures other routers, which a php-router-benchmark checkout installs, not this repository
         -
             identifier: class.notFound
+            message: '#(Jaunt|FastRoute|Symfony)\\#'
             path: tools/bench/compete.php

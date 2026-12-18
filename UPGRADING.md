@@ -105,14 +105,19 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
 
   // 4.0.0-alpha3
   $request = $request->withParamsNamed(['id' => 7]);
+
+  // 4.0.0-alpha3: the array replaces every named param, so pass the ones to keep
+  $request = $request->withParamsNamed(['id' => 7] + $request->paramsNamed()->all());
   ```
 
-   The headers come from the server vars
-  (`HTTP_*` and `CONTENT_*`); `userAgent()` reads only the `User-Agent` header, so the `USER_AGENT`
-  key that code could set on `headers()` is no longer read. A subclass of `Request` that reads its
-  collection properties gets a `ReadOnlyDataCollection`, and the private `$headerSource` property is
-  gone. A subclass that overrides `__set()` or `__unset()` declares `: void`, and one that declares its
-  own `$attributes` property renames it: `Request` now has a protected `$attributes` property.
+  The headers of a request come from the server vars (`HTTP_*` and `CONTENT_*`); `userAgent()` reads
+  only the `User-Agent` header, so the `USER_AGENT` key that code could set on `headers()` is no
+  longer read. A subclass of `Request` that reads its collection properties gets a
+  `ReadOnlyDataCollection`, and the private `$headerSource` property is gone. A subclass that
+  overrides `__set()` or `__unset()` declares `: void`, and one that declares its
+  own `$attributes` property renames it: `Request` now has a protected `$attributes` property. A
+  subclass that overrides `__clone()` declares `: void` and calls `parent::__clone()`, which gives the
+  clone its own `attributes()` bag.
 
 - The router gives the request a new named params collection for each matching route. Code that keeps
   the collection of `paramsNamed()` across routes, such as middleware, reads `paramsNamed()` again to
@@ -133,8 +138,8 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
 
 - `DataCollection::keys()` with a mask returns a list. Code that read the indexes of the result, which
   were the indexes of `array_keys()`, reads the keys as a list.
-- `json_encode()` of a `DataCollection` gives its values, not `{}`.
-
+- `json_encode()` of a `DataCollection` gives its values as a JSON object, not `{}`. An empty collection still gives
+  `{}`, and keys 0 to n give `{"0":"a","1":"b"}`, never a JSON array.
 - `ServerDataCollection` is removed. Code that built one to stand for the server vars, such as a test
   that stubs `server()`, builds a `ReadOnlyDataCollection` instead, or passes the vars to the `Request`
   constructor. Replace `ServerDataCollection::hasPrefix($string, $prefix)` with
@@ -147,6 +152,22 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   // 4.0.0-alpha3
   $request->method('server')->willReturn(new ReadOnlyDataCollection(['REQUEST_URI' => '/ping']));
   ```
+
+- `new HeaderDataCollection($array)` keeps the keys as given. Code that built one from server vars
+  passes them through `normalize()` first:
+
+  ```php
+  // 4.0.0-alpha2
+  $headers = new HeaderDataCollection($_SERVER);
+
+  // 4.0.0-alpha3
+  $headers = new HeaderDataCollection(HeaderDataCollection::normalize($_SERVER));
+  ```
+
+- A subclass of `Request` that read the protected `$id` property calls `id()`: the property is gone. One
+  that overrides `id()` declares the return type `string`, not `?string`.
+  `id(false)` gives the last 13 hex chars of `id()`, so code that calls `id(false)` and later `id()`
+  gets 40 chars from the second call; it calls `id(false)` again for the short form.
 
 ## 4.0.0-alpha1 to 4.0.0-alpha2
 

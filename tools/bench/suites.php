@@ -59,6 +59,7 @@ function runSuiteOnce(array $routes, array $dispatch): float
  * @param list<array{path: string, result: string, register: string}> $t
  *
  * @return list<array{path: string, result: string, register: string}>
+ * @throws InvalidArgumentException For a suite this script does not run
  */
 function pickDispatch(int $suite, array $t): array
 {
@@ -75,7 +76,8 @@ function pickDispatch(int $suite, array $t): array
         // the last route
         6 => [$t[count($t) - 1]],
         // every route
-        default => $t,
+        8 => $t,
+        default => throw new InvalidArgumentException("Unknown suite $suite"),
     };
 }
 

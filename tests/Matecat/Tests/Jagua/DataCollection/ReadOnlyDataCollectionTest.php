@@ -19,6 +19,7 @@ use Matecat\Jagua\DataCollection\ReadOnlyDataCollection;
 use Matecat\Jagua\Exceptions\ReadOnlyCollectionException;
 use Matecat\Jagua\Tests\AbstractJaguaTestCase;
 use OutOfBoundsException;
+use ReflectionClass;
 
 /**
  * ReadOnlyDataCollectionTest
@@ -40,6 +41,14 @@ class ReadOnlyDataCollectionTest extends AbstractJaguaTestCase
         $this->expectExceptionMessage('Cannot modify readonly property');
         // @phpstan-ignore property.readOnlyAssignOutOfClass (the test proves PHP refuses it)
         $collection->values = [];
+    }
+
+    /**
+     * The class is final, so no subclass can add a write that breaks the read-only promise
+     */
+    public function testTheClassIsFinal(): void
+    {
+        $this->assertTrue((new ReflectionClass(ReadOnlyDataCollection::class))->isFinal());
     }
 
     /**
@@ -224,17 +233,22 @@ class ReadOnlyDataCollectionTest extends AbstractJaguaTestCase
     }
 
     /**
-     * json_encode() gives the values, as it does for DataCollection, not the object that holds them
+     * json_encode() gives the values as a JSON object, as it does for DataCollection, even with no value or with
+     * keys 0 to n, which PHP encodes as a JSON array
      *
      * @throws JsonException
      */
-    public function testJsonEncodeGivesTheValues(): void
+    public function testJsonEncodeGivesTheValuesAsAnObject(): void
     {
-        $this->assertSame(json_encode(self::VALUES, JSON_THROW_ON_ERROR), json_encode(
+        $this->assertSame('{"id":"7","name":"ann","empty":null,"0":"zero"}', json_encode(
             new ReadOnlyDataCollection(self::VALUES),
             JSON_THROW_ON_ERROR
         ));
-        $this->assertSame('[]', json_encode(ReadOnlyDataCollection::of([]), JSON_THROW_ON_ERROR));
+        $this->assertSame('{}', json_encode(ReadOnlyDataCollection::of([]), JSON_THROW_ON_ERROR));
+        $this->assertSame(
+            '{"0":"a","1":"b"}',
+            json_encode(ReadOnlyDataCollection::of(['a', 'b']), JSON_THROW_ON_ERROR)
+        );
     }
 
     /**

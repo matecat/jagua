@@ -16,6 +16,7 @@ use Closure;
  * A stream wrapper that stands in for "php://", so a test can choose what php://input gives
  *
  * The body is the text a read gives; null makes the open fail, as a read of php://input that fails.
+ * While serve() runs, only php://input opens: php://memory, php://temp and the other php:// streams fail.
  */
 class PhpInputStream
 {
@@ -24,7 +25,7 @@ class PhpInputStream
      *
      * @var string|null
      */
-    public static ?string $body = null;
+    private static ?string $body = null;
 
     /**
      * The stream context PHP sets on a wrapper instance

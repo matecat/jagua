@@ -111,7 +111,7 @@ class HeaderDataCollectionTest extends AbstractJaguaTestCase
 
         static::prepareSampleData($sample_data);
 
-        $data_collection = new HeaderDataCollection($sample_data);
+        $data_collection = new HeaderDataCollection(HeaderDataCollection::normalize($sample_data));
 
         return [
             [$sample_data, $data_collection],
@@ -201,13 +201,23 @@ class HeaderDataCollectionTest extends AbstractJaguaTestCase
     }
 
 
+    /**
+     * The constructor keeps headers as given, as set() and replace() do: it does not read them as server vars
+     */
+    public function testConstructorKeepsHeadersAsGiven(): void
+    {
+        $headers = ['X-Foo' => 'a', 'Content-Type' => 'text/plain', 'HTTP_HOST' => 'example.com'];
+
+        $this->assertSame($headers, (new HeaderDataCollection($headers))->all());
+    }
+
     public function testNameNotNormalizing(): void
     {
         // Test data
         $header = [
             'HTTP_content_TYPE' => 'application/json'
         ];
-        $normalized_key = new HeaderDataCollection($header);
+        $normalized_key = new HeaderDataCollection(HeaderDataCollection::normalize($header));
 
         $this->assertNotSame($header, $normalized_key->all());
 

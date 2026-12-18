@@ -595,6 +595,7 @@ $request->
     paramsGet()                         // Return the GET parameter collection (read-only, like the six below)
     paramsPost()                        // Return the POST parameter collection
     paramsNamed()                       // Return the named parameter collection
+    withParamsNamed($params)            // Return a copy of the request whose named params are $params
     cookies()                           // Return the cookies collection
     server()                            // Return the server collection
     headers()                           // Return the headers collection

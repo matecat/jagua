@@ -19,6 +19,7 @@ use Matecat\Jagua\DataCollection\HeaderDataCollection;
 use Matecat\Jagua\DataCollection\ReadOnlyDataCollection;
 use Matecat\Jagua\Exceptions\ReadOnlyCollectionException;
 use Random\RandomException;
+use stdClass;
 
 /**
  * Request
@@ -31,11 +32,12 @@ class Request
      */
 
     /**
-     * Unique identifier for the request
+     * Holds the unique identifier of the request in its "value" property, once id() has generated it
      *
-     * @type string|null
+     * A copy of the request shares this object, so the copy and the original have the same id, even when id()
+     * runs only after the copy. The constructor makes it, so a clone always has one to share.
      */
-    protected ?string $id = null;
+    private stdClass $identity;
 
     /**
      * GET (query) parameters
@@ -142,6 +144,7 @@ class Request
 
         // Non-injected assignments
         $this->params_named = ReadOnlyDataCollection::of([]);
+        $this->identity = new stdClass();
     }
 
     /**
@@ -166,24 +169,20 @@ class Request
     /**
      * Gets a unique ID for the request
      *
-     * Generates one on the first call
+     * Generates one on the first call. A copy of the request, from clone or withParamsNamed(), has the same id.
      *
-     * @param boolean $hash Whether to hash the ID on creation
+     * @param boolean $hash Whether to give the long form (40 hex chars) or the short one (its last 13 hex chars)
      *
-     * @return string|null
+     * @return string
      * @throws RandomException If no source of randomness is available
      */
-    public function id(bool $hash = true): ?string
+    public function id(bool $hash = true): string
     {
-        if (null === $this->id) {
-            // Random, not time-based (uniqid() can be guessed). Same lengths as before:
-            // 40 hex chars (sha1) when hashed, 13 (uniqid()) when not. The short id is the last 13 chars:
-            // with a negative start, a length test sees any change to the offset.
-            $id = bin2hex(random_bytes(20));
-            $this->id = $hash ? $id : substr($id, -13);
-        }
+        // Random, not time-based (uniqid() can be guessed). Same lengths as before:
+        // 40 hex chars (sha1) when hashed, 13 (uniqid()) when not.
+        $id = $this->identity->value ??= bin2hex(random_bytes(20));
 
-        return $this->id;
+        return $hash ? $id : substr($id, -13);
     }
 
     /**
@@ -235,12 +234,15 @@ class Request
     }
 
     /**
-     * Returns a copy of the request with the given named parameters
+     * Returns a copy of the request whose named parameters are the given ones
      *
-     * The request it is called on keeps its own named parameters. Named parameters come from the routing, not from
-     * the HTTP message, so they are not a constructor argument: code that builds a request, such as a test, adds
-     * them this way, as PSR-7 code adds a routing result with withAttribute(). The router does not use it: it
-     * changes the request it dispatches.
+     * The given array replaces every named parameter of the copy; to add one, pass the current ones too:
+     * withParamsNamed(['id' => 7] + $request->paramsNamed()->all()). The request it is called on keeps its own
+     * named parameters. Named parameters come from the routing, not from the HTTP message, so they are not a
+     * constructor argument: code that builds a request, such as a test that calls a handler directly, adds them
+     * this way. The router does not use it, and dispatch() replaces the named parameters for each matching route.
+     * The array is kept as given: an int key stays, though the router never gives one, since it keeps only the
+     * named groups of a route.
      *
      * @param array<array-key, mixed> $params The named parameters
      *
@@ -258,7 +260,8 @@ class Request
      * Gives a clone its own attributes bag
      *
      * The collections of request data cannot change, so the clone shares them. The attributes bag can, so a value
-     * that one request sets must stay out of the other.
+     * that one request sets must stay out of the other. The clone also shares the holder of the id, so the two
+     * requests have the same id.
      *
      * @return void
      */
@@ -335,7 +338,8 @@ class Request
     {
         // Only get it once
         if (null === $this->body) {
-            $this->body = @file_get_contents('php://input') ?: '';
+            // A failed read (false) gives an empty body; a body of "0" stays as it is
+            $this->body = (string)@file_get_contents('php://input');
         }
 
         return $this->body;
@@ -358,7 +362,7 @@ class Request
     {
         /*
          * Make sure that each key in the mask has at least a
-         * null value, since the user will expect the key to exist
+         * null value, so the key exists in the result
          */
         if (null !== $mask && $fill_with_nulls) {
             $filled = array_fill_keys($mask, null);
