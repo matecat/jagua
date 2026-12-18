@@ -42,36 +42,20 @@ class MockRequestFactory
         array $files = [],
         ?string $body = null
     ): Request {
-        // Create a new Request object
-        $request = new Request(
-            [],
-            [],
+        $req_method = strtoupper(trim($req_method));
+
+        // The request data is read-only, so the URI, the method and the params go in through the constructor
+        $server['REQUEST_URI'] = $uri;
+        $server['REQUEST_METHOD'] = $req_method;
+        $inBody = in_array($req_method, ['POST', 'PUT', 'PATCH', 'DELETE'], true);
+
+        return new Request(
+            $inBody ? [] : $parameters,
+            $inBody ? $parameters : [],
             $cookies,
             $server,
             $files,
             $body
         );
-
-        // Reformat
-        $req_method = strtoupper(trim($req_method));
-
-        // Set its URI and Method
-        $request->server()->set('REQUEST_URI', $uri);
-        $request->server()->set('REQUEST_METHOD', $req_method);
-
-        // Set our parameters
-        switch ($req_method) {
-            case 'POST':
-            case 'PUT':
-            case 'PATCH':
-            case 'DELETE':
-                $request->paramsPost()->replace($parameters);
-                break;
-            default:
-                $request->paramsGet()->replace($parameters);
-                break;
-        }
-
-        return $request;
     }
 }

@@ -22,35 +22,41 @@ namespace Matecat\Jagua\DataCollection;
 class HeaderDataCollection extends DataCollection
 {
     /**
-     * @param array<string, mixed> $headers
+     * Builds the collection from server vars or headers, with the keys normalize() gives
+     *
+     * @param array<array-key, mixed> $headers
      */
     public function __construct(array $headers = [])
     {
-        $headers = array_change_key_case($headers);
+        parent::__construct(self::normalize($headers));
+    }
 
-        // Normalize a header key: "HTTP_FOO_BAR" or "CONTENT_TYPE" => "Foo-Bar" / "Content-Type"
-        // 1) possibly strip "HTTP_"
-        // 2) replace underscores with hyphens
-        // 3) title-case words
-        // Request::overrideHeader() relies on this mapping: keep the two in step.
-        foreach ($headers as $key => $value) {
-            unset($headers[$key]);
+    /**
+     * Turns server vars into headers: "HTTP_FOO_BAR" becomes "Foo-Bar" and "CONTENT_TYPE" becomes "Content-Type"
+     *
+     * The key is matched in any case. A key that starts with neither "HTTP_" nor "CONTENT_" is dropped. Of the keys
+     * that differ only in case, the last one wins, as array_change_key_case() keeps it. Request::overrideHeader()
+     * relies on this mapping: keep the two in step.
+     *
+     * @param array<array-key, mixed> $server The server vars
+     *
+     * @return array<string, mixed> The headers
+     */
+    public static function normalize(array $server): array
+    {
+        $headers = [];
+        foreach (array_change_key_case($server) as $key => $value) {
+            $strArr = explode('_', (string)$key);
 
-            $strArr = explode("_", $key);
-
-            if ($strArr[0] == "http") {
+            if ($strArr[0] === 'http') {
                 array_shift($strArr);
             } elseif ($strArr[0] !== 'content') {
                 continue;
             }
 
-            foreach ($strArr as &$str) {
-                $str = ucfirst($str);
-            }
-
-            $headers[implode("-", $strArr)] = $value;
+            $headers[implode('-', array_map(ucfirst(...), $strArr))] = $value;
         }
 
-        parent::__construct($headers);
+        return $headers;
     }
 }

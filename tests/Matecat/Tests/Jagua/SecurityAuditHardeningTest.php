@@ -350,8 +350,7 @@ class SecurityAuditHardeningTest extends AbstractJaguaTestCase
     public function testValidateParamOnArrayValidatesNull(): void
     {
         // An array GET param, as PHP builds it from "?tags[]=a&tags[]=b".
-        $request = new Request();
-        $request->paramsGet()->set('tags', ['a', 'b']);
+        $request = new Request(['tags' => ['a', 'b']]);
         $service = new ServiceProvider($request, new Response());
 
         // Before the fix this cast the array to "Array" (warning) and isNull() failed.

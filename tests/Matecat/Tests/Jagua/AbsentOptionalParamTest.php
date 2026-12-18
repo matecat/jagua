@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua\Tests;
 
+use Matecat\Jagua\DataCollection\ReadOnlyDataCollection;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
@@ -77,5 +78,26 @@ final class AbsentOptionalParamTest extends AbstractJaguaTestCase
             'first x=5;second x=5 y=5',
             $this->dispatchAndReturnOutput(MockRequestFactory::create('/m/5'))
         );
+    }
+
+    /**
+     * Each matching route gives the request a new named params collection: the collection that middleware holds
+     * keeps the values it had, and the route sees the params of both
+     */
+    public function testTheNamedParamsMiddlewareHoldsKeepTheirValues(): void
+    {
+        $held = null;
+        $this->router->with('/m/[i:x]', function (Router $router) use (&$held): void {
+            $router->respond(null, '*', function (Request $request) use (&$held): void {
+                $held = $request->paramsNamed();
+            });
+        });
+        $this->router->respond('GET', '/m/[i:x]/[i:y]', function (Request $request): void {
+            echo json_encode($request->paramsNamed()->values);
+        });
+
+        $this->assertSame('{"x":"5","y":"6"}', $this->dispatchAndReturnOutput(MockRequestFactory::create('/m/5/6')));
+        $this->assertInstanceOf(ReadOnlyDataCollection::class, $held);
+        $this->assertSame(['x' => '5'], $held->values);
     }
 }

@@ -76,6 +76,32 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   new Route($callback, '/users', 'GET', '', 'users');
   ```
 
+- The data a request arrives with is read-only. `paramsGet()`, `paramsPost()`, `paramsNamed()`,
+  `cookies()`, `server()`, `headers()` and `files()` return a `ReadOnlyDataCollection`: `get()`,
+  `exists()`, `all()`, `keys()`, iteration, `count()` and array or property reads work as before, and
+  the public `values` array holds every value. `set()`, `replace()`, `merge()`, `remove()` and `clear()`
+  are gone, and an array or property write throws `ReadOnlyCollectionException`. Assigning or unsetting
+  a param on the request (`$request->name = 'x'`, `unset($request->name)`) throws it too. A value that
+  code computes while it handles the request, such as a flag a middleware sets for a later one, goes
+  into the new `attributes()` bag. `param()` and `params()` do not read it:
+
+  ```php
+  // 4.0.0-alpha2
+  $request->paramsNamed()->set('skip_layout', true);
+  if ($request->param('skip_layout')) { /* ... */ }
+
+  // 4.0.0-alpha3
+  $request->attributes()->set('skip_layout', true);
+  if ($request->attributes()->get('skip_layout')) { /* ... */ }
+  ```
+
+  To build a request with other data, such as in a test, pass the data to the constructor:
+  `new Request($get, $post, $cookies, $server, $files, $body)`. The headers come from the server vars
+  (`HTTP_*` and `CONTENT_*`); `userAgent()` reads only the `User-Agent` header, so the `USER_AGENT`
+  key that code could set on `headers()` is no longer read. A subclass of `Request` that reads its
+  collection properties gets a `ReadOnlyDataCollection`, and the private `$headerSource` property is
+  gone.
+
 ## 4.0.0-alpha1 to 4.0.0-alpha2
 
 4.0.0-alpha2 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.
@@ -282,7 +308,7 @@ position, or the route that should answer. Replace it:
 - to stop the routes and middleware registered after, call `skipRemaining()`;
 - to answer an error, call `abort($code)`;
 - to skip one later middleware, set a flag the middleware reads, for example
-  `$request->paramsNamed()->set('skip_layout', true)`.
+  `$request->attributes()->set('skip_layout', true)`.
 
 An `onHttpError()` handler that calls `redirect()`, `send()` or `lock()` now leaves the
 response locked. Before, `dispatch()` unlocked it after the handlers. Code that runs later,

@@ -868,11 +868,10 @@ class Router implements LoggerAwareInterface
         $this->request = $request ?: Request::createFromGlobals();
         $this->response = $response ?: new Response();
 
-        // Access the current Request object, get its "named parameters" collection,
-        // and replace its internal attributes with an empty array (i.e., clear/reset them).
-        // paramsNamed() returns a DataCollection;
-        // replace([]) sets its attributes to [] and returns the same collection.
-        $this->request->paramsNamed()->replace();
+        // A request dispatched again starts with no named params: they come from the routes that match now
+        if ([] !== $this->request->paramsNamed()->values) {
+            $this->request->setParamsNamed([]);
+        }
 
         // Bind our objects to our service
         $this->service->bind($this->request, $this->response);
@@ -1051,8 +1050,12 @@ class Router implements LoggerAwareInterface
             }
             $decoded[$key] = rawurldecode($value);
         }
-        // array_replace(): a numeric-string key of an earlier route stays as it is, where array_merge() renumbers
-        $this->request->paramsNamed()->merge($decoded, true);
+        if ([] === $decoded) {
+            return;
+        }
+        // array_replace(): a numeric-string key of an earlier route stays as it is, where array_merge() renumbers.
+        // The request gets a new collection, so one that an earlier callback holds keeps its values.
+        $this->request->setParamsNamed(array_replace($this->request->paramsNamed()->values, $decoded));
     }
 
     /**

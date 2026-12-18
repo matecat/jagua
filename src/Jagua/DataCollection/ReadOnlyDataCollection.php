@@ -1,0 +1,243 @@
+<?php
+/**
+ * Jagua - A fast & flexible router for PHP (formerly klein.php)
+ *
+ * @author          Chris O'Hara <cohara87@gmail.com>
+ * @author          Trevor Suarez (Rican7) (contributor and v2 refactorer)
+ * @author          Domenico Lupinetti (Ostico <ostico@gmail.com>) (contributor and v3 refactorer)
+ * @copyright   (c) Chris O'Hara
+ * @link            https://github.com/matecat/jagua
+ * @license         MIT
+ */
+
+declare(strict_types=1);
+
+namespace Matecat\Jagua\DataCollection;
+
+use ArrayIterator;
+use Matecat\Jagua\Exceptions\ReadOnlyCollectionException;
+use OutOfBoundsException;
+
+/**
+ * ReadOnlyDataCollection
+ *
+ * The data a request arrives with: the GET, POST and named params, the cookies, the server vars, the headers
+ * and the uploaded files. The values are fixed when the collection is built. They are public, so a caller that
+ * reads many of them, or needs speed, reads the array; the methods give the same API as DataCollection for
+ * reading. Array and property syntax can read but not write: a write throws ReadOnlyCollectionException.
+ *
+ * It does not extend DataCollection, because a readonly property cannot replace a mutable one. A PSR-7 bridge
+ * maps each collection to a ServerRequestInterface part (query params, parsed body, cookie params, server
+ * params, uploaded files, attributes) by reading the values, with no copy and no way for one side to change
+ * what the other sees.
+ */
+class ReadOnlyDataCollection implements ReadableDataCollectionInterface
+{
+    /**
+     * Builds the collection
+     *
+     * @param array<array-key, mixed> $values The values of the collection, fixed from now on
+     */
+    public function __construct(public readonly array $values = [])
+    {
+    }
+
+    /**
+     * Returns the keys, with the mask and the null filling of DataCollection::keys()
+     *
+     * @param string[]|null $mask The keys to keep, or null for every key
+     * @param bool $fill_with_nulls Whether the masked keys the collection lacks are returned too
+     *
+     * @return array<array-key>
+     */
+    public function keys(?array $mask = null, bool $fill_with_nulls = true): array
+    {
+        return DataCollection::maskKeys($this->values, $mask, $fill_with_nulls);
+    }
+
+    /**
+     * Returns the values, with the mask and the null filling of DataCollection::all()
+     *
+     * @param string[]|null $mask The keys to keep, or null for every key
+     * @param bool $fill_with_nulls Whether the masked keys the collection lacks are returned with a null value
+     *
+     * @return array<array-key, mixed>
+     */
+    public function all(?array $mask = null, bool $fill_with_nulls = true): array
+    {
+        return DataCollection::maskValues($this->values, $mask, $fill_with_nulls);
+    }
+
+    /**
+     * Returns the value of a key, or the default when the key is missing or holds null
+     *
+     * @param string $key The key to read
+     * @param mixed $default_val The value to return when the key gives none
+     *
+     * @return mixed
+     */
+    public function get(string $key, mixed $default_val = null): mixed
+    {
+        return $this->values[$key] ?? $default_val;
+    }
+
+    /**
+     * Returns the value of a key, and throws when the key is missing or holds null
+     *
+     * @param string $key The key to read
+     * @param string $errorMessage The message of the exception
+     *
+     * @return mixed
+     * @throws OutOfBoundsException When the key gives no value
+     */
+    public function getOrThrow(string $key, string $errorMessage): mixed
+    {
+        return $this->values[$key] ?? throw new OutOfBoundsException($errorMessage);
+    }
+
+    /**
+     * Tells whether the collection holds a key, even one whose value is null
+     *
+     * @param string $key The key to look for
+     *
+     * @return bool
+     */
+    public function exists(string $key): bool
+    {
+        return array_key_exists($key, $this->values);
+    }
+
+    /**
+     * Tells whether the collection holds no value
+     *
+     * @return bool
+     */
+    public function isEmpty(): bool
+    {
+        return [] === $this->values;
+    }
+
+    /**
+     * Returns the value of a key read as a property, or null when it gives none
+     *
+     * @param string $key The key to read
+     *
+     * @return mixed
+     */
+    public function __get(string $key): mixed
+    {
+        return $this->get($key);
+    }
+
+    /**
+     * Refuses a write through property syntax
+     *
+     * Without this method PHP would add a dynamic property, which would hide the value __get() gives.
+     *
+     * @param string $key The key of the write
+     * @param mixed $value The value of the write
+     *
+     * @return void
+     * @throws ReadOnlyCollectionException Always
+     */
+    public function __set(string $key, mixed $value): void
+    {
+        throw ReadOnlyCollectionException::forKey($key);
+    }
+
+    /**
+     * Tells whether the collection holds a key read as a property, even one whose value is null
+     *
+     * @param string $key The key to look for
+     *
+     * @return bool
+     */
+    public function __isset(string $key): bool
+    {
+        return $this->exists($key);
+    }
+
+    /**
+     * Refuses an unset through property syntax
+     *
+     * @param string $key The key of the unset
+     *
+     * @return void
+     * @throws ReadOnlyCollectionException Always
+     */
+    public function __unset(string $key): void
+    {
+        throw ReadOnlyCollectionException::forKey($key);
+    }
+
+    /**
+     * Returns an iterator over the values
+     *
+     * @return ArrayIterator<array-key, mixed>
+     */
+    public function getIterator(): ArrayIterator
+    {
+        return new ArrayIterator($this->values);
+    }
+
+    /**
+     * Returns the value of a key read with array syntax, or null when it gives none
+     *
+     * @param string $offset The key to read
+     *
+     * @return mixed
+     */
+    public function offsetGet(mixed $offset): mixed
+    {
+        return $this->get($offset);
+    }
+
+    /**
+     * Refuses a write through array syntax
+     *
+     * @param string $offset The key of the write
+     * @param mixed $value The value of the write
+     *
+     * @return void
+     * @throws ReadOnlyCollectionException Always
+     */
+    public function offsetSet(mixed $offset, mixed $value): void
+    {
+        throw ReadOnlyCollectionException::forKey((string)$offset);
+    }
+
+    /**
+     * Tells whether the collection holds a key read with array syntax, even one whose value is null
+     *
+     * @param string $offset The key to look for
+     *
+     * @return bool
+     */
+    public function offsetExists(mixed $offset): bool
+    {
+        return $this->exists($offset);
+    }
+
+    /**
+     * Refuses an unset through array syntax
+     *
+     * @param string $offset The key of the unset
+     *
+     * @return void
+     * @throws ReadOnlyCollectionException Always
+     */
+    public function offsetUnset(mixed $offset): void
+    {
+        throw ReadOnlyCollectionException::forKey($offset);
+    }
+
+    /**
+     * Returns the number of values
+     *
+     * @return int
+     */
+    public function count(): int
+    {
+        return count($this->values);
+    }
+}

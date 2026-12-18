@@ -27,4 +27,6 @@ parameters:
             - Matecat\Jagua\Exceptions\InvalidRouteOrdinalException
             # A route cache error is a deploy error to fix, not a condition to catch: see the class
             - Matecat\Jagua\Exceptions\RouteCacheException
+            # A write to a request collection is a bug to fix, not a condition to catch: see the class
+            - Matecat\Jagua\Exceptions\ReadOnlyCollectionException
     treatPhpDocTypesAsCertain: false

@@ -19,6 +19,7 @@ use Matecat\Jagua\Response;
 use Matecat\Jagua\ServiceProvider;
 use Matecat\Jagua\Validator;
 use Matecat\Jagua\Tests;
+use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use ReflectionException;
 use ReflectionProperty;
@@ -352,8 +353,7 @@ class ServiceProviderTest extends Tests\AbstractJaguaTestCase
     {
         $url = 'http://google.com/';
 
-        $request = new Request();
-        $request->server()->set('HTTP_REFERER', $url);
+        $request = new Request([], [], [], ['HTTP_REFERER' => $url]);
 
         $this->router->respond(
             callback: function ($request, $response, ServiceProvider $service) {
@@ -538,14 +538,11 @@ class ServiceProviderTest extends Tests\AbstractJaguaTestCase
 
         $this->router->respond(
             callback: function ($request, $response, $service) {
-                // Set a test param
-                $request->paramsNamed()->set('name', 'trevor');
-
                 $service->validateParam('name')->notNull()->isLen(3);
             }
         );
 
-        $this->router->dispatch();
+        $this->router->dispatch(MockRequestFactory::create('/', 'GET', ['name' => 'trevor']));
     }
 
     // Test ALL of the magic setter, getter, exists, and removal methods

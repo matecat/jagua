@@ -439,22 +439,6 @@ class SecurityAuditRegressionTest extends AbstractJaguaTestCase
         $this->assertSame('Mozilla/5.0 test', $request->userAgent());
     }
 
-    public function testUserAgentPrefersNormalizedHeaderOverLegacyKey(): void
-    {
-        $request = new Request([], [], [], ['HTTP_USER_AGENT' => 'from-server']);
-        $request->headers()->set('USER_AGENT', 'legacy-key');
-
-        $this->assertSame('from-server', $request->userAgent());
-    }
-
-    public function testUserAgentLegacyKeyStillWorks(): void
-    {
-        $request = new Request();
-        $request->headers()->set('USER_AGENT', 'legacy-key');
-
-        $this->assertSame('legacy-key', $request->userAgent());
-    }
-
     public function testUserAgentMissingReturnsEmptyString(): void
     {
         $request = new Request();

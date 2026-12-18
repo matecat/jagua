@@ -15,10 +15,7 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua\DataCollection;
 
-use ArrayAccess;
 use ArrayIterator;
-use Countable;
-use IteratorAggregate;
 use OutOfBoundsException;
 
 /**
@@ -30,11 +27,9 @@ use OutOfBoundsException;
  * Inspired by @fabpot's Symfony 2's HttpFoundation
  * @link https://github.com/symfony/HttpFoundation/blob/master/ParameterBag.php
  *
- * @implements IteratorAggregate<string,mixed>
- * @implements ArrayAccess<string,mixed>
  * @phpstan-consistent-constructor
  */
-class DataCollection implements IteratorAggregate, ArrayAccess, Countable
+class DataCollection implements ReadableDataCollectionInterface
 {
     /**
      * Class properties
@@ -77,6 +72,22 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      */
     public function keys(?array $mask = null, bool $fill_with_nulls = true): array
     {
+        return self::maskKeys($this->attributes, $mask, $fill_with_nulls);
+    }
+
+    /**
+     * Returns the keys of an array, with the mask rules of keys()
+     *
+     * ReadOnlyDataCollection shares these rules, so they are static and take the array.
+     *
+     * @param array<array-key, mixed> $attributes The array to read
+     * @param string[]|null $mask The keys to keep, or null for every key
+     * @param bool $fill_with_nulls Whether the masked keys the array lacks are returned too
+     *
+     * @return array<array-key>
+     */
+    public static function maskKeys(array $attributes, ?array $mask, bool $fill_with_nulls): array
+    {
         if (null !== $mask) {
             /*
              * Make sure that the returned array has at least the values
@@ -95,13 +106,13 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
 
             return array_unique(
                 array_intersect(
-                    array_keys($this->attributes),
+                    array_keys($attributes),
                     $mask
                 ) + $keys
             );
         }
 
-        return array_keys($this->attributes);
+        return array_keys($attributes);
     }
 
     /**
@@ -118,15 +129,31 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      */
     public function all(?array $mask = null, bool $fill_with_nulls = true): array
     {
+        return self::maskValues($this->attributes, $mask, $fill_with_nulls);
+    }
+
+    /**
+     * Returns the values of an array, with the mask rules of all()
+     *
+     * ReadOnlyDataCollection shares these rules, so they are static and take the array.
+     *
+     * @param array<array-key, mixed> $attributes The array to read
+     * @param string[]|null $mask The keys to keep, or null for every key
+     * @param bool $fill_with_nulls Whether the masked keys the array lacks are returned with a null value
+     *
+     * @return array<array-key, mixed>
+     */
+    public static function maskValues(array $attributes, ?array $mask, bool $fill_with_nulls): array
+    {
         if (null !== $mask) {
             /*
              * Make sure that each key in the mask has at least a
              * null value, since the user will expect the key to exist
              */
             if ($fill_with_nulls) {
-                $attributes = array_fill_keys($mask, null);
+                $filled = array_fill_keys($mask, null);
             } else {
-                $attributes = [];
+                $filled = [];
             }
 
             /*
@@ -135,12 +162,12 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
              */
 
             return array_intersect_key(
-                $this->attributes,
+                $attributes,
                 array_flip($mask)
-            ) + $attributes;
+            ) + $filled;
         }
 
-        return $this->attributes;
+        return $attributes;
     }
 
     /**

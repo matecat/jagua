@@ -11,6 +11,9 @@
 
 namespace Matecat\Jagua\Tests;
 
+use Matecat\Jagua\DataCollection\DataCollection;
+use Matecat\Jagua\DataCollection\ReadOnlyDataCollection;
+use Matecat\Jagua\Exceptions\ReadOnlyCollectionException;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Tests;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
@@ -123,7 +126,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         );
 
         // Set our named params
-        $request->paramsNamed()->replace($named);
+        $request->setParamsNamed($named);
 
         // Merge our params for our expected results (cookies first: GET and POST override them)
         $params = array_merge($cookies, $params_get, $params_post, $named);
@@ -165,7 +168,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
             ['post' => 'p', 'named' => 'p'],
             ['cookie' => 'c', 'get' => 'c', 'post' => 'c', 'named' => 'c']
         );
-        $request->paramsNamed()->set('named', 'n');
+        $request->setParamsNamed(['named' => 'n']);
 
         $this->assertSame('c', $request->param('cookie'));
         $this->assertSame('g', $request->param('get'));
@@ -183,7 +186,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
     public function testAParamWhoseLastValueIsNullGivesTheDefault(): void
     {
         $request = new Request(['key' => 'g']);
-        $request->paramsNamed()->set('key', null);
+        $request->setParamsNamed(['key' => null]);
 
         $this->assertSame('d', $request->param('key', 'd'));
         $this->assertNull($request->__get('key'));
@@ -205,6 +208,93 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $this->assertSame('d', $request->param('2', 'd'));
     }
 
+    /**
+     * Every collection of request data is read-only, and holds what the request was built with
+     */
+    public function testTheRequestDataIsReadOnly(): void
+    {
+        $request = new Request(
+            ['get' => 'g'],
+            ['post' => 'p'],
+            ['cookie' => 'c'],
+            ['HTTP_X_FOO' => 'h', 'REQUEST_URI' => '/a'],
+            [
+                'file' => [
+                    'name' => 'f', 'full_path' => 'f', 'type' => 't', 'tmp_name' => '/t', 'error' => 0, 'size' => 1,
+                ],
+            ]
+        );
+
+        $this->assertInstanceOf(ReadOnlyDataCollection::class, $request->paramsGet());
+        $this->assertInstanceOf(ReadOnlyDataCollection::class, $request->paramsPost());
+        $this->assertInstanceOf(ReadOnlyDataCollection::class, $request->paramsNamed());
+        $this->assertInstanceOf(ReadOnlyDataCollection::class, $request->cookies());
+        $this->assertInstanceOf(ReadOnlyDataCollection::class, $request->server());
+        $this->assertInstanceOf(ReadOnlyDataCollection::class, $request->headers());
+        $this->assertInstanceOf(ReadOnlyDataCollection::class, $request->files());
+        $this->assertSame(['get' => 'g'], $request->paramsGet()->values);
+        $this->assertSame(['post' => 'p'], $request->paramsPost()->values);
+        $this->assertSame([], $request->paramsNamed()->values);
+        $this->assertSame(['cookie' => 'c'], $request->cookies()->values);
+        $this->assertSame('/a', $request->server()->values['REQUEST_URI']);
+        $this->assertSame(['X-Foo' => 'h'], $request->headers()->values);
+        $this->assertSame('/t', $request->files()->values['file']['tmp_name']);
+    }
+
+    /**
+     * A param cannot be set or unset as a property: without the magic methods PHP would add a dynamic property,
+     * which would hide the param that __get() gives
+     */
+    public function testAParamCannotBeSetAsAProperty(): void
+    {
+        $request = new Request(['id' => '7']);
+
+        $this->expectException(ReadOnlyCollectionException::class);
+        $request->__set('id', '8');
+    }
+
+    public function testAParamCannotBeUnsetAsAProperty(): void
+    {
+        $request = new Request(['id' => '7']);
+
+        $this->expectException(ReadOnlyCollectionException::class);
+        $request->__unset('id');
+    }
+
+    /**
+     * attributes() is the one mutable bag of the request, for the values code computes while it handles the
+     * request; it is apart from the params, so param() never reads it
+     */
+    public function testAttributesIsAMutableBagApartFromTheParams(): void
+    {
+        $request = new Request(['flag' => 'from-get']);
+
+        $this->assertInstanceOf(DataCollection::class, $request->attributes());
+        $this->assertTrue($request->attributes()->isEmpty());
+
+        $request->attributes()->set('flag', true);
+
+        $this->assertSame($request->attributes(), $request->attributes());
+        $this->assertTrue($request->attributes()->get('flag'));
+        $this->assertSame('from-get', $request->param('flag'));
+    }
+
+    /**
+     * setParamsNamed() gives the request a new collection: one that code already holds keeps its values
+     */
+    public function testSetParamsNamedLeavesTheOldCollectionAsItWas(): void
+    {
+        $request = new Request();
+        $request->setParamsNamed(['id' => '1']);
+        $held = $request->paramsNamed();
+
+        $request->setParamsNamed(['id' => '2']);
+
+        $this->assertSame(['id' => '1'], $held->values);
+        $this->assertSame(['id' => '2'], $request->paramsNamed()->values);
+        $this->assertSame('2', $request->param('id'));
+    }
+
     public function testMagic(): void
     {
         // Test data
@@ -218,19 +308,11 @@ class RequestTest extends Tests\AbstractJaguaTestCase
 
         // Test Getter
         $this->assertSame($params['per_page'], $request->per_page);
-
-        // Test Setter
-        $this->assertSame($request->test = '#yup', $request->param('test')); // @phpstan-ignore property.notFound
-
-        // Test Unsetter
-        unset($request->test);
-        $this->assertNull($request->param('test'));
     }
 
     public function testSecure(): void
     {
-        $request = new Request();
-        $request->server()->set('HTTPS', true);
+        $request = new Request([], [], [], ['HTTPS' => 'on']);
 
         $this->assertTrue($request->isSecure());
     }
@@ -240,8 +322,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         // Test data
         $ip = '127.0.0.1';
 
-        $request = new Request();
-        $request->server()->set('REMOTE_ADDR', $ip);
+        $request = new Request([], [], [], ['REMOTE_ADDR' => $ip]);
 
         $this->assertSame($ip, $request->ip());
     }
@@ -251,8 +332,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         // Test data
         $user_agent = 'phpunittt';
 
-        $request = new Request();
-        $request->headers()->set('USER_AGENT', $user_agent);
+        $request = new Request([], [], [], ['HTTP_USER_AGENT' => $user_agent]);
 
         $this->assertSame($user_agent, $request->userAgent());
     }
@@ -275,25 +355,13 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $this->assertSame('text/html', $request->headers()->get('Accept'));
     }
 
-    public function testHeadersComeFromTheServerVarsGivenToTheConstructor(): void
-    {
-        $request = new Request([], [], [], ['HTTP_X_FOO' => 'early']);
-
-        // A server var set or changed after the constructor does not reach the headers.
-        $request->server()->set('HTTP_X_BAR', 'late');
-        $request->server()->set('HTTP_X_FOO', 'changed');
-
-        $this->assertSame(['X-Foo' => 'early'], $request->headers()->all());
-    }
-
     public function testUri(): void
     {
         // Test data
         $uri = 'localhostofthingsandstuff';
         $query = '?q=search';
 
-        $request = new Request();
-        $request->server()->set('REQUEST_URI', $uri . $query);
+        $request = new Request([], [], [], ['REQUEST_URI' => $uri . $query]);
 
         $this->assertSame($uri . $query, $request->uri());
     }
@@ -304,8 +372,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $uri = 'localhostofthingsandstuff';
         $query = '?q=search';
 
-        $request = new Request();
-        $request->server()->set('REQUEST_URI', $uri . $query);
+        $request = new Request([], [], [], ['REQUEST_URI' => $uri . $query]);
 
         $this->assertSame($uri, $request->pathname());
     }
@@ -331,8 +398,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         // Test data
         $method = 'PATCH';
 
-        $request = new Request();
-        $request->server()->set('REQUEST_METHOD', $method);
+        $request = new Request([], [], [], ['REQUEST_METHOD' => $method]);
 
         $this->assertSame($method, $request->httpMethod());
         $this->assertTrue($request->httpMethod($method));
@@ -346,16 +412,13 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $override_method = 'TRACE';
         $weird_override_method = 'DELETE';
 
-        $request = new Request();
-        $request->server()->set('REQUEST_METHOD', $method);
-        $request->server()->set('X_HTTP_METHOD_OVERRIDE', $override_method);
+        $request = new Request([], [], [], ['REQUEST_METHOD' => $method, 'X_HTTP_METHOD_OVERRIDE' => $override_method]);
 
         $this->assertSame($override_method, $request->httpMethod());
         $this->assertTrue($request->httpMethod($override_method));
         $this->assertTrue($request->httpMethod(strtolower($override_method)));
 
-        $request->server()->remove('X_HTTP_METHOD_OVERRIDE');
-        $request->paramsPost()->set('_method', $weird_override_method);
+        $request = new Request([], ['_method' => $weird_override_method], [], ['REQUEST_METHOD' => $method]);
 
         $this->assertSame($weird_override_method, $request->httpMethod());
         $this->assertTrue($request->httpMethod($weird_override_method));
@@ -377,14 +440,6 @@ class RequestTest extends Tests\AbstractJaguaTestCase
 
         $this->assertSame('PUT', $request->httpMethod());
         $this->assertFalse($request->headersBuilt());
-    }
-
-    public function testTheOverrideHeaderSetOnTheHeadersWins(): void
-    {
-        $request = new Request([], [], [], ['REQUEST_METHOD' => 'POST', 'HTTP_X_HTTP_METHOD_OVERRIDE' => 'PUT']);
-        $request->headers()->set('X-Http-Method-Override', 'DELETE');
-
-        $this->assertSame('DELETE', $request->httpMethod());
     }
 
     /**
@@ -430,9 +485,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $test_two = '';
         $test_three = '';
 
-        $request = new Request();
-        $request->server()->set('REQUEST_URI', $test_uri);
-        $request->server()->set('QUERY_STRING', $query_string);
+        $request = new Request([], [], [], ['REQUEST_URI' => $test_uri, 'QUERY_STRING' => $query_string]);
 
         $this->router->respond(
             callback: function (Request $request, $response, $service) use (&$test_one, &$test_two, &$test_three) {

@@ -81,7 +81,7 @@ class SecurityAuditBreakingFixesTest extends AbstractJaguaTestCase
     public function testNamedParamCannotOverrideTheMethod(): void
     {
         $request = new Request([], [], [], ['REQUEST_METHOD' => 'POST']);
-        $request->paramsNamed()->set('_method', 'DELETE');
+        $request->setParamsNamed(['_method' => 'DELETE']);
 
         $this->assertSame('POST', $request->httpMethod());
     }

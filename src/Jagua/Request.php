@@ -16,7 +16,8 @@ namespace Matecat\Jagua;
 
 use Matecat\Jagua\DataCollection\DataCollection;
 use Matecat\Jagua\DataCollection\HeaderDataCollection;
-use Matecat\Jagua\DataCollection\ServerDataCollection;
+use Matecat\Jagua\DataCollection\ReadOnlyDataCollection;
+use Matecat\Jagua\Exceptions\ReadOnlyCollectionException;
 use Random\RandomException;
 
 /**
@@ -39,58 +40,58 @@ class Request
     /**
      * GET (query) parameters
      *
-     * @type DataCollection
+     * @type ReadOnlyDataCollection
      */
-    protected DataCollection $params_get;
+    protected ReadOnlyDataCollection $params_get;
 
     /**
      * POST parameters
      *
-     * @type DataCollection
+     * @type ReadOnlyDataCollection
      */
-    protected DataCollection $params_post;
+    protected ReadOnlyDataCollection $params_post;
 
     /**
      * Named parameters
      *
-     * @type DataCollection
+     * @type ReadOnlyDataCollection
      */
-    protected DataCollection $params_named;
+    protected ReadOnlyDataCollection $params_named;
 
     /**
      * Client cookie data
      *
-     * @type DataCollection
+     * @type ReadOnlyDataCollection
      */
-    protected DataCollection $cookies;
+    protected ReadOnlyDataCollection $cookies;
 
     /**
      * Server created attributes
      *
-     * @type ServerDataCollection
+     * @type ReadOnlyDataCollection
      */
-    protected ServerDataCollection $server;
+    protected ReadOnlyDataCollection $server;
 
     /**
      * HTTP request headers; null until headers() builds them
      *
-     * @type HeaderDataCollection|null
+     * @type ReadOnlyDataCollection|null
      */
-    protected ?HeaderDataCollection $headers = null;
+    protected ?ReadOnlyDataCollection $headers = null;
 
     /**
-     * The server vars given to the constructor, the source of the headers until headers() builds them
+     * The values code computes while it handles the request; null until attributes() builds the bag
      *
-     * @var array<string, string>
+     * @type DataCollection|null
      */
-    private array $headerSource;
+    protected ?DataCollection $attributes = null;
 
     /**
      * Uploaded temporary files
      *
-     * @type DataCollection
+     * @type ReadOnlyDataCollection
      */
-    protected DataCollection $files;
+    protected ReadOnlyDataCollection $files;
 
     /**
      * The request body
@@ -109,9 +110,9 @@ class Request
      *
      * Create a new Request object and define all of its request data
      *
-     * @param array<array-key, string> $params_get
-     * @param array<array-key, string> $params_post
-     * @param array<array-key, string> $cookies
+     * @param array<array-key, mixed> $params_get
+     * @param array<array-key, mixed> $params_post
+     * @param array<array-key, mixed> $cookies
      * @param array<string, string> $server
      * @param array<string, array{
      *      name: string|array<string>,
@@ -132,17 +133,15 @@ class Request
         ?string $body = null
     ) {
         // Assignment city...
-        $this->params_get = new DataCollection($params_get);
-        $this->params_post = new DataCollection($params_post);
-        $this->cookies = new DataCollection($cookies);
-        $this->server = new ServerDataCollection($server);
-        // Building the headers walks every server var: most requests never read them.
-        $this->headerSource = $server;
-        $this->files = new DataCollection($files);
+        $this->params_get = new ReadOnlyDataCollection($params_get);
+        $this->params_post = new ReadOnlyDataCollection($params_post);
+        $this->cookies = new ReadOnlyDataCollection($cookies);
+        $this->server = new ReadOnlyDataCollection($server);
+        $this->files = new ReadOnlyDataCollection($files);
         $this->body = $body;
 
         // Non-injected assignments
-        $this->params_named = new DataCollection();
+        $this->params_named = new ReadOnlyDataCollection();
     }
 
     /**
@@ -189,9 +188,9 @@ class Request
     /**
      * Returns the GET parameters collection
      *
-     * @return DataCollection
+     * @return ReadOnlyDataCollection
      */
-    public function paramsGet(): DataCollection
+    public function paramsGet(): ReadOnlyDataCollection
     {
         return $this->params_get;
     }
@@ -199,9 +198,9 @@ class Request
     /**
      * Returns the POST parameters collection
      *
-     * @return DataCollection
+     * @return ReadOnlyDataCollection
      */
-    public function paramsPost(): DataCollection
+    public function paramsPost(): ReadOnlyDataCollection
     {
         return $this->params_post;
     }
@@ -209,19 +208,37 @@ class Request
     /**
      * Returns the named parameters collection
      *
-     * @return DataCollection
+     * @return ReadOnlyDataCollection
      */
-    public function paramsNamed(): DataCollection
+    public function paramsNamed(): ReadOnlyDataCollection
     {
         return $this->params_named;
     }
 
     /**
+     * Gives the request new named parameters
+     *
+     * The request gets a new collection, so a collection that code already holds keeps the values it had.
+     * The router calls it when a route matches; code that handles the request puts its own values in
+     * attributes().
+     *
+     * @internal
+     *
+     * @param array<array-key, mixed> $params The named parameters
+     *
+     * @return void
+     */
+    public function setParamsNamed(array $params): void
+    {
+        $this->params_named = new ReadOnlyDataCollection($params);
+    }
+
+    /**
      * Returns the cookie's collection
      *
-     * @return DataCollection
+     * @return ReadOnlyDataCollection
      */
-    public function cookies(): DataCollection
+    public function cookies(): ReadOnlyDataCollection
     {
         return $this->cookies;
     }
@@ -229,9 +246,9 @@ class Request
     /**
      * Returns the server collection
      *
-     * @return ServerDataCollection
+     * @return ReadOnlyDataCollection
      */
-    public function server(): ServerDataCollection
+    public function server(): ReadOnlyDataCollection
     {
         return $this->server;
     }
@@ -239,25 +256,36 @@ class Request
     /**
      * Returns the header's collection
      *
-     * @return HeaderDataCollection
+     * Built on the first call from the server vars, which most requests never read as headers
+     *
+     * @return ReadOnlyDataCollection
      */
-    public function headers(): HeaderDataCollection
+    public function headers(): ReadOnlyDataCollection
     {
-        if (null === $this->headers) {
-            $this->headers = new HeaderDataCollection($this->headerSource);
-            // Frees the copy left behind when server() was changed.
-            $this->headerSource = [];
-        }
+        return $this->headers ??= new ReadOnlyDataCollection(HeaderDataCollection::normalize($this->server->values));
+    }
 
-        return $this->headers;
+    /**
+     * Returns the values code computes while it handles the request, such as a flag that a middleware sets for a
+     * later one
+     *
+     * The bag is the one mutable part of the request, and it is apart from the params: param() never reads it.
+     * A PSR-7 bridge maps its values, with the named params, to the attributes of a ServerRequestInterface.
+     * The router never clears it, so code that runs before the dispatch can fill it.
+     *
+     * @return DataCollection
+     */
+    public function attributes(): DataCollection
+    {
+        return $this->attributes ??= new DataCollection();
     }
 
     /**
      * Returns the file's collection
      *
-     * @return DataCollection
+     * @return ReadOnlyDataCollection
      */
-    public function files(): DataCollection
+    public function files(): ReadOnlyDataCollection
     {
         return $this->files;
     }
@@ -343,8 +371,10 @@ class Request
             return $this->params()[$key] ?? null;
         }
         foreach ([$this->params_named, $this->params_post, $this->params_get, $this->cookies] as $collection) {
-            if ($collection->exists($key)) {
-                return $collection->get($key);
+            // isset() answers a hit at once; array_key_exists() finds a key that holds null, which stops the
+            // lookup too, as params() keeps the null of the last collection
+            if (isset($collection->values[$key]) || array_key_exists($key, $collection->values)) {
+                return $collection->values[$key];
             }
         }
 
@@ -382,37 +412,33 @@ class Request
     }
 
     /**
-     * Magic "__set" method
+     * Refuses to set a parameter as a property
      *
-     * Allows the ability to arbitrarily set a parameter from this instance
-     * while treating it as an instance property
-     *
-     * NOTE: This currently sets the "named" parameters, since that's the
-     * one collection that we have the most sane control over
+     * The params are read-only. Without this method PHP would add a dynamic property, which would hide the
+     * param that __get() gives. A value that code computes goes into attributes().
      *
      * @param string $param The name of the parameter
      * @param mixed $value The value of the parameter
      *
      * @return void
+     * @throws ReadOnlyCollectionException Always
      */
-    public function __set(string $param, mixed $value)
+    public function __set(string $param, mixed $value): void
     {
-        $this->params_named->set($param, $value);
+        throw ReadOnlyCollectionException::forKey($param);
     }
 
     /**
-     * Magic "__unset" method
-     *
-     * Allows the ability to arbitrarily remove a parameter from this instance
-     * while treating it as an instance property
+     * Refuses to unset a parameter as a property
      *
      * @param string $param The name of the parameter
      *
      * @return void
+     * @throws ReadOnlyCollectionException Always
      */
-    public function __unset(string $param)
+    public function __unset(string $param): void
     {
-        $this->params_named->remove($param);
+        throw ReadOnlyCollectionException::forKey($param);
     }
 
     /**
@@ -446,11 +472,8 @@ class Request
      */
     public function userAgent(): string
     {
-        // HeaderDataCollection normalizes server keys (HTTP_USER_AGENT => "User-Agent").
-        // "USER_AGENT" is kept as a fallback for callers that set the header by that key.
-        $headers = $this->headers();
-
-        return (string)($headers->get('User-Agent') ?? $headers->get('USER_AGENT') ?? '');
+        // HeaderDataCollection::normalize() maps the server key HTTP_USER_AGENT to "User-Agent"
+        return (string)($this->headers()->get('User-Agent') ?? '');
     }
 
     /**
@@ -460,7 +483,7 @@ class Request
      */
     public function uri(): string
     {
-        return $this->server->get('REQUEST_URI', '/');
+        return $this->server->values['REQUEST_URI'] ?? '/';
     }
 
     /**
@@ -496,7 +519,7 @@ class Request
      */
     public function httpMethod(?string $is = null, bool $allow_override = true): bool|string
     {
-        $method = $this->server->get('REQUEST_METHOD', HttpMethod::GET->name);
+        $method = $this->server->values['REQUEST_METHOD'] ?? HttpMethod::GET->name;
 
         // Override
         if ($allow_override && $method === HttpMethod::POST->name) {
@@ -522,20 +545,17 @@ class Request
     }
 
     /**
-     * Reads the X-HTTP-Method-Override header without building the headers
+     * Reads the X-HTTP-Method-Override header from the server vars, without building the headers
      *
-     * HeaderDataCollection maps only the server key "http_x_http_method_override", in any case, to this
-     * header, and keeps the last of the keys that differ only in case: so does array_change_key_case().
+     * The headers come from the read-only server vars, so this read gives what headers() would.
+     * HeaderDataCollection::normalize() maps only the server key "http_x_http_method_override", in any case, to
+     * this header, and keeps the last of the keys that differ only in case: so does array_change_key_case().
      *
      * @return mixed The header value, or null when the request has none
      */
     private function overrideHeader(): mixed
     {
-        if (null !== $this->headers) {
-            return $this->headers->get('X-Http-Method-Override');
-        }
-
-        return array_change_key_case($this->headerSource)['http_x_http_method_override'] ?? null;
+        return array_change_key_case($this->server->values)['http_x_http_method_override'] ?? null;
     }
 
     /**

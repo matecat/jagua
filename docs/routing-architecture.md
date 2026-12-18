@@ -321,13 +321,14 @@ abort(code?): void      // Halt with HTTP error
 ### `Matecat\Jagua\Request`
 
 ```php
-paramsGet(): DataCollection       // $_GET wrapper
-paramsPost(): DataCollection      // $_POST wrapper
-paramsNamed(): DataCollection     // Named route parameters
-cookies(): DataCollection         // $_COOKIE wrapper
-server(): ServerDataCollection    // $_SERVER wrapper
-headers(): HeaderDataCollection   // Request headers
-files(): DataCollection           // $_FILES wrapper
+paramsGet(): ReadOnlyDataCollection    // $_GET wrapper
+paramsPost(): ReadOnlyDataCollection   // $_POST wrapper
+paramsNamed(): ReadOnlyDataCollection  // Named route parameters; a new collection for each matching route
+cookies(): ReadOnlyDataCollection      // $_COOKIE wrapper
+server(): ReadOnlyDataCollection       // $_SERVER wrapper
+headers(): ReadOnlyDataCollection      // Request headers, built from the HTTP_* and CONTENT_* server vars
+files(): ReadOnlyDataCollection        // $_FILES wrapper
+attributes(): DataCollection           // Mutable bag for values computed while handling the request
 body(): string                    // Raw request body
 param(key, default?): mixed       // Get any parameter
 isSecure(): bool                  // HTTPS check
@@ -336,6 +337,9 @@ uri(): string                     // Request URI
 httpMethod(is?, allow_override?): string|bool  // HTTP method as sent, or a case-insensitive check against $is
 pathname(): string                // URI path without query string
 ```
+
+`ReadOnlyDataCollection` and `DataCollection` both implement `ReadableDataCollectionInterface`, so code that
+only reads a collection can take that type and accept either one.
 
 ### `Matecat\Jagua\Response` (extends `AbstractResponse`)
 

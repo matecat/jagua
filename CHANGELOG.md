@@ -17,6 +17,10 @@
 - `Router` implements `Psr\Log\LoggerAwareInterface`. `setLogger()` takes the PSR-3 logger for the route cache warnings and notices: a file that cannot be written, a file that is ignored and why. Without a logger they go to `error_log()`. Jagua now requires `psr/log` ^3, and suggests `ext-zend-opcache`.
 - New exceptions: `RouteCacheException` (a `RuntimeException`, the base of every route cache error), `RouteCacheStaleException` (extends it) and `InvalidRouteOrdinalException` (a `LogicException`, for an ordinal that `FilterRefineRouteIndex::addRoute()` cannot place). Jagua lists `RouteCacheException` and `InvalidRouteOrdinalException` as unchecked in its `phpstan.neon`. `dispatch()` never hands a `RouteCacheException` to the `onError()` handlers: it is a deploy error, so the response code is 500 and the exception leaves `dispatch()`.
 - `FilterRefineRouteIndex` exports and imports its state for the route cache: `exportCache()`, `importCache()`, `routeAt()`, `allRoutes()`, `isEmpty()` and the `CACHE_FORMAT` constant.
+- `Request::attributes(): DataCollection` is a mutable bag for the values code computes while it handles the request, such as a flag that a middleware sets for a later one. `param()` and `params()` do not read it, and the router never clears it. A PSR-7 bridge maps it, with the named params, to the request attributes.
+- New `Matecat\Jagua\DataCollection\ReadOnlyDataCollection`: the read API of `DataCollection` (`get()`, `getOrThrow()`, `exists()`, `all()`, `keys()`, `isEmpty()`, iteration, `count()`, array and property reads) over a public `readonly array $values`. A write through array or property syntax throws the new `ReadOnlyCollectionException` (a `LogicException`, unchecked in Jagua's `phpstan.neon`).
+- New `Matecat\Jagua\DataCollection\ReadableDataCollectionInterface`: the read API that `DataCollection` and `ReadOnlyDataCollection` share (`keys()`, `all()`, `get()`, `getOrThrow()`, `exists()`, `isEmpty()`, iteration, `count()`, array access). Code that only reads takes this type and accepts both collections. Both classes implement it, in place of their direct `IteratorAggregate`, `ArrayAccess` and `Countable` declarations, which the interface extends.
+- `HeaderDataCollection::normalize(array $server): array` (static) turns server vars into headers, as the constructor does.
 
 ### Behavior changes
 
@@ -33,6 +37,10 @@
 - `RouteCollection` no longer tracks renames: the protected `$preparedNameChanges` property is removed, because a name cannot change once the route is keyed.
 - `getPathFor()` adds the namespace of the `with()` block to the path, and fills its params: a route registered as `with('/api', fn($r) => $r->get('/users/[i:id]', $cb, name: 'user'))` now reverses to `/api/users/7`, not `/users/7`. A custom regex, negated or namespaced `*` route keeps its own path.
 - `FilterRefineRouteIndex::addRoute()` takes an optional ordinal, for the route cache, and returns the ordinal of the route (it returned nothing).
+- The data a request arrives with is read-only. `paramsGet()`, `paramsPost()`, `paramsNamed()`, `cookies()`, `server()`, `headers()` and `files()` return a `ReadOnlyDataCollection` (they returned `DataCollection`, `ServerDataCollection` and `HeaderDataCollection`), so `set()`, `replace()`, `merge()`, `remove()` and `clear()` are gone and a write throws `ReadOnlyCollectionException`. `Request::__set()` and `Request::__unset()` throw it too: before, they wrote the named params. Put computed values in `attributes()`. See UPGRADING.
+- The router gives the request a new named params collection for each matching route, through the internal `Request::setParamsNamed()`. A collection that a callback already holds keeps its values; read `paramsNamed()` again to see the params of a later route.
+- `userAgent()` reads only the `User-Agent` header. The fallback to a `USER_AGENT` key, which only code that changed `headers()` could set, is gone. The protected `Request` properties of the request data are typed `ReadOnlyDataCollection`, and the private `$headerSource` property is removed: `headers()` is built from `server()`.
+- `param()` and `__isset()` read the `values` arrays directly: a `param()` call takes about 20 to 40 ns less than with `exists()` and `get()`, for example 67 ns instead of 95 ns for a named param (PHP 8.4, OPcache on, JIT off).
 
 ### Bug fixes
 

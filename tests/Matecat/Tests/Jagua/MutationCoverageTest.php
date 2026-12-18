@@ -172,7 +172,7 @@ class MutationCoverageTest extends AbstractJaguaTestCase
         });
 
         $request = MockRequestFactory::create('/plain');
-        $request->paramsNamed()->set('id', 'stale');
+        $request->setParamsNamed(['id' => 'stale']);
 
         $this->assertSame('NULL', $this->dispatchAndReturnOutput($request));
     }

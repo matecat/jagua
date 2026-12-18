@@ -592,13 +592,14 @@ $router->
 $request->
     Request::createFromGlobals()        // Build a request from $_GET, $_POST, $_COOKIE, $_SERVER and $_FILES
     id($hash = true)                    // Get a unique ID for the request
-    paramsGet()                         // Return the GET parameter collection
+    paramsGet()                         // Return the GET parameter collection (read-only, like the six below)
     paramsPost()                        // Return the POST parameter collection
     paramsNamed()                       // Return the named parameter collection
     cookies()                           // Return the cookies collection
     server()                            // Return the server collection
     headers()                           // Return the headers collection
     files()                             // Return the files collection
+    attributes()                        // Return the mutable bag for values computed while handling the request
     body()                              // Get the request body
     params()                            // Return all parameters (cookies, GET, POST, named; the last one wins)
     params($mask = null, $fill_with_nulls = true)   // Return the parameters in the mask array - extract() friendly
@@ -612,7 +613,7 @@ $request->
     httpMethod($is)                     // Check the request method, i.e. httpMethod('post') => true (case-insensitive)
     query($key, $value = null)          // Return the current URI with $key set to $value in its query string
     query($arr)                         // Return the current URI with the entries of $arr set in its query string
-    <param>                             // Get / Set (if assigned a value) a request parameter
+    <param>                             // Get a request parameter; assigning one throws ReadOnlyCollectionException
 
 $response->
     protocolVersion($protocol_version = null)       // Get the protocol version, or set it to the passed value
