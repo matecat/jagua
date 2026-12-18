@@ -102,6 +102,19 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   collection properties gets a `ReadOnlyDataCollection`, and the private `$headerSource` property is
   gone.
 
+- `ServerDataCollection` is removed. Code that built one to stand for the server vars, such as a test
+  that stubs `server()`, builds a `ReadOnlyDataCollection` instead, or passes the vars to the `Request`
+  constructor. Replace `ServerDataCollection::hasPrefix($string, $prefix)` with
+  `str_starts_with($string, $prefix)`:
+
+  ```php
+  // 4.0.0-alpha2
+  $request->method('server')->willReturn(new ServerDataCollection(['REQUEST_URI' => '/ping']));
+
+  // 4.0.0-alpha3
+  $request->method('server')->willReturn(new ReadOnlyDataCollection(['REQUEST_URI' => '/ping']));
+  ```
+
 ## 4.0.0-alpha1 to 4.0.0-alpha2
 
 4.0.0-alpha2 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.
