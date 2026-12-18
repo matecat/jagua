@@ -11,7 +11,9 @@
 
 namespace Matecat\Jagua\Tests;
 
+use InvalidArgumentException;
 use Matecat\Jagua\AbstractRouteFactory;
+use Matecat\Jagua\Routes\Route;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\MockObject\TestStubBuilder;
 
@@ -93,5 +95,32 @@ class AbstractRouteFactoryTest extends AbstractJaguaTestCase
             $test_namespace . $test_namespace_append,
             $stub->getNamespace()
         );
+    }
+
+    /**
+     * Checks that newRoute() builds the route that a custom build() asks for, in the namespace of the factory.
+     *
+     * @throws InvalidArgumentException
+     */
+    public function testNewRouteBuildsTheRouteInTheNamespaceOfTheFactory(): void
+    {
+        $factory = new class ('/api') extends AbstractRouteFactory {
+            /** @throws InvalidArgumentException */
+            public function build(
+                callable $callback,
+                ?string $path = Route::STAR_PATH,
+                string|array|null $method = null,
+                ?string $name = null
+            ): Route {
+                return $this->newRoute($callback, '/v1' . $path, $method, $name);
+            }
+        };
+
+        $route = $factory->build(static fn() => null, '/users', 'GET', 'users');
+
+        $this->assertSame('/api', $route->namespace);
+        $this->assertSame('/v1/users', $route->originalPath);
+        $this->assertSame('GET', $route->method);
+        $this->assertSame('users', $route->getName());
     }
 }

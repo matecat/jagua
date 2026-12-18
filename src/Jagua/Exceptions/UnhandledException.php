@@ -20,6 +20,6 @@ use RuntimeException;
  *
  * Exception used for when a exception isn't correctly handled by the router error callbacks
  */
-class UnhandledException extends RuntimeException implements JaguaExceptionInterface
+final class UnhandledException extends RuntimeException implements JaguaExceptionInterface
 {
 }

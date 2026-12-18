@@ -20,6 +20,6 @@ use UnexpectedValueException;
  *
  * Exception used for Validation errors
  */
-class ValidationException extends UnexpectedValueException implements JaguaExceptionInterface
+final class ValidationException extends UnexpectedValueException implements JaguaExceptionInterface
 {
 }

@@ -22,7 +22,7 @@ use Matecat\Jagua\AbstractRouteFactory;
  *
  * The default implementation of the AbstractRouteFactory
  */
-class RouteFactory extends AbstractRouteFactory
+final class RouteFactory extends AbstractRouteFactory
 {
     /**
      * Build a Route instance
@@ -41,12 +41,6 @@ class RouteFactory extends AbstractRouteFactory
         string|array|null $method = null,
         ?string $name = null
     ): Route {
-        return new Route(
-            $callback,
-            $path,
-            $method,
-            $this->namespace,
-            $name
-        );
+        return $this->newRoute($callback, $path, $method, $name);
     }
 }

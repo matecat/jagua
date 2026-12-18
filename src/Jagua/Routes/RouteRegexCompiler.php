@@ -15,7 +15,7 @@ namespace Matecat\Jagua\Routes;
 use Matecat\Jagua\Exceptions\RegularExpressionCompilationException;
 use RuntimeException;
 
-class RouteRegexCompiler
+final class RouteRegexCompiler
 {
     /**
      * The regular expression used to compile and match URL's

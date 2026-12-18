@@ -20,6 +20,6 @@ use OutOfBoundsException;
  *
  * Exception used for when a service was called that doesn't exist
  */
-class UnknownServiceException extends OutOfBoundsException implements JaguaExceptionInterface
+final class UnknownServiceException extends OutOfBoundsException implements JaguaExceptionInterface
 {
 }

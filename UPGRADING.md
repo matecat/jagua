@@ -168,6 +168,42 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   that overrides `id()` declares the return type `string`, not `?string`.
   `id(false)` gives the last 13 hex chars of `id()`, so code that calls `id(false)` and later `id()`
   gets 40 chars from the second call; it calls `id(false)` again for the short form.
+- `App`, `HttpStatus`, `ResponseCookie`, `ServiceProvider`, `Validator`, `Route`, `RouteFactory`,
+  `RouteRegexCompiler`, `HeaderDataCollection`, `ResponseCookieDataCollection`, `RouteCollection` and
+  every exception except `HttpException` and `RouteCacheException` are `final`. A class that extended
+  one of them wraps it instead. A route factory extends `AbstractRouteFactory`, an `App` subclass that
+  held state registers it as a service, and a test that mocked `HttpStatus` passes a real one:
+
+  ```php
+  // 4.0.0-alpha2
+  class V1RouteFactory extends RouteFactory
+  {
+      public function build(callable $callback, ?string $path = Route::STAR_PATH,
+          string|array|null $method = null, ?string $name = null): Route
+      {
+          return parent::build($callback, '/v1' . $path, $method, $name);
+      }
+  }
+
+  $status = $this->createMock(HttpStatus::class);
+  $status->expects($this->once())->method('setCode')->with(500);
+  $response->method('status')->willReturn($status);
+
+  // 4.0.0-alpha3
+  class V1RouteFactory extends AbstractRouteFactory
+  {
+      public function build(callable $callback, ?string $path = Route::STAR_PATH,
+          string|array|null $method = null, ?string $name = null): Route
+      {
+          return $this->newRoute($callback, '/v1' . $path, $method, $name);
+      }
+  }
+
+  $status = new HttpStatus(200);
+  $response->method('status')->willReturn($status);
+  // ... run the controller ...
+  $this->assertSame(500, $status->getCode());
+  ```
 
 ## 4.0.0-alpha1 to 4.0.0-alpha2
 

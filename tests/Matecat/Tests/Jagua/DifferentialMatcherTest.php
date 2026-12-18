@@ -7,10 +7,10 @@ namespace Matecat\Jagua\Tests;
 use Closure;
 use InvalidArgumentException;
 use JsonException;
+use Matecat\Jagua\AbstractRouteFactory;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\Route;
-use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Tests\Support\Differential\ReferenceMatcher;
 use Matecat\Jagua\Tests\Support\Differential\RouteCorpus;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -202,17 +202,18 @@ final class DifferentialMatcherTest extends TestCase
      */
     private static function register(array $table): array
     {
-        $factory = new class extends RouteFactory {
+        $factory = new class extends AbstractRouteFactory {
             /** @var list<Route> */
             public array $built = [];
 
+            /** @throws InvalidArgumentException */
             public function build(
                 callable $callback,
                 ?string $path = Route::STAR_PATH,
                 string|array|null $method = null,
                 ?string $name = null
             ): Route {
-                return $this->built[] = parent::build($callback, $path, $method, $name);
+                return $this->built[] = $this->newRoute($callback, $path, $method, $name);
             }
         };
         $router = new Router(routeFactory: $factory);

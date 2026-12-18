@@ -20,6 +20,6 @@ use LogicException;
  * that cannot be removed, or one whose handler changes the content, sits above the bottom buffer.
  * It is thrown before chunk() changes anything, so the response and the buffers stay as they were.
  */
-class UnstreamableOutputException extends LogicException implements JaguaExceptionInterface
+final class UnstreamableOutputException extends LogicException implements JaguaExceptionInterface
 {
 }

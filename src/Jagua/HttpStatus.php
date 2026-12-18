@@ -19,7 +19,7 @@ namespace Matecat\Jagua;
  *
  * HTTP status code and message translator
  */
-class HttpStatus
+final class HttpStatus
 {
 
     /**
@@ -107,7 +107,7 @@ class HttpStatus
         // Assigned here, not through setCode() and getMessageFromCode(): every response builds one, so the two
         // method calls showed in the dispatch cost
         $this->code = $code;
-        $this->message = $message ?? static::$httpMessages[$code] ?? '';
+        $this->message = $message ?? self::$httpMessages[$code] ?? '';
     }
 
     /**
@@ -196,6 +196,6 @@ class HttpStatus
      */
     public static function getMessageFromCode(int $int): ?string
     {
-        return static::$httpMessages[$int] ?? null;
+        return self::$httpMessages[$int] ?? null;
     }
 }

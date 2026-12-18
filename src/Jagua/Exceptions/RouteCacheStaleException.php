@@ -21,7 +21,7 @@ namespace Matecat\Jagua\Exceptions;
  *   into the route file. Deleting the cache file does not fix this, because the next request writes the same
  *   file again.
  */
-class RouteCacheStaleException extends RouteCacheException
+final class RouteCacheStaleException extends RouteCacheException
 {
     private const string CHANGED = 'The routes changed after the cache was written: delete the cache file and reload.';
 

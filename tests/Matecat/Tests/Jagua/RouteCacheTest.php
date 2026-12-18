@@ -31,7 +31,6 @@ use Matecat\Jagua\Routes\MatchResult;
 use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\Routes\RouteCache;
 use Matecat\Jagua\Routes\RouteCacheState;
-use Matecat\Jagua\Routes\RouteFactory;
 use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Matecat\Jagua\Tests\Mocks\InvokableController;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
@@ -199,14 +198,15 @@ class RouteCacheTest extends TestCase
      */
     public function testAnEntryKeepsTheRespondArgsAndTheBuiltRoute(): void
     {
-        $factory = new class extends RouteFactory {
+        $factory = new class extends AbstractRouteFactory {
+            /** @throws InvalidArgumentException */
             public function build(
                 callable $callback,
                 ?string $path = Route::STAR_PATH,
                 string|array|null $method = null,
                 ?string $name = null
             ): Route {
-                return parent::build($callback, '/v1' . $path, $method, $name === null ? null : 'v1.' . $name);
+                return $this->newRoute($callback, '/v1' . $path, $method, $name === null ? null : 'v1.' . $name);
             }
         };
         $router = new Router(routeFactory: $factory);
@@ -1449,7 +1449,7 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string, ?string, RouteFactory, RouteFactory, string, string}>
+     * @return array<string, array{string, ?string, AbstractRouteFactory, AbstractRouteFactory, string, string}>
      */
     public static function changedFactories(): array
     {
@@ -1482,8 +1482,8 @@ class RouteCacheTest extends TestCase
     public function testFactoryWhoseOutputChangesThrowsRouteCacheException(
         string $path,
         ?string $name,
-        RouteFactory $recordFactory,
-        RouteFactory $warmFactory,
+        AbstractRouteFactory $recordFactory,
+        AbstractRouteFactory $warmFactory,
         string $uri,
         string $message
     ): void {
@@ -1716,7 +1716,7 @@ class RouteCacheTest extends TestCase
                 $router->respond('GET', '/users', [UserController::class, 'show']);
             });
         });
-        $factory = new class extends RouteFactory {
+        $factory = new class extends AbstractRouteFactory {
             /**
              * @throws RuntimeException Always
              */
@@ -2084,7 +2084,7 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * @return array<string, array{RouteFactory, string}>
+     * @return array<string, array{AbstractRouteFactory, string}>
      */
     public static function changedClosureFactories(): array
     {
@@ -2098,12 +2098,12 @@ class RouteCacheTest extends TestCase
      * A closure route is built again on each request. A factory that builds it with another path or name
      * than it did when the cache was written makes the cache stale.
      *
-     * @param RouteFactory $factory The route factory of the replay
+     * @param AbstractRouteFactory $factory The route factory of the replay
      * @param string $built How the message shows the route it builds
      * @throws Throwable
      */
     #[DataProvider('changedClosureFactories')]
-    public function testClosureWhoseFactoryOutputChangedThrows(RouteFactory $factory, string $built): void
+    public function testClosureWhoseFactoryOutputChangedThrows(AbstractRouteFactory $factory, string $built): void
     {
         $register = static function (Router $router): void {
             $router->respond('GET', '/ping', fn() => 'pong', name: 'p');
@@ -2479,17 +2479,18 @@ class RouteCacheTest extends TestCase
     /**
      * A route factory that records the path and the namespace of each route it builds
      *
-     * @return RouteFactory&object{built: list<string>, namespaces: list<string>}
+     * @return AbstractRouteFactory&object{built: list<string>, namespaces: list<string>}
      */
-    private static function countingFactory(): RouteFactory
+    private static function countingFactory(): AbstractRouteFactory
     {
-        return new class extends RouteFactory {
+        return new class extends AbstractRouteFactory {
             /** @var list<string> */
             public array $built = [];
 
             /** @var list<string> */
             public array $namespaces = [];
 
+            /** @throws InvalidArgumentException */
             public function build(
                 callable $callback,
                 ?string $path = Route::STAR_PATH,
@@ -2499,7 +2500,7 @@ class RouteCacheTest extends TestCase
                 $this->built[] = (string)$path;
                 $this->namespaces[] = $this->namespace;
 
-                return parent::build($callback, $path, $method, $name);
+                return $this->newRoute($callback, $path, $method, $name);
             }
         };
     }
@@ -2509,21 +2510,22 @@ class RouteCacheTest extends TestCase
      *
      * @param string $suffix The suffix
      */
-    private static function renamingFactory(string $suffix): RouteFactory
+    private static function renamingFactory(string $suffix): AbstractRouteFactory
     {
-        return new class ($suffix) extends RouteFactory {
+        return new class ($suffix) extends AbstractRouteFactory {
             public function __construct(private readonly string $suffix)
             {
                 parent::__construct();
             }
 
+            /** @throws InvalidArgumentException */
             public function build(
                 callable $callback,
                 ?string $path = Route::STAR_PATH,
                 string|array|null $method = null,
                 ?string $name = null
             ): Route {
-                return parent::build($callback, $path, $method, $name === null ? null : $name . $this->suffix);
+                return $this->newRoute($callback, $path, $method, $name === null ? null : $name . $this->suffix);
             }
         };
     }
@@ -2533,21 +2535,22 @@ class RouteCacheTest extends TestCase
      *
      * @param string $prefix The prefix
      */
-    private static function prefixingFactory(string $prefix): RouteFactory
+    private static function prefixingFactory(string $prefix): AbstractRouteFactory
     {
-        return new class ($prefix) extends RouteFactory {
+        return new class ($prefix) extends AbstractRouteFactory {
             public function __construct(private readonly string $prefix)
             {
                 parent::__construct();
             }
 
+            /** @throws InvalidArgumentException */
             public function build(
                 callable $callback,
                 ?string $path = Route::STAR_PATH,
                 string|array|null $method = null,
                 ?string $name = null
             ): Route {
-                return parent::build($callback, $this->prefix . $path, $method, $name);
+                return $this->newRoute($callback, $this->prefix . $path, $method, $name);
             }
         };
     }

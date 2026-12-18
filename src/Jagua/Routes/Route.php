@@ -26,7 +26,7 @@ use Matecat\Jagua\HttpMethod;
  *
  * Class to represent a route definition
  */
-class Route
+final class Route
 {
 
     /**
@@ -254,12 +254,9 @@ class Route
     /**
      * Get the name
      *
-     * Final: RouteCollection keys a route by this name once, when the route joins it, so it must
-     * stay the name given to the constructor.
-     *
      * @return string|null
      */
-    final public function getName(): ?string
+    public function getName(): ?string
     {
         return $this->name;
     }

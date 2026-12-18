@@ -25,7 +25,7 @@ use Matecat\Jagua\Exceptions\LockedResponseException;
  *
  * @property mixed $name
  */
-class ServiceProvider
+final class ServiceProvider
 {
 
     /**

@@ -19,7 +19,6 @@ use Matecat\Jagua\DataCollection\ReadOnlyDataCollection;
 use Matecat\Jagua\Exceptions\ReadOnlyCollectionException;
 use Matecat\Jagua\Tests\AbstractJaguaTestCase;
 use OutOfBoundsException;
-use ReflectionClass;
 
 /**
  * ReadOnlyDataCollectionTest
@@ -41,14 +40,6 @@ class ReadOnlyDataCollectionTest extends AbstractJaguaTestCase
         $this->expectExceptionMessage('Cannot modify readonly property');
         // @phpstan-ignore property.readOnlyAssignOutOfClass (the test proves PHP refuses it)
         $collection->values = [];
-    }
-
-    /**
-     * The class is final, so no subclass can add a write that breaks the read-only promise
-     */
-    public function testTheClassIsFinal(): void
-    {
-        $this->assertTrue((new ReflectionClass(ReadOnlyDataCollection::class))->isFinal());
     }
 
     /**

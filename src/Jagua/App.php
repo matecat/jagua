@@ -21,7 +21,7 @@ use Matecat\Jagua\Exceptions\UnknownServiceException;
 /**
  * App
  */
-class App
+final class App
 {
 
     /**

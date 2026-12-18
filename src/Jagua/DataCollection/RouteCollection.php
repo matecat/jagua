@@ -26,7 +26,7 @@ use Matecat\Jagua\Routes\Route;
  * prepareNamed() builds the name keys: every route keyed by its name, or by its object hash when
  * unnamed, in the collection's order. Router::getPathFor() looks a route up by these keys.
  */
-class RouteCollection extends DataCollection
+final class RouteCollection extends DataCollection
 {
 
     /**

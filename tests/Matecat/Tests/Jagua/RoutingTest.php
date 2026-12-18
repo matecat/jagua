@@ -16,6 +16,7 @@ use ArrayObject;
 use Exception;
 use Matecat\Jagua\App;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
+use Matecat\Jagua\Exceptions\DuplicateServiceException;
 use Matecat\Jagua\Exceptions\HttpException;
 use Matecat\Jagua\Exceptions\HttpExceptionInterface;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
@@ -35,6 +36,7 @@ use Error;
 use InvalidArgumentException;
 use RuntimeException;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
+use stdClass;
 
 /**
  * RoutingTest
@@ -129,33 +131,33 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
     /**
      * @throws InvalidArgumentException
+     * @throws DuplicateServiceException
      */
     public function testAppReference(): void
     {
         $this->expectOutputString('ab');
 
-        // create a new app with a defined property state to avoid the php 8 warning: "Creation of dynamic property Matecat\Jagua\App::$state is deprecated"
-        $router_one = new class extends App {
-            public string $state = '';
-        };
+        // App is final and has no properties of its own: the callbacks share their state through a service
+        $router_one = new App();
+        $router_one->register('state', static fn(): stdClass => (object)['value' => '']);
 
         $router = new Router(null, $router_one);
         $router->respond(
             path: '*',
             callback: function ($request, $response, $service, $app) {
-                $app->state = 'a';
+                $app->state->value = 'a';
             }
         );
         $router->respond(
             path: '*',
             callback: function ($request, $response, $service, $app) {
-                $app->state .= 'b';
+                $app->state->value .= 'b';
             }
         );
         $router->respond(
             path: '/',
             callback: function ($request, $response, $service, $app) {
-                print $app->state;
+                print $app->state->value;
             }
         );
 

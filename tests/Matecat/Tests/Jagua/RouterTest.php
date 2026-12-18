@@ -33,6 +33,7 @@ use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Throwable;
 use TypeError;
 use Matecat\Jagua\Exceptions\LockedResponseException;
+use ReflectionClass;
 use ReflectionException;
 use ReflectionMethod;
 use ReflectionProperty;
@@ -1631,11 +1632,12 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testRouteHasNoSetName(): void
     {
-        $this->assertFalse(method_exists(Route::class, 'setName'));
-        $this->assertFalse(method_exists(Route::class, 'nameChanges'));
-        $this->assertFalse(method_exists(Route::class, 'markNameIndexed'));
+        $route = new ReflectionClass(Route::class);
+        $this->assertFalse($route->hasMethod('setName'));
+        $this->assertFalse($route->hasMethod('nameChanges'));
+        $this->assertFalse($route->hasMethod('markNameIndexed'));
         $this->assertTrue((new ReflectionProperty(Route::class, 'name'))->isReadOnly());
-        $this->assertTrue((new ReflectionMethod(Route::class, 'getName'))->isFinal());
+        $this->assertTrue($route->isFinal());
     }
 
     /**

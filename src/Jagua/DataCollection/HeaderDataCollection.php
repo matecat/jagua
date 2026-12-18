@@ -22,7 +22,7 @@ namespace Matecat\Jagua\DataCollection;
  * The constructor keeps the header names as given. To build one from server vars, pass them through normalize()
  * first: new HeaderDataCollection(HeaderDataCollection::normalize($server)).
  */
-class HeaderDataCollection extends DataCollection
+final class HeaderDataCollection extends DataCollection
 {
     /**
      * Turns server vars into headers: "HTTP_FOO_BAR" becomes "Foo-Bar" and "CONTENT_TYPE" becomes "Content-Type"
