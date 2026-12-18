@@ -72,42 +72,12 @@ class DataCollection implements ReadableDataCollectionInterface
      */
     public function keys(?array $mask = null, bool $fill_with_nulls = true): array
     {
-        // Without a mask, return the array without a call to the helper. The helper gives the same result, so
-        // removing this guard is an equivalent mutant.
-        // @infection-ignore-all
+        // Without a mask, the array as it is
         if (null === $mask) {
             return array_keys($this->attributes);
         }
 
-        return self::maskKeys($this->attributes, $mask, $fill_with_nulls);
-    }
-
-    /**
-     * Returns the keys of an array, with the mask rules of keys()
-     *
-     * ReadOnlyDataCollection shares these rules, so they are static and take the array.
-     *
-     * @param array<array-key, mixed> $attributes The array to read
-     * @param string[]|null $mask The keys to keep, or null for every key
-     * @param bool $fill_with_nulls Whether the masked keys the array lacks are returned too
-     *
-     * @return list<array-key>
-     */
-    public static function maskKeys(array $attributes, ?array $mask, bool $fill_with_nulls): array
-    {
-        if (null !== $mask) {
-            // Keep the masked keys the array holds, in its order. They are unique, as the keys of an array are.
-            $keys = array_intersect(array_keys($attributes), $mask);
-            if ($fill_with_nulls) {
-                // Append the masked keys it lacks, each once. The union operator would drop a mask entry whose
-                // index the first part already uses, so array_merge() appends them.
-                $keys = array_unique(array_merge($keys, $mask));
-            }
-
-            return array_values($keys);
-        }
-
-        return array_keys($attributes);
+        return CollectionMask::keys($this->attributes, $mask, $fill_with_nulls);
     }
 
     /**
@@ -124,52 +94,12 @@ class DataCollection implements ReadableDataCollectionInterface
      */
     public function all(?array $mask = null, bool $fill_with_nulls = true): array
     {
-        // Without a mask, return the array without a call to the helper. The helper gives the same result, so
-        // removing this guard is an equivalent mutant.
-        // @infection-ignore-all
+        // Without a mask, the array as it is
         if (null === $mask) {
             return $this->attributes;
         }
 
-        return self::maskValues($this->attributes, $mask, $fill_with_nulls);
-    }
-
-    /**
-     * Returns the values of an array, with the mask rules of all()
-     *
-     * ReadOnlyDataCollection shares these rules, so they are static and take the array.
-     *
-     * @param array<array-key, mixed> $attributes The array to read
-     * @param string[]|null $mask The keys to keep, or null for every key
-     * @param bool $fill_with_nulls Whether the masked keys the array lacks are returned with a null value
-     *
-     * @return array<array-key, mixed>
-     */
-    public static function maskValues(array $attributes, ?array $mask, bool $fill_with_nulls): array
-    {
-        if (null !== $mask) {
-            /*
-             * Make sure that each key in the mask has at least a
-             * null value, since the user will expect the key to exist
-             */
-            if ($fill_with_nulls) {
-                $filled = array_fill_keys($mask, null);
-            } else {
-                $filled = [];
-            }
-
-            /*
-             * Remove all the keys from the attributes
-             * that aren't in the mask
-             */
-
-            return array_intersect_key(
-                $attributes,
-                array_flip($mask)
-            ) + $filled;
-        }
-
-        return $attributes;
+        return CollectionMask::values($this->attributes, $mask, $fill_with_nulls);
     }
 
     /**
@@ -412,7 +342,7 @@ class DataCollection implements ReadableDataCollectionInterface
      *
      * Allows the access of attributes of this instance while treating it like an array
      *
-     * @param string $offset The name of the parameter to return
+     * @param int|string $offset The name of the parameter to return
      *
      * @return mixed
      * @see ArrayAccess::offsetGet
@@ -420,7 +350,8 @@ class DataCollection implements ReadableDataCollectionInterface
      */
     public function offsetGet(mixed $offset): mixed
     {
-        return $this->get($offset);
+        // An int key, such as the 7 of "?7=a", reads as its string, which PHP turns back into the int key
+        return $this->get((string)$offset);
     }
 
     /**
@@ -428,7 +359,7 @@ class DataCollection implements ReadableDataCollectionInterface
      *
      * Allows the access of attributes of this instance while treating it like an array
      *
-     * @param string $offset The name of the parameter to set
+     * @param int|string $offset The name of the parameter to set
      * @param mixed $value The value of the parameter to set
      *
      * @return void
@@ -437,7 +368,8 @@ class DataCollection implements ReadableDataCollectionInterface
      */
     public function offsetSet(mixed $offset, mixed $value): void
     {
-        $this->set($offset, $value);
+        // Only an int key is cast: an append ($collection[] = ...) gives null, and set() refuses it
+        $this->set(is_int($offset) ? (string)$offset : $offset, $value);
     }
 
     /**
@@ -445,7 +377,7 @@ class DataCollection implements ReadableDataCollectionInterface
      *
      * Allows the access of attributes of this instance while treating it like an array
      *
-     * @param string $offset The name of the parameter
+     * @param int|string $offset The name of the parameter
      *
      * @return boolean
      * @see ArrayAccess::offsetExists
@@ -453,7 +385,7 @@ class DataCollection implements ReadableDataCollectionInterface
      */
     public function offsetExists($offset): bool
     {
-        return $this->exists($offset);
+        return $this->exists((string)$offset);
     }
 
     /**
@@ -461,7 +393,7 @@ class DataCollection implements ReadableDataCollectionInterface
      *
      * Allows the access of attributes of this instance while treating it like an array
      *
-     * @param string $offset The name of the parameter
+     * @param int|string $offset The name of the parameter
      *
      * @return void
      * @see ArrayAccess::offsetUnset
@@ -469,7 +401,7 @@ class DataCollection implements ReadableDataCollectionInterface
      */
     public function offsetUnset($offset): void
     {
-        $this->remove($offset);
+        $this->remove((string)$offset);
     }
 
     /**
@@ -484,5 +416,15 @@ class DataCollection implements ReadableDataCollectionInterface
     public function count(): int
     {
         return count($this->attributes);
+    }
+
+    /**
+     * Returns the values for json_encode()
+     *
+     * @return array<array-key, mixed>
+     */
+    public function jsonSerialize(): array
+    {
+        return $this->attributes;
     }
 }

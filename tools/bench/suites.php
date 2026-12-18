@@ -12,25 +12,38 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
+use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 
 /**
  * @param list<array{path: string, result: string, register: string}> $routes
  * @param list<array{path: string, result: string, register: string}> $dispatch
+ *
+ * @throws InvalidArgumentException
+ * @throws LockedResponseException
  */
 function runSuiteOnce(array $routes, array $dispatch): float
 {
+    // The request data is read-only: one request per path, built before the clock starts
+    $requests = array_map(
+        static fn(array $test): Request => new Request([], [], [], ['REQUEST_URI' => $test['path']]),
+        $dispatch
+    );
     gc_collect_cycles();
     $start = hrtime(true);
     $router = new Router();
-    $request = Request::createFromGlobals();
     foreach ($routes as $route) {
-        $router->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
+        // A route with params answers with them, as the expected result of suite 8 is; a static route, as in
+        // suites 4 to 6, answers with its own expected result
+        $result = $route['result'];
+        $callback = str_contains($route['register'], '[:')
+            ? static fn(Request $r): string => $r->param('one') . $r->param('two')
+            : static fn(): string => $result;
+        $router->respond('GET', $route['register'], $callback);
     }
-    foreach ($dispatch as $test) {
-        $request->server()->set('REQUEST_URI', $test['path']);
-        $router->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
+    foreach ($dispatch as $i => $test) {
+        $router->dispatch($requests[$i], capture: Router::DISPATCH_CAPTURE_AND_RETURN);
         if ($router->response()->body() !== $test['result']) {
             fwrite(STDERR, "MISMATCH {$test['path']}: '{$router->response()->body()}' != '{$test['result']}'\n");
             exit(1);
@@ -40,23 +53,35 @@ function runSuiteOnce(array $routes, array $dispatch): float
     return (hrtime(true) - $start) / 1e6;
 }
 
-$pickers = [
-    // the route in the middle of the list
-    4 => static fn(array $t): array => [$t[intdiv(count($t), 2)]],
-    // the longest path
-    5 => static function (array $t): array {
+/**
+ * The routes a suite dispatches
+ *
+ * @param list<array{path: string, result: string, register: string}> $t
+ *
+ * @return list<array{path: string, result: string, register: string}>
+ */
+function pickDispatch(int $suite, array $t): array
+{
+    if ($suite === 5) {
+        // the longest path
         usort($t, static fn(array $a, array $b): int => strlen($b['path']) <=> strlen($a['path']));
-        return [$t[0]];
-    },
-    // the last route
-    6 => static fn(array $t): array => [$t[count($t) - 1]],
-    // every route
-    8 => static fn(array $t): array => $t,
-];
 
-foreach ($pickers as $suite => $pick) {
+        return [$t[0]];
+    }
+
+    return match ($suite) {
+        // the route in the middle of the list
+        4 => [$t[intdiv(count($t), 2)]],
+        // the last route
+        6 => [$t[count($t) - 1]],
+        // every route
+        default => $t,
+    };
+}
+
+foreach ([4, 5, 6, 8] as $suite) {
     $routes = benchLoadSuite($suite, ['[:one]', '[:two]', '[:three]']);
-    $dispatch = $pick($routes);
+    $dispatch = pickDispatch($suite, $routes);
     $times = [];
     for ($i = 0; $i < 20; $i++) {
         $times[] = runSuiteOnce($routes, $dispatch);

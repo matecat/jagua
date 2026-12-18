@@ -2,12 +2,9 @@
 /**
  * Jagua - A fast & flexible router for PHP (formerly klein.php)
  *
- * @author          Chris O'Hara <cohara87@gmail.com>
- * @author          Trevor Suarez (Rican7) (contributor and v2 refactorer)
- * @author          Domenico Lupinetti (Ostico <ostico@gmail.com>) (contributor and v3 refactorer)
- * @copyright   (c) Chris O'Hara
- * @link            https://github.com/matecat/jagua
- * @license         MIT
+ * @author      Domenico Lupinetti (Ostico <ostico@gmail.com>)
+ * @link        https://github.com/matecat/jagua
+ * @license     MIT
  */
 
 declare(strict_types=1);
@@ -17,6 +14,7 @@ namespace Matecat\Jagua\DataCollection;
 use ArrayAccess;
 use Countable;
 use IteratorAggregate;
+use JsonSerializable;
 use OutOfBoundsException;
 
 /**
@@ -27,12 +25,12 @@ use OutOfBoundsException;
  * request parts through it without depending on which class holds them.
  *
  * Array syntax can always read. A write through array syntax depends on the class: DataCollection stores the
- * value, and ReadOnlyDataCollection throws ReadOnlyCollectionException.
+ * value, and ReadOnlyDataCollection throws ReadOnlyCollectionException. json_encode() gives the values.
  *
  * @extends IteratorAggregate<array-key, mixed>
  * @extends ArrayAccess<array-key, mixed>
  */
-interface ReadableDataCollectionInterface extends IteratorAggregate, ArrayAccess, Countable
+interface ReadableDataCollectionInterface extends IteratorAggregate, ArrayAccess, Countable, JsonSerializable
 {
     /**
      * Returns the keys of the collection

@@ -2,12 +2,9 @@
 /**
  * Jagua - A fast & flexible router for PHP (formerly klein.php)
  *
- * @author          Chris O'Hara <cohara87@gmail.com>
- * @author          Trevor Suarez (Rican7) (contributor and v2 refactorer)
- * @author          Domenico Lupinetti (Ostico <ostico@gmail.com>) (contributor and v3 refactorer)
- * @copyright   (c) Chris O'Hara
- * @link            https://github.com/matecat/jagua
- * @license         MIT
+ * @author      Domenico Lupinetti (Ostico <ostico@gmail.com>)
+ * @link        https://github.com/matecat/jagua
+ * @license     MIT
  */
 
 declare(strict_types=1);
@@ -29,7 +26,7 @@ use LogicException;
 final class ReadOnlyCollectionException extends LogicException implements JaguaExceptionInterface
 {
     /**
-     * Builds the exception for a change to a key of the request data
+     * Builds the exception for a change to a key of a read-only collection
      *
      * @param string $key The key the code tried to change
      *
@@ -37,8 +34,20 @@ final class ReadOnlyCollectionException extends LogicException implements JaguaE
      */
     public static function forKey(string $key): self
     {
+        return new self("Cannot change '$key': the collection is read-only");
+    }
+
+    /**
+     * Builds the exception for a change to a request param through property syntax on the request
+     *
+     * @param string $param The param the code tried to change
+     *
+     * @return self
+     */
+    public static function forRequestParam(string $param): self
+    {
         return new self(
-            "Cannot change '$key': the request data is read-only. Put the values you compute in Request::attributes()"
+            "Cannot change '$param': the request data is read-only. Put the values you compute in Request::attributes()"
         );
     }
 }

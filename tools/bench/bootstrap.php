@@ -41,6 +41,8 @@ function benchDataDir(): string
  * @param list<string> $paramNames for example ['[:one]', '[:two]']
  *
  * @return list<array{path: string, result: string, register: string}>
+ *
+ * @throws JsonException
  */
 function benchLoadSuite(int $suite, array $paramNames): array
 {

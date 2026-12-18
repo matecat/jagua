@@ -171,8 +171,7 @@ class MutationCoverageTest extends AbstractJaguaTestCase
             echo var_export($request->param('id'), true);
         });
 
-        $request = MockRequestFactory::create('/plain');
-        $request->setParamsNamed(['id' => 'stale']);
+        $request = MockRequestFactory::create('/plain')->withParamsNamed(['id' => 'stale']);
 
         $this->assertSame('NULL', $this->dispatchAndReturnOutput($request));
     }

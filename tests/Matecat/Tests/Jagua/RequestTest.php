@@ -17,6 +17,7 @@ use Matecat\Jagua\Exceptions\ReadOnlyCollectionException;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Tests;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
+use Matecat\Jagua\Tests\Mocks\PhpInputStream;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -126,7 +127,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         );
 
         // Set our named params
-        $request->setParamsNamed($named);
+        $request = $request->withParamsNamed($named);
 
         // Merge our params for our expected results (cookies first: GET and POST override them)
         $params = array_merge($cookies, $params_get, $params_post, $named);
@@ -168,13 +169,14 @@ class RequestTest extends Tests\AbstractJaguaTestCase
             ['post' => 'p', 'named' => 'p'],
             ['cookie' => 'c', 'get' => 'c', 'post' => 'c', 'named' => 'c']
         );
-        $request->setParamsNamed(['named' => 'n']);
+        $request = $request->withParamsNamed(['named' => 'n']);
 
         $this->assertSame('c', $request->param('cookie'));
         $this->assertSame('g', $request->param('get'));
         $this->assertSame('p', $request->param('post'));
         $this->assertSame('n', $request->param('named'));
-        $this->assertSame('n', $request->__get('named'));
+        // @phpstan-ignore property.notFound (property syntax reads a key through __get())
+        $this->assertSame('n', $request->named);
         $this->assertTrue(isset($request->cookie));
         $this->assertFalse(isset($request->missing));
         $this->assertSame('d', $request->param('missing', 'd'));
@@ -185,11 +187,11 @@ class RequestTest extends Tests\AbstractJaguaTestCase
      */
     public function testAParamWhoseLastValueIsNullGivesTheDefault(): void
     {
-        $request = new Request(['key' => 'g']);
-        $request->setParamsNamed(['key' => null]);
+        $request = (new Request(['key' => 'g']))->withParamsNamed(['key' => null]);
 
         $this->assertSame('d', $request->param('key', 'd'));
-        $this->assertNull($request->__get('key'));
+        // @phpstan-ignore property.notFound (property syntax reads a key through __get())
+        $this->assertNull($request->key);
         $this->assertFalse(isset($request->key));
     }
 
@@ -247,18 +249,22 @@ class RequestTest extends Tests\AbstractJaguaTestCase
      */
     public function testAParamCannotBeSetAsAProperty(): void
     {
-        $request = new Request(['id' => '7']);
+        $request = new Request(['page' => '7']);
 
         $this->expectException(ReadOnlyCollectionException::class);
-        $request->__set('id', '8');
+        $this->expectExceptionMessage(
+            "Cannot change 'page': the request data is read-only. Put the values you compute in Request::attributes()"
+        );
+        // @phpstan-ignore property.notFound (property syntax writes a key through __set())
+        $request->page = '8';
     }
 
     public function testAParamCannotBeUnsetAsAProperty(): void
     {
-        $request = new Request(['id' => '7']);
+        $request = new Request(['page' => '7']);
 
         $this->expectException(ReadOnlyCollectionException::class);
-        $request->__unset('id');
+        unset($request->page);
     }
 
     /**
@@ -280,19 +286,39 @@ class RequestTest extends Tests\AbstractJaguaTestCase
     }
 
     /**
-     * setParamsNamed() gives the request a new collection: one that code already holds keeps its values
+     * withParamsNamed() gives a copy of the request with the named params, as a test or a PSR-7 bridge needs, and
+     * leaves the request it was called on as it was
      */
-    public function testSetParamsNamedLeavesTheOldCollectionAsItWas(): void
+    public function testWithParamsNamedGivesACopyWithTheNamedParams(): void
+    {
+        $request = new Request(['get' => 'g'], [], [], ['REQUEST_URI' => '/a']);
+        $request->attributes()->set('flag', 1);
+
+        $copy = $request->withParamsNamed(['id' => '7']);
+
+        $this->assertNotSame($request, $copy);
+        $this->assertSame(['id' => '7'], $copy->paramsNamed()->values);
+        $this->assertSame('7', $copy->param('id'));
+        $this->assertSame([], $request->paramsNamed()->values);
+        $this->assertSame($request->paramsGet(), $copy->paramsGet());
+        $this->assertSame('/a', $copy->uri());
+        $this->assertSame(1, $copy->attributes()->get('flag'));
+    }
+
+    /**
+     * A clone gets its own attributes bag: a value one of them sets stays out of the other
+     */
+    public function testACloneHasItsOwnAttributes(): void
     {
         $request = new Request();
-        $request->setParamsNamed(['id' => '1']);
-        $held = $request->paramsNamed();
+        $request->attributes()->set('a', 1);
 
-        $request->setParamsNamed(['id' => '2']);
+        $clone = clone $request;
+        $clone->attributes()->set('b', 2);
+        $request->attributes()->set('c', 3);
 
-        $this->assertSame(['id' => '1'], $held->values);
-        $this->assertSame(['id' => '2'], $request->paramsNamed()->values);
-        $this->assertSame('2', $request->param('id'));
+        $this->assertSame(['a' => 1, 'b' => 2], $clone->attributes()->all());
+        $this->assertSame(['a' => 1, 'c' => 3], $request->attributes()->all());
     }
 
     /**
@@ -301,8 +327,7 @@ class RequestTest extends Tests\AbstractJaguaTestCase
     public function testEmptyCollectionsAreOneSharedInstance(): void
     {
         $first = new Request();
-        $second = new Request(['id' => '1']);
-        $second->setParamsNamed([]);
+        $second = (new Request(['id' => '1']))->withParamsNamed([]);
 
         $empty = $first->paramsGet();
         $this->assertSame([], $empty->values);
@@ -419,6 +444,26 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $request = new Request([], [], [], [], [], $body);
 
         $this->assertSame($body, $request->body());
+    }
+
+    /**
+     * Without a body given to the constructor, body() reads php://input
+     */
+    public function testBodyReadsTheInputStream(): void
+    {
+        $body = PhpInputStream::serve('{"a":1}', fn() => (new Request())->body());
+
+        $this->assertSame('{"a":1}', $body);
+    }
+
+    /**
+     * A read of php://input that fails gives an empty body
+     */
+    public function testBodyIsEmptyWhenTheInputStreamFails(): void
+    {
+        $body = PhpInputStream::serve(null, fn() => (new Request())->body());
+
+        $this->assertSame('', $body);
     }
 
     public function testMethod(): void

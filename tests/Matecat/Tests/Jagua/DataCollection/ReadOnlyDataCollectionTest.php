@@ -2,9 +2,7 @@
 /**
  * Jagua - A fast & flexible router for PHP (formerly klein.php)
  *
- * @author      Chris O'Hara <cohara87@gmail.com>
- * @author      Trevor Suarez (Rican7) (contributor and v2 refactorer)
- * @copyright   (c) Chris O'Hara
+ * @author      Domenico Lupinetti (Ostico <ostico@gmail.com>)
  * @link        https://github.com/matecat/jagua
  * @license     MIT
  */
@@ -14,6 +12,7 @@ declare(strict_types=1);
 namespace Matecat\Jagua\Tests\DataCollection;
 
 use Error;
+use JsonException;
 use Matecat\Jagua\DataCollection\DataCollection;
 use Matecat\Jagua\DataCollection\ReadableDataCollectionInterface;
 use Matecat\Jagua\DataCollection\ReadOnlyDataCollection;
@@ -147,7 +146,8 @@ class ReadOnlyDataCollectionTest extends AbstractJaguaTestCase
         $this->assertNull($collection['missing']);
         $this->assertTrue(isset($collection['empty']));
         $this->assertFalse(isset($collection['missing']));
-        $this->assertSame('ann', $collection->__get('name'));
+        // @phpstan-ignore property.notFound (property syntax reads a key through __get())
+        $this->assertSame('ann', $collection->name);
         $this->assertTrue(isset($collection->empty));
         $this->assertFalse(isset($collection->missing));
     }
@@ -176,7 +176,8 @@ class ReadOnlyDataCollectionTest extends AbstractJaguaTestCase
         $collection = new ReadOnlyDataCollection(self::VALUES);
 
         $this->expectException(ReadOnlyCollectionException::class);
-        $collection->__set('id', '8');
+        // @phpstan-ignore property.notFound (the test proves the write throws)
+        $collection->id = '8';
     }
 
     public function testPropertySyntaxCannotUnset(): void
@@ -184,7 +185,56 @@ class ReadOnlyDataCollectionTest extends AbstractJaguaTestCase
         $collection = new ReadOnlyDataCollection(self::VALUES);
 
         $this->expectException(ReadOnlyCollectionException::class);
-        $collection->__unset('id');
+        unset($collection->id);
+    }
+
+    /**
+     * A request with "?7=a" holds the int key 7: array syntax reads it, and a write or an unset of it throws the
+     * exception of every other write, not a TypeError
+     */
+    public function testArraySyntaxTakesAnIntKey(): void
+    {
+        $collection = new ReadOnlyDataCollection(self::VALUES);
+
+        $this->assertSame('zero', $collection[0]);
+        $this->assertTrue(isset($collection[0]));
+        $this->assertFalse(isset($collection[1]));
+        foreach ([static fn() => $collection[0] = 'x', static function () use ($collection): void {
+            unset($collection[0]);
+        }] as $write) {
+            try {
+                $write();
+                $this->fail('A write of an int key must throw.');
+            } catch (ReadOnlyCollectionException $e) {
+                $this->assertStringContainsString("'0'", $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * The message names the key and the collection, not the request: the class serves other code too
+     */
+    public function testTheMessageOfAWriteNamesTheKey(): void
+    {
+        $collection = new ReadOnlyDataCollection(self::VALUES);
+
+        $this->expectException(ReadOnlyCollectionException::class);
+        $this->expectExceptionMessage("Cannot change 'id': the collection is read-only");
+        $collection['id'] = '8';
+    }
+
+    /**
+     * json_encode() gives the values, as it does for DataCollection, not the object that holds them
+     *
+     * @throws JsonException
+     */
+    public function testJsonEncodeGivesTheValues(): void
+    {
+        $this->assertSame(json_encode(self::VALUES, JSON_THROW_ON_ERROR), json_encode(
+            new ReadOnlyDataCollection(self::VALUES),
+            JSON_THROW_ON_ERROR
+        ));
+        $this->assertSame('[]', json_encode(ReadOnlyDataCollection::of([]), JSON_THROW_ON_ERROR));
     }
 
     /**

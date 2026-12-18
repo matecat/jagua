@@ -20,7 +20,7 @@ $router = new Router();
 
 $start = hrtime(true);
 foreach ($routes as $route) {
-    $router->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
+    $router->respond('GET', $route['register'], static fn(Request $r): string => $r->param('one') . $r->param('two'));
 }
 $register = (hrtime(true) - $start) / 1e6;
 
@@ -37,10 +37,13 @@ foreach ($routes as $route) {
 }
 $lookupTime = (hrtime(true) - $start) / 1e6;
 
-$request = Request::createFromGlobals();
+// The request data is read-only: one request per path, built before the clock starts
+$requests = array_map(
+    static fn(array $route): Request => new Request([], [], [], ['REQUEST_URI' => $route['path']]),
+    $routes
+);
 $start = hrtime(true);
-foreach ($routes as $route) {
-    $request->server()->set('REQUEST_URI', $route['path']);
+foreach ($requests as $request) {
     $router->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
 }
 $dispatchTime = (hrtime(true) - $start) / 1e6;

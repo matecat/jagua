@@ -2,12 +2,9 @@
 /**
  * Jagua - A fast & flexible router for PHP (formerly klein.php)
  *
- * @author          Chris O'Hara <cohara87@gmail.com>
- * @author          Trevor Suarez (Rican7) (contributor and v2 refactorer)
- * @author          Domenico Lupinetti (Ostico <ostico@gmail.com>) (contributor and v3 refactorer)
- * @copyright   (c) Chris O'Hara
- * @link            https://github.com/matecat/jagua
- * @license         MIT
+ * @author      Domenico Lupinetti (Ostico <ostico@gmail.com>)
+ * @link        https://github.com/matecat/jagua
+ * @license     MIT
  */
 
 declare(strict_types=1);
@@ -25,13 +22,17 @@ use OutOfBoundsException;
  * and the uploaded files. The values are fixed when the collection is built. They are public, so a caller that
  * reads many of them, or needs speed, reads the array; the methods give the same API as DataCollection for
  * reading. Array and property syntax can read but not write: a write throws ReadOnlyCollectionException.
+ * Property syntax reads the public $values property for the name "values", so a key named "values" is read with
+ * get('values') or array syntax.
  *
  * It does not extend DataCollection, because a readonly property cannot replace a mutable one. A PSR-7 bridge
  * maps each collection to a ServerRequestInterface part (query params, parsed body, cookie params, server
  * params, uploaded files, attributes) by reading the values, with no copy and no way for one side to change
  * what the other sees.
+ *
+ * Final: a subclass could take back the guarantee that the values never change, and of() always builds this class.
  */
-class ReadOnlyDataCollection implements ReadableDataCollectionInterface
+final class ReadOnlyDataCollection implements ReadableDataCollectionInterface
 {
     /**
      * Builds the collection
@@ -69,14 +70,12 @@ class ReadOnlyDataCollection implements ReadableDataCollectionInterface
      */
     public function keys(?array $mask = null, bool $fill_with_nulls = true): array
     {
-        // Without a mask, return the array without a call to the helper. The helper gives the same result, so
-        // removing this guard is an equivalent mutant.
-        // @infection-ignore-all
+        // Without a mask, the array as it is
         if (null === $mask) {
             return array_keys($this->values);
         }
 
-        return DataCollection::maskKeys($this->values, $mask, $fill_with_nulls);
+        return CollectionMask::keys($this->values, $mask, $fill_with_nulls);
     }
 
     /**
@@ -89,14 +88,12 @@ class ReadOnlyDataCollection implements ReadableDataCollectionInterface
      */
     public function all(?array $mask = null, bool $fill_with_nulls = true): array
     {
-        // Without a mask, return the array without a call to the helper. The helper gives the same result, so
-        // removing this guard is an equivalent mutant.
-        // @infection-ignore-all
+        // Without a mask, the array as it is
         if (null === $mask) {
             return $this->values;
         }
 
-        return DataCollection::maskValues($this->values, $mask, $fill_with_nulls);
+        return CollectionMask::values($this->values, $mask, $fill_with_nulls);
     }
 
     /**
@@ -214,19 +211,20 @@ class ReadOnlyDataCollection implements ReadableDataCollectionInterface
     /**
      * Returns the value of a key read with array syntax, or null when it gives none
      *
-     * @param string $offset The key to read
+     * @param int|string $offset The key to read
      *
      * @return mixed
      */
     public function offsetGet(mixed $offset): mixed
     {
-        return $this->get($offset);
+        // An int key, such as the 7 of "?7=a", reads as its string, which PHP turns back into the int key
+        return $this->get((string)$offset);
     }
 
     /**
      * Refuses a write through array syntax
      *
-     * @param string $offset The key of the write
+     * @param int|string $offset The key of the write
      * @param mixed $value The value of the write
      *
      * @return void
@@ -240,26 +238,26 @@ class ReadOnlyDataCollection implements ReadableDataCollectionInterface
     /**
      * Tells whether the collection holds a key read with array syntax, even one whose value is null
      *
-     * @param string $offset The key to look for
+     * @param int|string $offset The key to look for
      *
      * @return bool
      */
     public function offsetExists(mixed $offset): bool
     {
-        return $this->exists($offset);
+        return $this->exists((string)$offset);
     }
 
     /**
      * Refuses an unset through array syntax
      *
-     * @param string $offset The key of the unset
+     * @param int|string $offset The key of the unset
      *
      * @return void
      * @throws ReadOnlyCollectionException Always
      */
     public function offsetUnset(mixed $offset): void
     {
-        throw ReadOnlyCollectionException::forKey($offset);
+        throw ReadOnlyCollectionException::forKey((string)$offset);
     }
 
     /**
@@ -270,5 +268,15 @@ class ReadOnlyDataCollection implements ReadableDataCollectionInterface
     public function count(): int
     {
         return count($this->values);
+    }
+
+    /**
+     * Returns the values for json_encode()
+     *
+     * @return array<array-key, mixed>
+     */
+    public function jsonSerialize(): array
+    {
+        return $this->values;
     }
 }

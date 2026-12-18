@@ -283,6 +283,27 @@ final class StreamingInProcessTest extends AbstractJaguaTestCase
     }
 
     /**
+     * What a route echoes after its last chunk is flushed when the dispatch ends, as a last piece
+     *
+     * @throws InvalidArgumentException
+     * @throws LockedResponseException
+     */
+    #[RunInSeparateProcess]
+    public function testDispatchFlushesWhatARouteEchoesAfterItsLastChunk(): void
+    {
+        $flushed = self::collectFromABottomBuffer();
+        $this->router->respond(callback: function ($request, Response $response): void {
+            $response->chunk('first;');
+            echo 'tail;';
+        });
+
+        $this->router->dispatch();
+
+        $this->assertSame(['first;', 'tail;'], $flushed->getArrayCopy());
+        ob_end_clean();
+    }
+
+    /**
      * @throws InvalidArgumentException
      * @throws LockedResponseException
      */

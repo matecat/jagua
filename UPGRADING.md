@@ -96,11 +96,44 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   ```
 
   To build a request with other data, such as in a test, pass the data to the constructor:
-  `new Request($get, $post, $cookies, $server, $files, $body)`. The headers come from the server vars
+  `new Request($get, $post, $cookies, $server, $files, $body)`, and add named params with
+  `withParamsNamed()`, which returns a copy:
+
+  ```php
+  // 4.0.0-alpha2
+  $request->paramsNamed()->set('id', 7);
+
+  // 4.0.0-alpha3
+  $request = $request->withParamsNamed(['id' => 7]);
+  ```
+
+   The headers come from the server vars
   (`HTTP_*` and `CONTENT_*`); `userAgent()` reads only the `User-Agent` header, so the `USER_AGENT`
   key that code could set on `headers()` is no longer read. A subclass of `Request` that reads its
   collection properties gets a `ReadOnlyDataCollection`, and the private `$headerSource` property is
-  gone.
+  gone. A subclass that overrides `__set()` or `__unset()` declares `: void`, and one that declares its
+  own `$attributes` property renames it: `Request` now has a protected `$attributes` property.
+
+- The router gives the request a new named params collection for each matching route. Code that keeps
+  the collection of `paramsNamed()` across routes, such as middleware, reads `paramsNamed()` again to
+  see the params of a later route.
+- `ReadOnlyDataCollection` is `final`, so a test cannot mock it. A test that stubs `headers()`, or any
+  other collection of the request, returns a real collection. A `HeaderDataCollection` no longer fits:
+  `headers()` returns a `ReadOnlyDataCollection`, and its keys are header names (`Content-Type`):
+
+  ```php
+  // 4.0.0-alpha2
+  $headers = $this->createMock(HeaderDataCollection::class);
+  $headers->method('get')->willReturn('application/json');
+  $request->method('headers')->willReturn($headers);
+
+  // 4.0.0-alpha3
+  $request->method('headers')->willReturn(new ReadOnlyDataCollection(['Content-Type' => 'application/json']));
+  ```
+
+- `DataCollection::keys()` with a mask returns a list. Code that read the indexes of the result, which
+  were the indexes of `array_keys()`, reads the keys as a list.
+- `json_encode()` of a `DataCollection` gives its values, not `{}`.
 
 - `ServerDataCollection` is removed. Code that built one to stand for the server vars, such as a test
   that stubs `server()`, builds a `ReadOnlyDataCollection` instead, or passes the vars to the `Request`

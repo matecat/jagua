@@ -177,9 +177,10 @@ class Request
     {
         if (null === $this->id) {
             // Random, not time-based (uniqid() can be guessed). Same lengths as before:
-            // 40 hex chars (sha1) when hashed, 13 (uniqid()) when not.
+            // 40 hex chars (sha1) when hashed, 13 (uniqid()) when not. The short id is the last 13 chars:
+            // with a negative start, a length test sees any change to the offset.
             $id = bin2hex(random_bytes(20));
-            $this->id = $hash ? $id : substr($id, 0, 13);
+            $this->id = $hash ? $id : substr($id, -13);
         }
 
         return $this->id;
@@ -231,6 +232,41 @@ class Request
     public function setParamsNamed(array $params): void
     {
         $this->params_named = ReadOnlyDataCollection::of($params);
+    }
+
+    /**
+     * Returns a copy of the request with the given named parameters
+     *
+     * The request it is called on keeps its own named parameters. Named parameters come from the routing, not from
+     * the HTTP message, so they are not a constructor argument: code that builds a request, such as a test, adds
+     * them this way, as PSR-7 code adds a routing result with withAttribute(). The router does not use it: it
+     * changes the request it dispatches.
+     *
+     * @param array<array-key, mixed> $params The named parameters
+     *
+     * @return static
+     */
+    public function withParamsNamed(array $params): static
+    {
+        $copy = clone $this;
+        $copy->params_named = ReadOnlyDataCollection::of($params);
+
+        return $copy;
+    }
+
+    /**
+     * Gives a clone its own attributes bag
+     *
+     * The collections of request data cannot change, so the clone shares them. The attributes bag can, so a value
+     * that one request sets must stay out of the other.
+     *
+     * @return void
+     */
+    public function __clone(): void
+    {
+        if (null !== $this->attributes) {
+            $this->attributes = clone $this->attributes;
+        }
     }
 
     /**
@@ -325,15 +361,15 @@ class Request
          * null value, since the user will expect the key to exist
          */
         if (null !== $mask && $fill_with_nulls) {
-            $attributes = array_fill_keys($mask, null);
+            $filled = array_fill_keys($mask, null);
         } else {
-            $attributes = [];
+            $filled = [];
         }
 
         // Merge our params in the cookies, get, post, named order (the last one wins).
         // Cookies come first, so a cookie can never override a GET or POST value with the same name.
         return array_merge(
-            $attributes,
+            $filled,
             $this->cookies->all($mask, false),
             $this->params_get->all($mask, false),
             $this->params_post->all($mask, false),
@@ -425,7 +461,7 @@ class Request
      */
     public function __set(string $param, mixed $value): void
     {
-        throw ReadOnlyCollectionException::forKey($param);
+        throw ReadOnlyCollectionException::forRequestParam($param);
     }
 
     /**
@@ -438,7 +474,7 @@ class Request
      */
     public function __unset(string $param): void
     {
-        throw ReadOnlyCollectionException::forKey($param);
+        throw ReadOnlyCollectionException::forRequestParam($param);
     }
 
     /**
@@ -555,6 +591,7 @@ class Request
      */
     private function overrideHeader(): mixed
     {
+        // A copy of the server vars, which only a POST request makes
         return array_change_key_case($this->server->values)['http_x_http_method_override'] ?? null;
     }
 

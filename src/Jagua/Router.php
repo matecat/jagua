@@ -1009,6 +1009,8 @@ class Router implements LoggerAwareInterface
             if (!$route->isMiddleware) {
                 // The methods of the path-matching routes that did not skipThis(), for a 405
                 foreach ((array)$route->method as $method) {
+                    // Only the keys are read, so storing false is an equivalent mutant.
+                    // @infection-ignore-all
                     $allowedMethods[$method] = true;
                 }
             }

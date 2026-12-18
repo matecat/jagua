@@ -3,6 +3,7 @@ parameters:
     paths:
         - src
         - tests
+        - tools/bench
     scanFiles:
         - tests/functions-bootstrap.php
     excludePaths:
@@ -30,3 +31,8 @@ parameters:
             # A write to a request collection is a bug to fix, not a condition to catch: see the class
             - Matecat\Jagua\Exceptions\ReadOnlyCollectionException
     treatPhpDocTypesAsCertain: false
+    ignoreErrors:
+        # compete.php measures other routers, which a php-router-benchmark checkout installs, not this repository
+        -
+            identifier: class.notFound
+            path: tools/bench/compete.php

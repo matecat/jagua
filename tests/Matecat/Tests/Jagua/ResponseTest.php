@@ -116,6 +116,18 @@ class ResponseTest extends AbstractJaguaTestCase
     }
 
     /**
+     * The constructor keeps the headers as given, as header() does: they are headers, not server vars
+     *
+     * @throws LockedResponseException
+     */
+    public function testTheConstructorKeepsTheHeadersAsGiven(): void
+    {
+        $headers = ['X-Foo' => 'bar', 'Content-Type' => 'text/plain'];
+
+        $this->assertSame($headers, (new Response('', 200, $headers))->headers()->all());
+    }
+
+    /**
      * @throws LockedResponseException
      */
     public function testCookiesGetter(): void

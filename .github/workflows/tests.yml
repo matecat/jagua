@@ -153,7 +153,7 @@ jobs:
   #
   # Improvements over the Travis-based approach:
   #   • Uses the official SonarSource/sonarqube-scan-action (maintained, cached)
-  #   • Runs as a dedicated job — no repeated scans per matrix entry
+  #   • Runs as a dedicated job, so no scan repeats per matrix entry
   #   • Static config lives in sonar-project.properties, not CLI flags
   #   • fetch-depth: 0 enables proper blame/new-code detection
   # ───────────────────────────────────────────────────────────────────────────

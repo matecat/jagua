@@ -22,7 +22,10 @@ namespace Matecat\Jagua\DataCollection;
 class HeaderDataCollection extends DataCollection
 {
     /**
-     * Builds the collection from server vars or headers, with the keys normalize() gives
+     * Builds the collection from server vars, with the keys normalize() gives
+     *
+     * A key that is already a header name, such as "Content-Type", is dropped: to keep headers as given, build an
+     * empty collection and set() or replace() them.
      *
      * @param array<array-key, mixed> $headers
      */

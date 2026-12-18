@@ -271,7 +271,7 @@ class ServiceProviderTest extends Tests\AbstractJaguaTestCase
      */
     public function testMarkdownXssPrevention(): void
     {
-        // Raw HTML injection — script tags must be escaped
+        // Raw HTML injection; script tags must be escaped
         $this->assertStringNotContainsString(
             '<script>',
             ServiceProvider::markdown('<script>alert(1)</script>')
@@ -285,7 +285,7 @@ class ServiceProviderTest extends Tests\AbstractJaguaTestCase
         $result = ServiceProvider::markdown('[click](data:text/html,<script>alert(1)</script>)');
         $this->assertStringNotContainsString('data:', $result);
 
-        // Event handler injection via link text — img tag must be escaped
+        // Event handler injection via link text; the img tag must be escaped
         $result = ServiceProvider::markdown('[<img src=x onerror=alert(1)>](http://safe.com)');
         $this->assertStringNotContainsString('<img', $result);
 
@@ -299,7 +299,7 @@ class ServiceProviderTest extends Tests\AbstractJaguaTestCase
             ServiceProvider::markdown('**bold** *italic*')
         );
 
-        // Ensure safe links still work (using blocklist — bare relative URLs allowed)
+        // Ensure safe links still work (the blocklist allows bare relative URLs)
         $this->assertSame(
             '<a href="https://example.com" rel="noopener noreferrer">link</a>',
             ServiceProvider::markdown('[link](https://example.com)')

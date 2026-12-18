@@ -23,6 +23,7 @@ use Matecat\Jagua\Tests\Mocks\StaticHandlerTrait;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use InvalidArgumentException;
 use ReflectionMethod;
 use Throwable;
@@ -121,9 +122,11 @@ class LazyCallbackTest extends AbstractJaguaTestCase
 
     /**
      * A lazy callback that failed is checked again on the next call, so a class that exists by then runs.
+     * In its own process: the alias, once made, stays for the rest of the process.
      *
      * @throws Throwable
      */
+    #[RunInSeparateProcess]
     public function testALazyCallbackThatFailedIsCheckedAgain(): void
     {
         $later = __NAMESPACE__ . '\\Mocks\\DefinedLaterController';
@@ -292,18 +295,37 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     }
 
     /**
-     * Router declares strict_types: the method gets its args as from a call written in Router
+     * Router declares strict_types: the method gets its args as from a call written in Router, on the first call,
+     * which checks the method, and on a later call, which reuses the check
      *
      * @throws Throwable
      */
-    public function testALazyCallbackKeepsTheStrictTypesOfTheRouter(): void
+    #[DataProvider('typedMethods')]
+    public function testALazyCallbackKeepsTheStrictTypesOfTheRouter(string $method, int $expected): void
     {
-        $this->router->respond('GET', '/doubled', [UserController::class, 'doubled']);
+        $this->router->respond('GET', '/typed', [UserController::class, $method]);
         $route = $this->lastRoute();
 
-        $this->expectException(TypeError::class);
+        for ($call = 1; $call <= 2; $call++) {
+            try {
+                ($route->callback)('5');
+                $this->fail("Call $call must refuse a string for an int.");
+            } catch (TypeError) {
+                // The coercion a call from a file without strict_types would make did not happen
+            }
+            $this->assertSame($expected, ($route->callback)(5));
+        }
+    }
 
-        ($route->callback)('5');
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function typedMethods(): array
+    {
+        return [
+            'static' => ['doubled', 10],
+            'non-static' => ['tripled', 15],
+        ];
     }
 
     /**
