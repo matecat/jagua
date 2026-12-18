@@ -72,6 +72,13 @@ class DataCollection implements ReadableDataCollectionInterface
      */
     public function keys(?array $mask = null, bool $fill_with_nulls = true): array
     {
+        // Without a mask, return the array without a call to the helper. The helper gives the same result, so
+        // removing this guard is an equivalent mutant.
+        // @infection-ignore-all
+        if (null === $mask) {
+            return array_keys($this->attributes);
+        }
+
         return self::maskKeys($this->attributes, $mask, $fill_with_nulls);
     }
 
@@ -120,6 +127,13 @@ class DataCollection implements ReadableDataCollectionInterface
      */
     public function all(?array $mask = null, bool $fill_with_nulls = true): array
     {
+        // Without a mask, return the array without a call to the helper. The helper gives the same result, so
+        // removing this guard is an equivalent mutant.
+        // @infection-ignore-all
+        if (null === $mask) {
+            return $this->attributes;
+        }
+
         return self::maskValues($this->attributes, $mask, $fill_with_nulls);
     }
 
