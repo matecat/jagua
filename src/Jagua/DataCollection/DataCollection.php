@@ -68,7 +68,7 @@ class DataCollection implements ReadableDataCollectionInterface
      * @param boolean $fill_with_nulls Whether to fill the returned array with
      *                                    values to match the given mask, even if they don't exist in the collection
      *
-     * @return string[]
+     * @return list<array-key>
      */
     public function keys(?array $mask = null, bool $fill_with_nulls = true): array
     {
@@ -84,32 +84,23 @@ class DataCollection implements ReadableDataCollectionInterface
      * @param string[]|null $mask The keys to keep, or null for every key
      * @param bool $fill_with_nulls Whether the masked keys the array lacks are returned too
      *
-     * @return array<array-key>
+     * @return list<array-key>
      */
     public static function maskKeys(array $attributes, ?array $mask, bool $fill_with_nulls): array
     {
         if (null !== $mask) {
+            // The masked keys the array holds, in its order
+            $keys = array_intersect(array_keys($attributes), $mask);
+
             /*
-             * Make sure that the returned array has at least the values
-             * passed into the mask, since the user will expect them to exist
+             * Then, when asked, the masked keys it lacks. array_merge appends them: the union operator would
+             * drop a mask entry whose index the first part already uses.
              */
             if ($fill_with_nulls) {
-                $keys = $mask;
-            } else {
-                $keys = [];
+                $keys = array_merge($keys, $mask);
             }
 
-            /*
-             * Remove all the values from the keys
-             * that aren't into the passed mask
-             */
-
-            return array_unique(
-                array_intersect(
-                    array_keys($attributes),
-                    $mask
-                ) + $keys
-            );
+            return array_values(array_unique($keys));
         }
 
         return array_keys($attributes);

@@ -48,7 +48,7 @@ class ReadOnlyDataCollection implements ReadableDataCollectionInterface
      * @param string[]|null $mask The keys to keep, or null for every key
      * @param bool $fill_with_nulls Whether the masked keys the collection lacks are returned too
      *
-     * @return array<array-key>
+     * @return list<array-key>
      */
     public function keys(?array $mask = null, bool $fill_with_nulls = true): array
     {

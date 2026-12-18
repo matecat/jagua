@@ -100,14 +100,17 @@ class ReadOnlyDataCollectionTest extends AbstractJaguaTestCase
     }
 
     /**
-     * A masked key that exists sits at one index in the collection and at another in the mask, so the union
-     * holds it twice; keys() must return it once.
+     * A masked key that exists can sit at one index in the collection and at another in the mask. keys() must
+     * still return every masked key once, as a list: the keys the collection holds first, in its order, then
+     * the missing ones, in the order of the mask.
      */
-    public function testMaskedKeysHoldNoDuplicates(): void
+    public function testMaskedKeysAreAListOfEveryMaskedKeyOnce(): void
     {
-        $keys = (new ReadOnlyDataCollection(self::VALUES))->keys(['name', 'other']);
-
-        $this->assertSame(array_unique($keys), $keys);
+        foreach ([new DataCollection(self::VALUES), new ReadOnlyDataCollection(self::VALUES)] as $collection) {
+            $this->assertSame(['name', 'other'], $collection->keys(['name', 'other']));
+            $this->assertSame(['id', 'name', 'other'], $collection->keys(['other', 'name', 'id', 'name']));
+            $this->assertSame(['name'], $collection->keys(['name', 'other'], false));
+        }
     }
 
     public function testCountIsEmptyAndIteration(): void

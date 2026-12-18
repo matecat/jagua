@@ -37,13 +37,13 @@ interface ReadableDataCollectionInterface extends IteratorAggregate, ArrayAccess
     /**
      * Returns the keys of the collection
      *
-     * With a mask, only the masked keys are returned. When $fill_with_nulls is true, the masked keys that the
-     * collection lacks are returned too.
+     * With a mask, only the masked keys are returned, each once: first the ones the collection holds, in its
+     * order, then, when $fill_with_nulls is true, the ones it lacks, in the order of the mask.
      *
      * @param string[]|null $mask The keys to keep, or null for every key
      * @param bool $fill_with_nulls Whether the masked keys the collection lacks are returned too
      *
-     * @return array<array-key>
+     * @return list<array-key>
      */
     public function keys(?array $mask = null, bool $fill_with_nulls = true): array;
 
