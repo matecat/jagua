@@ -154,6 +154,57 @@ class RequestTest extends Tests\AbstractJaguaTestCase
         $this->assertSame($expected, $request->params($filter));
     }
 
+    /**
+     * param() and the magic property read give the value of the last collection that holds the key, in the order
+     * cookies, GET, POST, named
+     */
+    public function testParamTakesTheLastCollectionThatHoldsTheKey(): void
+    {
+        $request = new Request(
+            ['get' => 'g', 'post' => 'g', 'named' => 'g'],
+            ['post' => 'p', 'named' => 'p'],
+            ['cookie' => 'c', 'get' => 'c', 'post' => 'c', 'named' => 'c']
+        );
+        $request->paramsNamed()->set('named', 'n');
+
+        $this->assertSame('c', $request->param('cookie'));
+        $this->assertSame('g', $request->param('get'));
+        $this->assertSame('p', $request->param('post'));
+        $this->assertSame('n', $request->param('named'));
+        $this->assertSame('n', $request->__get('named'));
+        $this->assertTrue(isset($request->cookie));
+        $this->assertFalse(isset($request->missing));
+        $this->assertSame('d', $request->param('missing', 'd'));
+    }
+
+    /**
+     * A key whose last value is null gives the default, even when an earlier collection holds a value for it
+     */
+    public function testAParamWhoseLastValueIsNullGivesTheDefault(): void
+    {
+        $request = new Request(['key' => 'g']);
+        $request->paramsNamed()->set('key', null);
+
+        $this->assertSame('d', $request->param('key', 'd'));
+        $this->assertNull($request->__get('key'));
+        $this->assertFalse(isset($request->key));
+    }
+
+    /**
+     * params() merges the collections with array_merge(), which renumbers integer keys: for an integer key,
+     * param() reads that renumbered list, so "0" is the first integer-keyed value, not the last one
+     */
+    public function testAnIntegerKeyReadsTheRenumberedParams(): void
+    {
+        $request = new Request(['0' => 'g'], ['0' => 'p']);
+
+        $this->assertSame([0 => 'g', 1 => 'p'], $request->params());
+        $this->assertSame('g', $request->param('0'));
+        $this->assertSame('p', $request->param('1'));
+        $this->assertTrue(isset($request->{'1'}));
+        $this->assertSame('d', $request->param('2', 'd'));
+    }
+
     public function testMagic(): void
     {
         // Test data

@@ -109,9 +109,9 @@ class Request
      *
      * Create a new Request object and define all of its request data
      *
-     * @param array<string, string> $params_get
-     * @param array<string, string> $params_post
-     * @param array<string, string> $cookies
+     * @param array<array-key, string> $params_get
+     * @param array<array-key, string> $params_post
+     * @param array<array-key, string> $cookies
      * @param array<string, string> $server
      * @param array<string, array{
      *      name: string|array<string>,
@@ -323,10 +323,32 @@ class Request
      */
     public function param(string $key, mixed $default = null): mixed
     {
-        // Get all of our request params
-        $params = $this->params();
+        return $this->lastParam($key) ?? $default;
+    }
 
-        return $params[$key] ?? $default;
+    /**
+     * Returns the value params() holds for a key, without building the merged array
+     *
+     * The key is looked up in the named, POST, GET and cookie collections, in this order, so the first collection
+     * that holds it gives the value that params() keeps as the last one. An integer key is the exception:
+     * array_merge() renumbers integer keys, so for them the value comes from params() itself.
+     *
+     * @param string $key The name of the parameter
+     *
+     * @return mixed The value, or null when no collection holds the key
+     */
+    private function lastParam(string $key): mixed
+    {
+        if ((string)(int)$key === $key) {
+            return $this->params()[$key] ?? null;
+        }
+        foreach ([$this->params_named, $this->params_post, $this->params_get, $this->cookies] as $collection) {
+            if ($collection->exists($key)) {
+                return $collection->get($key);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -341,10 +363,7 @@ class Request
      */
     public function __isset(string $param)
     {
-        // Get all of our request params
-        $params = $this->params();
-
-        return isset($params[$param]);
+        return $this->lastParam($param) !== null;
     }
 
     /**

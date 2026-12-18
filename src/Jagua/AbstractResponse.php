@@ -42,6 +42,12 @@ abstract class AbstractResponse
     private const array COMPRESSION_BUFFERS = ['ob_gzhandler', 'zlib output compression'];
 
     /**
+     * The status line text of a new response, (string)new HttpStatus(200), written out so that the constructor
+     * does not build it
+     */
+    private const string DEFAULT_STATUS = '200 OK';
+
+    /**
      * Properties
      */
 
@@ -169,11 +175,11 @@ abstract class AbstractResponse
      */
     public function __construct(?string $body = null, int $status_code = 200, array $headers = [])
     {
-        // Set our body and code using our internal methods
-        $this->body($body ?? '');
-        $this->code($status_code);
+        // A new response is never locked, so the fields are set without the checks of body() and code()
+        $this->body = $body ?? '';
+        $this->status = new HttpStatus($status_code);
         // The default status is not a choice, so sendHeaders() may still follow PHP's own
-        $this->ownStatus = $status_code === 200 ? (string)$this->status : null;
+        $this->ownStatus = $status_code === 200 ? self::DEFAULT_STATUS : null;
 
         $this->headers = new HeaderDataCollection($headers);
         $this->cookies = new ResponseCookieDataCollection();

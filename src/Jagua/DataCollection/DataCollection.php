@@ -43,7 +43,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
     /**
      * Collection of data attributes
      *
-     * @var array<string, mixed>
+     * @var array<array-key, mixed>
      */
     protected array $attributes = [];
 
@@ -55,7 +55,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
     /**
      * Constructor
      *
-     * @param array<string, mixed> $attributes The data attributes of this collection
+     * @param array<array-key, mixed> $attributes The data attributes of this collection
      *
      */
     public function __construct(array $attributes = [])
