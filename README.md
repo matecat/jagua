@@ -1,6 +1,6 @@
 # Jagua
 
-Jagua is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP 8.3+, formerly published as `matecat/klein`.
+**Expressive routes at compiled-router speed.**
 
 [![Tests](https://github.com/matecat/jagua/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/jagua/actions/workflows/tests.yml)
 [![license](https://img.shields.io/github/license/matecat/jagua.svg)]()
@@ -11,12 +11,37 @@ Jagua is the maintained successor of [klein/klein](https://github.com/klein/klei
 [![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 
-**Jagua** is a fast & flexible router for PHP
+```php
+$router->get('/posts/[i:id]', [PostController::class, 'show']);
+$router->respond(path: '!@^/api', callback: [SessionMiddleware::class, 'start']); // every path except /api
+```
 
-* Flexible regular expression routing (inspired by [Sinatra](https://sinatra.run/))
-* A set of [boilerplate methods](#api) for rapidly building web apps
-* Almost no overhead => [Benchmarks](BENCHMARKS.md)
-  * Benchmark framework: https://github.com/follestad/php-router-benchmark
+With its [route cache](#route-cache), Jagua builds the router and dispatches a PHP-FPM request in about 10 µs,
+even with 1,000 routes. Without the cache, the same request takes 805 µs. The route cache is a PHP file that
+holds the whole route table. OPcache keeps it in memory, so each request loads the routes and skips the route
+file.
+
+On PHP-FPM, this puts Jagua within 0.06 ms of FastRoute's cache, the fastest PHP-FPM router in
+[benchmark tests 3 to 7](BENCHMARKS.md#router-dispatch-performance-test-dynamic-routes), measured with
+[php-router-benchmark](https://github.com/follestad/php-router-benchmark).
+
+Jagua routes can also match a path by exclusion or by a full regular expression:
+
+- `!@^/api` matches every path except `/api`;
+- `@\.(json|csv)$` matches every path that ends in `.json` or `.csv`.
+
+Closures work as callbacks too. One closure route, middleware included, makes the cache run the route file on
+every request. A request with 1,000 routes then takes 347 µs, still about 2x faster than without the cache. For
+the full speed, give every route a `[Class::class, 'method']` or `'Class::method'` callback.
+
+Jagua runs on its own or inside a PSR-15 middleware stack. PSR-15 is the PHP standard for request handlers and
+middleware. The [`matecat/jagua-psr-http`](https://github.com/matecat/jagua-psr-http) package turns Jagua into a
+PSR-15 request handler. It takes a PSR-7 request, returns a PSR-7 response, and builds it with any PSR-17
+factory. PSR-7 defines the request and response objects; PSR-17 defines the factories that create them. Its
+routes point at handler classes by name, so the route cache always skips the route file.
+
+Jagua is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP 8.3+, formerly
+published as `matecat/klein`. It runs MateCat in production.
 
 ## Overview
 
@@ -30,6 +55,8 @@ The primary goal of this fork is to enable and support PHP 8.3 while preserving 
 2. Install Jagua using [Composer](#composer-installation) (recommended) or manually
 3. Setup [URL rewriting](https://gist.github.com/874000) so that all requests are handled by **index.php**
 4. (Optional) Enable [OPcache](https://www.php.net/manual/en/book.opcache.php) for good measure
+5. (Optional) For the fastest PHP-FPM setup, turn on the [route cache](#route-cache) and give every route a
+   [cacheable callback](#cacheable-callbacks). The examples below use closures to stay short.
 
 ## Composer Installation
 
