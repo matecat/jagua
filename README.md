@@ -489,8 +489,8 @@ check it in a health check to see a replay you did not expect.
 ### Errors
 
 - Every route cache error is a `RouteCacheException` (`RouteCacheStaleException` extends it). It is
-  a deploy error to fix, not a condition to catch: `dispatch()` never hands it to the `onError()`
-  handlers, and the response code is 500.
+  a deploy error to fix, not a condition to catch: `dispatch()` and `handle()` never hand it to the
+  `onError()` handlers, and the response code is 500.
 - Jagua lists `RouteCacheException` in `exceptions.uncheckedExceptionClasses` of its `phpstan.neon`.
   An app that uses PHPStan's checked exceptions should do the same.
 - A file that cannot be written (the directory is missing or not writable, the disk is full) never

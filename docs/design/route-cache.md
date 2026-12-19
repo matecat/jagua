@@ -198,8 +198,9 @@ differs (see Building a cached route) throws `RouteCacheException`.
   `phpstan.neon`, and the README tells apps with checked exceptions to do the same. Declaring it checked would add a
   `@throws` to every `respond()` caller (about 194 sites in Jagua's own tests); a stale cache is a deploy error to
   fix, not a condition to catch.
-- `dispatch()` never hands it to the `onError()` handlers: `Router::error()` rethrows it first (the response is
-  still marked 500 and the buffers discarded), so a redirect handler cannot hide it or flash the cache path.
+- `dispatch()` and `handle()` never hand it to the `onError()` handlers: `ErrorHandlers::error()` rethrows it
+  first (the response is still marked 500, and `dispatch()` discards its buffers), so a redirect handler cannot
+  hide it or flash the cache path.
 
 The stale exception is thrown inside the mismatching `respond()` call, so the stack trace points at the changed
 line of the route file. Messages:

@@ -29,6 +29,7 @@
 
 ### Behavior changes
 
+- `Router` has two new public methods, `match()` and `handle()`. A `Router` subclass that defines a method with one of these names and another signature no longer compiles. See UPGRADING.
 - `DataCollection::keys()` with a mask returns every masked key once, as a list: the keys the collection holds, in its order, then, with `$fill_with_nulls`, the ones it lacks, in the order of the mask. Before, a masked key the collection lacked was dropped when a held key used its index in the mask (`keys(['name', 'other'])` on `['id' => 1, 'name' => 2]` returned `[1 => 'name']`), and without `$fill_with_nulls` the result kept the indexes of `array_keys()`.
 - Middleware (path `*`, global or inside `with()`, or negated) runs before every other route, wherever it is registered. Among middleware, the registration order holds. Before, middleware ran in registration order with the routes, so middleware registered after the routes ran after the route. To run code after the route, use `afterDispatch()`. See UPGRADING.
 - Route callbacks, middleware, lazy callbacks and an `onHttpError()` `Route` get five args: `$request`, `$response`, `$service`, `$app`, `$router`. The `$matched` and `$methods_matched` args are gone. With middleware first, `$matched` was always empty, and `$methods_matched` held only the methods of the routes on the same path registered before the running one, which did not run. A route that read `$methods_matched` reads the routes of the request from `$router->match($uri, $method)`. An `onHttpError()` callable gets `($code, $router, $http_exception)` instead of `($code, $router, $matched, $methods_matched, $http_exception)`; on a 405 read `$http_exception->getAllowedMethods()`. See UPGRADING.
@@ -67,7 +68,7 @@
 
 ### Internal
 
-- `Router` private logic moves into internal collaborator classes (#10). The public API and the behavior do not change. The output buffers of a dispatch, and what each `DISPATCH_*` mode does with them, are in `Matecat\Jagua\Dispatch\DispatchOutput`. The default lazy callback factory, and the check that a callable is public, are in `Matecat\Jagua\Callback\CallableResolver`. The route index, and the search for the routes that match a request, are in `Matecat\Jagua\Routes\RouteMatcher`.
+- `Router` private logic moves into internal collaborator classes (#10). The public API and the behavior do not change. The output buffers of a dispatch, and what each `DISPATCH_*` mode does with them, are in `Matecat\Jagua\Dispatch\DispatchOutput`. The default lazy callback factory, and the check that a callable is public, are in `Matecat\Jagua\Callback\CallableResolver`. The route index, and the search for the routes that match a request, are in `Matecat\Jagua\Routes\RouteMatcher`. The `onError()` and `onHttpError()` callbacks, and what runs them, are in `Matecat\Jagua\Dispatch\ErrorHandlers`.
 - `RouteMatcher::match()` returns a `MatchResult` instead of filling an array passed by reference.
 - The route cache lives in internal classes: `Routes\RouteCache` (the file, its record, load and replay), `Routes\CachedRouteBuilder` (builds a cached route on its first hit), `Routes\RouteCachePhase` and `Log\ErrorLogLogger` (the default logger). `Router` adds routes to the route index itself: `RouteMatcher::addRoute()` is removed. `dispatch()` runs the matched routes in smaller private methods.
 

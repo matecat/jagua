@@ -291,6 +291,7 @@ middleware(callback, method?): void      // Register a "*" route: runs before th
 match(uri, method): MatchResult          // The middleware, routes and params of a request; runs nothing
 with(namespace, routes): void            // Group routes under a prefix
 dispatch(request?, response?, send?, capture?): void|string  // capture: DISPATCH_*; the default puts echo output before the body
+handle(request, response?): AbstractResponse  // Run the routes and return the response; sends nothing (for PSR-15)
 onError(callback): void                  // Register error handler
 onHttpError(callback): void              // Register HTTP error handler
 afterDispatch(callback): void            // Register post-dispatch callback

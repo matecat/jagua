@@ -230,6 +230,14 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   $router->dispatch(capture: Router::DISPATCH_CAPTURE_AND_PREPEND);
   ```
 
+- `Router` has two new public methods. A `Router` subclass that defines its own `match()` or
+  `handle()` method must rename it, or match the new signature:
+
+  ```php
+  public function match(string $uri, string $method): MatchResult
+  public function handle(Request $request, ?AbstractResponse $response = null): AbstractResponse
+  ```
+
 ## 4.0.0-alpha1 to 4.0.0-alpha2
 
 4.0.0-alpha2 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.
