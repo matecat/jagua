@@ -586,8 +586,9 @@ $router->
 //     $request, $response, $service, $app, $router
 // A Route passed to onHttpError() gets the same args, and no exception. On a 405 the Allow header is set.
 // dispatch() capture modes, for the route output (echo):
-//     Router::DISPATCH_NO_CAPTURE (default; same as PREPEND), DISPATCH_CAPTURE_AND_RETURN,
-//     DISPATCH_CAPTURE_AND_REPLACE, DISPATCH_CAPTURE_AND_PREPEND, DISPATCH_CAPTURE_AND_APPEND
+//     Router::DISPATCH_NO_CAPTURE (default; no buffer: the output goes out before the headers),
+//     DISPATCH_CAPTURE_AND_RETURN, DISPATCH_CAPTURE_AND_REPLACE,
+//     DISPATCH_CAPTURE_AND_PREPEND (the output goes out after the headers), DISPATCH_CAPTURE_AND_APPEND
 
 $request->
     Request::createFromGlobals()        // Build a request from $_GET, $_POST, $_COOKIE, $_SERVER and $_FILES

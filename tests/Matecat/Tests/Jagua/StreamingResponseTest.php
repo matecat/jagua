@@ -181,10 +181,10 @@ final class StreamingResponseTest extends TestCase
         $this->assertSame('middleware;{"status":"missing"}', $response['body']);
     }
 
-    public function testTheDefaultCaptureSendsTheEchoedOutputWithTheStatusAndTheHeaders(): void
+    public function testCaptureAndPrependSendsTheEchoedOutputWithTheStatusAndTheHeaders(): void
     {
         // Without a server buffer, PHP would send its own headers at the first echo
-        $response = $this->request('GET', '/echo', 0);
+        $response = $this->request('GET', '/echo?capture=3', 0);
 
         $this->assertSame(201, $response['status']);
         $this->assertSame('kept', $response['headers']['x-route'] ?? null);
@@ -192,9 +192,29 @@ final class StreamingResponseTest extends TestCase
         $this->assertSame('middleware;echoed;body;', $response['body']);
     }
 
-    public function testAStatusSetWithHttpResponseCodeReachesTheClientWithoutAServerBuffer(): void
+    public function testTheDefaultCaptureSendsTheEchoedOutputBeforeTheStatusAndTheHeadersOfTheResponse(): void
     {
-        $response = $this->request('GET', '/native', 0);
+        // No buffer at all: the first echo makes PHP send its own headers, so the response can no
+        // longer set its status and its headers
+        $response = $this->request('GET', '/echo', 0);
+
+        $this->assertSame(200, $response['status']);
+        $this->assertNull($response['headers']['x-route'] ?? null);
+        $this->assertSame('middleware;echoed;body;', $response['body']);
+    }
+
+    public function testTheDefaultCaptureKeepsTheStatusAndTheHeadersWhileTheServerBufferHoldsTheOutput(): void
+    {
+        $response = $this->request('GET', '/echo', 4096);
+
+        $this->assertSame(201, $response['status']);
+        $this->assertSame('kept', $response['headers']['x-route'] ?? null);
+        $this->assertSame('middleware;echoed;body;', $response['body']);
+    }
+
+    public function testAStatusSetWithHttpResponseCodeReachesTheClientWithCaptureAndPrependWithoutAServerBuffer(): void
+    {
+        $response = $this->request('GET', '/native?capture=3', 0);
 
         $this->assertSame(404, $response['status']);
         $this->assertSame('application/json', $response['headers']['content-type'] ?? null);
@@ -262,7 +282,7 @@ final class StreamingResponseTest extends TestCase
         foreach (self::bufferingProvider() as $name => [$buffering]) {
             $cases["appended, $name"] = [$buffering, '/gzip-capture?capture=4', 201, 'body;echo;'];
             $cases["returned, $name"] = [$buffering, '/gzip-capture?capture=1', 200, 'returned:echo;'];
-            $cases["after an error page, $name"] = [$buffering, '/gzip-error', 500, 'error page;echo;'];
+            $cases["after an error page, $name"] = [$buffering, '/gzip-error?capture=3', 500, 'error page;echo;'];
         }
 
         return $cases;
@@ -289,7 +309,7 @@ final class StreamingResponseTest extends TestCase
     #[DataProvider('bufferingProvider')]
     public function testABufferThatCannotBeRemovedLeavesTheOutputToPhp(int $buffering): void
     {
-        $response = $this->request('GET', '/after-unremovable', $buffering);
+        $response = $this->request('GET', '/after-unremovable?capture=3', $buffering);
 
         $this->assertSame(202, $response['status']);
         $this->assertSame('ran', $response['headers']['x-middleware'] ?? null);
@@ -299,7 +319,7 @@ final class StreamingResponseTest extends TestCase
     #[DataProvider('bufferingProvider')]
     public function testABufferThatCannotBeRemovedInPlaceOfTheDispatchBufferLeavesTheOutputToPhp(int $buffering): void
     {
-        $response = $this->request('GET', '/same-level-unremovable', $buffering);
+        $response = $this->request('GET', '/same-level-unremovable?capture=3', $buffering);
 
         $this->assertSame(200, $response['status']);
         $this->assertSame('route;body;', $response['body']);

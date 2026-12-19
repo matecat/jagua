@@ -388,6 +388,113 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
+     * @return array<string, array{string, int, int, string, string}> request method, capture mode, buffers the
+     *     route runs in, output sent, body of the response
+     */
+    public static function dispatchBufferProvider(): array
+    {
+        return [
+            'no capture' => ['GET', Router::DISPATCH_NO_CAPTURE, 0, 'echoed;body;', 'body;'],
+            'prepend' => ['GET', Router::DISPATCH_CAPTURE_AND_PREPEND, 1, 'echoed;body;', 'echoed;body;'],
+            'unknown mode' => ['GET', 99, 1, 'echoed;body;', 'echoed;body;'],
+            'no capture, HEAD' => ['HEAD', Router::DISPATCH_NO_CAPTURE, 1, '', ''],
+        ];
+    }
+
+    /**
+     * When dispatch() sends the response, only the default mode on a request that is not HEAD opens no
+     * output buffer: what a route writes with echo goes out at once, before the response. Any other
+     * dispatch keeps the output in a buffer, and a HEAD request drops it
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('dispatchBufferProvider')]
+    public function testOnlyTheDefaultModeOnARequestThatIsNotHeadSendsTheOutputWithoutABuffer(
+        string $method,
+        int $capture,
+        int $buffers,
+        string $output,
+        string $body
+    ): void {
+        $level = ob_get_level();
+        $levelInRoute = null;
+        $this->router->respond(callback: function () use (&$levelInRoute) {
+            $levelInRoute = ob_get_level();
+            echo 'echoed;';
+
+            return 'body;';
+        });
+
+        $this->expectOutputString($output);
+        $this->router->dispatch(MockRequestFactory::create('/', $method), null, true, $capture);
+
+        $this->assertSame($level + $buffers, $levelInRoute);
+        $this->assertSame($body, $this->router->response()->body());
+    }
+
+    /**
+     * Without a capture mode, the output of an after dispatch callback goes out at once too, after the output
+     * of the route and before the body of the response
+     *
+     * @throws Throwable
+     */
+    public function testTheAfterDispatchOutputOfADispatchWithoutACaptureModeGoesOutBeforeTheBody(): void
+    {
+        $level = ob_get_level();
+        $levelInCallback = null;
+        $this->router->respond(callback: function () {
+            echo 'route;';
+
+            return 'body;';
+        });
+        $this->router->afterDispatch(function () use (&$levelInCallback) {
+            $levelInCallback = ob_get_level();
+            echo 'after;';
+        });
+
+        $this->expectOutputString('route;after;body;');
+        $this->router->dispatch();
+
+        $this->assertSame($level, $levelInCallback);
+        $this->assertSame('body;', $this->router->response()->body());
+    }
+
+    /**
+     * @return array<string, array{int, string}> capture mode, output sent
+     */
+    public static function exceptionOutputProvider(): array
+    {
+        return [
+            'no capture' => [Router::DISPATCH_NO_CAPTURE, 'partial;'],
+            'prepend' => [Router::DISPATCH_CAPTURE_AND_PREPEND, ''],
+        ];
+    }
+
+    /**
+     * An exception that leaves dispatch() discards the output of the route when a buffer holds it. Without a
+     * buffer the output has gone out already
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('exceptionOutputProvider')]
+    public function testAnExceptionLeavingDispatchDiscardsOnlyTheBufferedOutput(int $capture, string $output): void
+    {
+        $level = ob_get_level();
+        $this->router->respond(callback: function () {
+            echo 'partial;';
+            throw new RuntimeException('failed');
+        });
+
+        $this->expectOutputString($output);
+        try {
+            $this->router->dispatch(null, null, true, $capture);
+            $this->fail('The exception should leave dispatch()');
+        } catch (UnhandledException) {
+            $this->assertSame($level, ob_get_level());
+        }
+    }
+
+    /**
      * @return array<string, array{int, string, ?string}> capture mode, body, value returned by dispatch()
      */
     public static function captureModesProvider(): array
@@ -440,7 +547,7 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             $response->lock();
         });
 
-        $this->router->dispatch();
+        $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_PREPEND);
 
         // The output can no longer join the body: it is written after the response is sent
         $this->expectOutputString('body;echoed;');

@@ -1154,8 +1154,17 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public static function keepingCaptureProvider(): array
     {
+        return ['no capture' => [Router::DISPATCH_NO_CAPTURE], ...self::bufferingCaptureProvider()];
+    }
+
+    /**
+     * The modes that keep the output in a buffer when dispatch() sends the response
+     *
+     * @return array<string, array{int}>
+     */
+    public static function bufferingCaptureProvider(): array
+    {
         return [
-            'no capture' => [Router::DISPATCH_NO_CAPTURE],
             'prepend' => [Router::DISPATCH_CAPTURE_AND_PREPEND],
             'replace' => [Router::DISPATCH_CAPTURE_AND_REPLACE],
             'append' => [Router::DISPATCH_CAPTURE_AND_APPEND],
@@ -1169,7 +1178,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      * @throws InvalidArgumentException
      * @throws Throwable
      */
-    #[DataProvider('keepingCaptureProvider')]
+    #[DataProvider('bufferingCaptureProvider')]
     public function testTheOutputOfALockedResponseGoesAfterItsBodyBeforeSendEndsTheRequest(int $capture): void
     {
         $response = new class extends Response {
@@ -1192,6 +1201,27 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->assertSame('body;echo;', $response->body());
         $this->assertTrue($response->isLocked());
+    }
+
+    /**
+     * Without a capture mode, a dispatch that sends the response has no buffer: the output of a locked
+     * response goes out as the route writes it, before the body
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testTheOutputOfALockedResponseGoesOutAtOnceWithoutACaptureMode(): void
+    {
+        $this->router->respond(callback: function ($request, Response $response): void {
+            echo 'echo;';
+            $response->body('body;')->lock();
+        });
+
+        $this->expectOutputString('echo;body;');
+        $this->router->dispatch();
+
+        $this->assertSame('body;', $this->router->response()->body());
+        $this->assertTrue($this->router->response()->isLocked());
     }
 
     /**
@@ -1493,7 +1523,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         // The handler runs on the output and the body as one stream, as ob_gzhandler must
         $this->expectOutputString('ECHO;BODY;');
-        $this->router->dispatch();
+        $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_PREPEND);
 
         $this->assertSame('ECHO;BODY;', $this->router->response()->body());
     }
@@ -1532,7 +1562,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         });
 
         $this->expectOutputString('direct;body;');
-        $this->router->dispatch();
+        $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_PREPEND);
 
         $this->assertSame('body;', $this->router->response()->body());
     }

@@ -205,6 +205,31 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   $this->assertSame(500, $status->getCode());
   ```
 
+- `dispatch()` with `DISPATCH_NO_CAPTURE`, the default, opens no output buffer when it sends the
+  response and the request is not HEAD: what a route or an `afterDispatch()` callback writes with
+  `echo` goes out at once, before the status code, the headers and the body of the response. In
+  4.0.0-alpha2 the default kept that output and sent it after the headers, as
+  `DISPATCH_CAPTURE_AND_PREPEND` does. What changes when a route echoes:
+
+  - unless the server keeps the output in its buffer (`output_buffering` in `php.ini`), PHP sends
+    its own headers with the first byte, and `send()` then skips the status code, the headers and
+    the cookies of the response without an error;
+  - an exception that leaves `dispatch()` no longer discards the output: the client has it already;
+  - a buffer the route leaves open stays open after `dispatch()`; the body goes into it, and PHP
+    closes it at the end of the request.
+
+  With `send_response` false, or for a HEAD request, nothing changes. An application whose routes
+  echo before they set the status code, a header or a cookie passes
+  `DISPATCH_CAPTURE_AND_PREPEND`, which keeps the 4.0.0-alpha2 behavior:
+
+  ```php
+  // 4.0.0-alpha2
+  $router->dispatch();
+
+  // 4.0.0-alpha3, for routes that echo before they set the status code, a header or a cookie
+  $router->dispatch(capture: Router::DISPATCH_CAPTURE_AND_PREPEND);
+  ```
+
 ## 4.0.0-alpha1 to 4.0.0-alpha2
 
 4.0.0-alpha2 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.

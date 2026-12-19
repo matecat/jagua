@@ -69,8 +69,13 @@ class Router implements LoggerAwareInterface
     /**
      * Dispatch route output handling
      *
-     * The default: same as DISPATCH_CAPTURE_AND_PREPEND. The output goes before the response body,
-     * so it leaves with the status code and the headers of the response.
+     * The default. When dispatch() sends the response, it opens no output buffer: what a route writes
+     * with echo goes out at once, before the status code and the headers of the response. PHP sends
+     * its own headers with the first byte, unless the server keeps the output in its buffer
+     * (output_buffering); the response can then no longer set its status code, its headers and its
+     * cookies. An exception that leaves dispatch() finds the output sent already.
+     * Otherwise (dispatch() does not send the response, or the request is HEAD) it works as
+     * DISPATCH_CAPTURE_AND_PREPEND.
      *
      * @type int
      */
@@ -99,6 +104,11 @@ class Router implements LoggerAwareInterface
      * Dispatch route output handling
      *
      * Capture all output and prepend it to the response body
+     *
+     * The output leaves with the response, after its status code and its headers, and an exception
+     * that leaves dispatch() discards it. A buffer a route leaves open closes through its handler, so
+     * ob_gzhandler compresses the output and the body as one stream. Use it for routes that write
+     * with echo before they set a status code, a header or a cookie.
      *
      * @type int
      */
@@ -164,11 +174,11 @@ class Router implements LoggerAwareInterface
     private SplQueue $afterFilterCallbacks;
 
     /**
-     * The output buffers of the running dispatch
+     * The output buffers of the running dispatch, or null when it opened none (see DISPATCH_NO_CAPTURE)
      *
-     * @type DispatchOutput
+     * @type DispatchOutput|null
      */
-    private DispatchOutput $dispatchOutput;
+    private ?DispatchOutput $dispatchOutput = null;
 
 
     /**
@@ -897,8 +907,8 @@ class Router implements LoggerAwareInterface
         // While dispatch() runs, chunk() on any other response follows the same rule
         $previousRule = AbstractResponse::allowStreamingInDispatch($streams);
         try {
-            // Start output buffering
-            $this->dispatchOutput = DispatchOutput::start();
+            // Null when the output goes out as the route writes it (see DISPATCH_NO_CAPTURE)
+            $this->dispatchOutput = DispatchOutput::open($capture, $streams);
 
             try {
                 $this->runMatchedRoutes($uri, $requestMethod);
@@ -920,11 +930,12 @@ class Router implements LoggerAwareInterface
                 $this->response->chunk();
             }
             // The after dispatch callbacks run before the capture, so what they throw reaches the caller.
-            // A streamed response sends their output after its body. Otherwise the buffers are still open,
-            // so their output follows the route's output and every capture mode treats both the same way.
+            // A streamed response sends their output after its body. A dispatch without a buffer sends it at
+            // once, before the body. Otherwise the buffers are still open, so their output follows the route's
+            // output and every capture mode treats both the same way.
             $this->callAfterDispatchCallbacks();
             // The output dispatch() returns, or adds after the body of a locked response
-            $output = $streamed
+            $output = $streamed || $this->dispatchOutput === null
                 ? ''
                 : $this->dispatchOutput->capture($this->response, $capture, $isHead, $copiesOutput);
 
@@ -1239,8 +1250,8 @@ class Router implements LoggerAwareInterface
                 $this->response->code(500);
             }
             // Discard the buffers opened since dispatch() started, the dispatch one too: this exception
-            // leaves dispatch()
-            $this->dispatchOutput->discard();
+            // leaves dispatch(). A dispatch without a buffer has sent its output already
+            $this->dispatchOutput?->discard();
             throw $e;
         }
     }

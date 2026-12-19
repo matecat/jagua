@@ -105,11 +105,16 @@ routers that register their routes at run time, and lists the three below the ra
 
 ## Benchmark Results
 
-These tests was run **2026-12-17 16:47:15** on PHP version: **8.4.28**
+These tests was run **2026-12-19 00:32:23** on PHP version: **8.4.28**
 
-The Jagua rows were measured with matecat/jagua 4.0.0-alpha3-dev (branch refactor/middleware-first, commit ffd7421),
-whose route index is `FilterRefineRouteIndex` with prefix groups, and which adds the route cache. This is the best of
-three runs, by the sum of the Jagua times. The "Jagua (cached)", "Symfony (compiled)" and "FastRoute (cached)" rows
+The Jagua rows were measured with matecat/jagua 4.0.0-alpha3-dev (branch refactor/middleware-first, commit ebba295
+and the change that sends the output of the default dispatch without a buffer), whose route index is
+`FilterRefineRouteIndex` with prefix groups, and which adds the route cache. Jagua dispatches in
+its default mode and sends the response, as an application does: the output goes to the client with no buffer
+in between, while the other routers return what the handler returns. PHP-FPM runs with
+`fastcgi_finish_request()` disabled, because the `send()` of Jagua calls it and the benchmark must go on to write
+its timings. This is the best of three runs, by the sum of the Jagua times. The "Jagua (cached)",
+"Symfony (compiled)" and "FastRoute (cached)" rows
 read their routes from a PHP file written by the first request of each suite; a warm-up run wrote the files before
 the measured runs, so those rows show a warm cache. They are listed under each ranking, not in it, with percentages
 against the fastest ranked router. "Jagua (cached)" builds a route on its first match: in suites 8 to 10, where one
@@ -127,20 +132,20 @@ setting up the router repeatedly. A slower result here could indicate an expensi
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute** | 0.143 | 100% | 0.357 | 100% |
-| 2 | **Symfony Router** | 0.242 | 169% | 0.349 | 98% |
-| 3 | **Jagua** | 0.848 | 593% | 0.358 | 100% |
-| 4 | **Laminas Router** | 2.7 | 1888% | 0.672 | 188% |
-| 5 | **Nette** | 3.707 | 2592% | 0.36 | 101% |
-| 6 | **Laravel** | 7.008 | 4901% | 6.113 | 1712% |
+| 1 | **FastRoute** | 0.145 | 100% | 0.357 | 100% |
+| 2 | **Symfony Router** | 0.245 | 169% | 0.349 | 98% |
+| 3 | **Jagua** | 0.547 | 377% | 0.358 | 100% |
+| 4 | **Laminas Router** | 2.688 | 1854% | 0.672 | 188% |
+| 5 | **Nette** | 3.742 | 2581% | 0.36 | 101% |
+| 6 | **Laravel** | 7.783 | 5368% | 6.113 | 1712% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
 | FastRoute (cached) | 0.016 | 11% | 0.349 | 98% |
-| Symfony (compiled) | 0.241 | 169% | 0.349 | 98% |
-| Jagua (cached) | 0.847 | 592% | 0.358 | 100% |
+| Symfony (compiled) | 0.256 | 177% | 0.349 | 98% |
+| Jagua (cached) | 0.53 | 366% | 0.358 | 100% |
 
 
 ### Router Initialization and Route Registration Performance Test (Static Routes) 
@@ -153,20 +158,20 @@ The total time reflects how fast the router can complete this process.
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute** | 0.169 | 100% | 0.91 | 100% |
-| 2 | **Symfony Router** | 0.263 | 156% | 1.345 | 148% |
-| 3 | **Jagua** | 0.267 | 158% | 1.109 | 122% |
-| 4 | **Nette** | 0.46 | 272% | 1.715 | 188% |
-| 5 | **Laravel** | 0.672 | 398% | 1.381 | 152% |
-| 6 | **Laminas Router** | 0.873 | 517% | 2.525 | 277% |
+| 1 | **FastRoute** | 0.167 | 100% | 0.91 | 100% |
+| 2 | **Symfony Router** | 0.249 | 149% | 1.345 | 148% |
+| 3 | **Jagua** | 0.284 | 170% | 1.108 | 122% |
+| 4 | **Nette** | 0.53 | 317% | 1.715 | 188% |
+| 5 | **Laravel** | 0.702 | 420% | 1.381 | 152% |
+| 6 | **Laminas Router** | 0.963 | 577% | 2.525 | 277% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| FastRoute (cached) | 0.105 | 62% | 1.071 | 118% |
-| Jagua (cached) | 0.115 | 68% | 0.973 | 107% |
-| Symfony (compiled) | 0.299 | 177% | 1.209 | 133% |
+| FastRoute (cached) | 0.114 | 68% | 1.071 | 118% |
+| Jagua (cached) | 0.124 | 74% | 0.965 | 106% |
+| Symfony (compiled) | 0.301 | 180% | 1.209 | 133% |
 
 
 ### Router Dispatch Performance Test (Dynamic Routes) 
@@ -182,20 +187,20 @@ taken for the **entire process**, including initializing the router, registering
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Jagua** | 0.345 | 100% | 1.072 | 100% |
-| 2 | **Symfony Router** | 0.429 | 124% | 1.119 | 104% |
-| 3 | **FastRoute** | 0.601 | 174% | 1.065 | 99% |
-| 4 | **Nette** | 0.985 | 286% | 2.066 | 193% |
-| 5 | **Laravel** | 1.056 | 306% | 1.162 | 108% |
-| 6 | **Laminas Router** | 1.688 | 489% | 2.81 | 262% |
+| 1 | **Jagua** | 0.336 | 100% | 1.057 | 100% |
+| 2 | **Symfony Router** | 0.419 | 125% | 1.119 | 106% |
+| 3 | **FastRoute** | 0.607 | 181% | 1.065 | 101% |
+| 4 | **Nette** | 1.025 | 305% | 2.066 | 195% |
+| 5 | **Laravel** | 1.128 | 336% | 1.162 | 110% |
+| 6 | **Laminas Router** | 1.93 | 574% | 2.81 | 266% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| FastRoute (cached) | 0.132 | 38% | 0.741 | 69% |
-| Jagua (cached) | 0.163 | 47% | 0.842 | 79% |
-| Symfony (compiled) | 0.336 | 97% | 0.865 | 81% |
+| FastRoute (cached) | 0.12 | 36% | 0.741 | 70% |
+| Jagua (cached) | 0.166 | 49% | 0.834 | 79% |
+| Symfony (compiled) | 0.3 | 89% | 0.865 | 82% |
 
 
 ### Router Dispatch Performance Test (Static Routes) 
@@ -211,20 +216,20 @@ taken for the **entire process**, including initializing the router, registering
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute** | 0.173 | 100% | 0.91 | 100% |
-| 2 | **Symfony Router** | 0.314 | 182% | 1.397 | 154% |
-| 3 | **Jagua** | 0.332 | 192% | 1.193 | 131% |
-| 4 | **Nette** | 0.503 | 291% | 1.715 | 188% |
-| 5 | **Laravel** | 0.839 | 485% | 1.443 | 159% |
-| 6 | **Laminas Router** | 1.213 | 701% | 2.525 | 277% |
+| 1 | **FastRoute** | 0.169 | 100% | 0.91 | 100% |
+| 2 | **Symfony Router** | 0.318 | 188% | 1.397 | 154% |
+| 3 | **Jagua** | 0.338 | 200% | 1.178 | 129% |
+| 4 | **Nette** | 0.514 | 304% | 1.715 | 188% |
+| 5 | **Laravel** | 0.961 | 569% | 1.443 | 159% |
+| 6 | **Laminas Router** | 1.302 | 770% | 2.525 | 277% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| FastRoute (cached) | 0.114 | 66% | 1.071 | 118% |
-| Jagua (cached) | 0.153 | 88% | 0.973 | 107% |
-| Symfony (compiled) | 0.312 | 180% | 1.209 | 133% |
+| FastRoute (cached) | 0.109 | 64% | 1.071 | 118% |
+| Jagua (cached) | 0.167 | 99% | 0.965 | 106% |
+| Symfony (compiled) | 0.31 | 183% | 1.209 | 133% |
 
 
 ### Router Dispatch Performance Longest Route Test (Dynamic Routes) 
@@ -237,20 +242,20 @@ Each route is registered as a closure-based route. **Only the LONGEST route is d
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Jagua** | 0.397 | 100% | 1.088 | 100% |
-| 2 | **Symfony Router** | 0.787 | 198% | 1.407 | 129% |
-| 3 | **Nette** | 1.28 | 322% | 2.08 | 191% |
-| 4 | **Laminas Router** | 1.666 | 420% | 2.812 | 258% |
-| 5 | **FastRoute** | 2.155 | 543% | 1.065 | 98% |
-| 6 | **Laravel** | 2.327 | 586% | 1.74 | 160% |
+| 1 | **Jagua** | 0.389 | 100% | 1.072 | 100% |
+| 2 | **Symfony Router** | 0.872 | 224% | 1.446 | 135% |
+| 3 | **Nette** | 1.458 | 375% | 2.079 | 194% |
+| 4 | **FastRoute** | 1.741 | 448% | 1.065 | 99% |
+| 5 | **Laminas Router** | 1.767 | 454% | 2.812 | 262% |
+| 6 | **Laravel** | 1.947 | 501% | 1.529 | 143% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| FastRoute (cached) | 0.15 | 38% | 0.741 | 68% |
-| Jagua (cached) | 0.16 | 40% | 0.843 | 77% |
-| Symfony (compiled) | 0.359 | 90% | 0.866 | 80% |
+| FastRoute (cached) | 0.157 | 40% | 0.741 | 69% |
+| Jagua (cached) | 0.19 | 49% | 0.834 | 78% |
+| Symfony (compiled) | 0.343 | 88% | 0.866 | 81% |
 
 
 ### Router Dispatch Performance Last Route Test (Dynamic Routes) 
@@ -264,20 +269,20 @@ Dispatching the last route measure the worst-case O(n) lookup when iterating on 
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Jagua** | 0.323 | 100% | 1.059 | 100% |
-| 2 | **FastRoute** | 0.646 | 200% | 1.064 | 100% |
-| 3 | **Nette** | 1.239 | 384% | 2.104 | 199% |
-| 4 | **Laminas Router** | 1.392 | 431% | 2.811 | 265% |
-| 5 | **Symfony Router** | 1.488 | 461% | 1.989 | 188% |
-| 6 | **Laravel** | 2.701 | 836% | 2.032 | 192% |
+| 1 | **Jagua** | 0.345 | 100% | 1.043 | 100% |
+| 2 | **FastRoute** | 0.654 | 190% | 1.064 | 102% |
+| 3 | **Nette** | 1.324 | 384% | 2.104 | 202% |
+| 4 | **Symfony Router** | 1.625 | 471% | 1.989 | 191% |
+| 5 | **Laminas Router** | 2.086 | 605% | 2.811 | 270% |
+| 6 | **Laravel** | 2.982 | 864% | 2.032 | 195% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| FastRoute (cached) | 0.154 | 48% | 0.741 | 70% |
-| Jagua (cached) | 0.161 | 50% | 0.842 | 80% |
-| Symfony (compiled) | 0.316 | 98% | 0.866 | 82% |
+| FastRoute (cached) | 0.176 | 51% | 0.741 | 71% |
+| Jagua (cached) | 0.181 | 52% | 0.834 | 80% |
+| Symfony (compiled) | 0.321 | 93% | 0.866 | 83% |
 
 
 ### Router Class-Based Dispatch Performance Test (Dynamic Routes) 
@@ -291,20 +296,20 @@ The benchmark also reflects the router’s performance in handling Class-based r
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Jagua** | 0.389 | 100% | 1.268 | 100% |
-| 2 | **FastRoute** | 0.65 | 167% | 1.182 | 93% |
-| 3 | **Nette** | 1.341 | 345% | 2.298 | 181% |
-| 4 | **Laminas Router** | 1.436 | 369% | 2.961 | 234% |
-| 5 | **Symfony Router** | 1.487 | 382% | 2.119 | 167% |
-| 6 | **Laravel** | 2.927 | 752% | 2.117 | 167% |
+| 1 | **Jagua** | 0.423 | 100% | 1.253 | 100% |
+| 2 | **FastRoute** | 0.659 | 156% | 1.182 | 94% |
+| 3 | **Nette** | 1.347 | 318% | 2.298 | 183% |
+| 4 | **Laminas Router** | 1.409 | 333% | 2.961 | 236% |
+| 5 | **Symfony Router** | 1.8 | 426% | 2.119 | 169% |
+| 6 | **Laravel** | 3.172 | 750% | 2.117 | 169% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| Jagua (cached) | 0.151 | 39% | 0.632 | 50% |
-| FastRoute (cached) | 0.155 | 40% | 0.859 | 68% |
-| Symfony (compiled) | 0.329 | 85% | 1.01 | 80% |
+| FastRoute (cached) | 0.16 | 38% | 0.859 | 69% |
+| Jagua (cached) | 0.16 | 38% | 0.631 | 50% |
+| Symfony (compiled) | 0.328 | 78% | 1.01 | 81% |
 
 
 ### Router Large-Scale Route Handling Performance Test (Dynamic Routes) 
@@ -320,20 +325,20 @@ because every route is still loaded and built.
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Jagua** | 6.739 | 100% | 2.149 | 100% |
-| 2 | **Symfony Router** | 41.514 | 616% | 3.695 | 172% |
-| 3 | **FastRoute** | 115.527 | 1714% | 2.12 | 99% |
-| 4 | **Laravel** | 143.661 | 2132% | 4.508 | 210% |
-| 5 | **Laminas Router** | 181.828 | 2698% | 5.265 | 245% |
-| 6 | **Nette** | 219.16 | 3252% | 3.848 | 179% |
+| 1 | **Jagua** | 6.719 | 100% | 2.136 | 100% |
+| 2 | **Symfony Router** | 41.423 | 617% | 3.695 | 173% |
+| 3 | **FastRoute** | 115.24 | 1715% | 2.12 | 99% |
+| 4 | **Laravel** | 146.529 | 2181% | 4.508 | 211% |
+| 5 | **Laminas Router** | 194.373 | 2893% | 5.265 | 246% |
+| 6 | **Nette** | 233.035 | 3468% | 3.848 | 180% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| Symfony (compiled) | 1.468 | 22% | 1.378 | 64% |
-| Jagua (cached) | 7.743 | 115% | 2.657 | 124% |
-| FastRoute (cached) | 12.183 | 181% | 1.116 | 52% |
+| Symfony (compiled) | 1.423 | 21% | 1.378 | 65% |
+| Jagua (cached) | 6.563 | 98% | 2.536 | 119% |
+| FastRoute (cached) | 12.27 | 183% | 1.116 | 52% |
 
 
 ### Router GET and POST on the Same Paths Performance Test (Dynamic Routes) 
@@ -350,20 +355,20 @@ the request models of real servers, see tests 3 to 7 (PHP-FPM) and test 10 (work
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Jagua** | 14.775 | 100% | 4.139 | 100% |
-| 2 | **Symfony Router** | 161.918 | 1096% | 6.911 | 167% |
-| 3 | **Laravel** | 298.552 | 2021% | 8.622 | 208% |
-| 4 | **Laminas Router** | 353.797 | 2395% | 6.652 | 161% |
-| 5 | **FastRoute** | 424.217 | 2871% | 3.777 | 91% |
-| 6 | **Nette** | 502.48 | 3401% | 7.213 | 174% |
+| 1 | **Jagua** | 16.149 | 100% | 4.126 | 100% |
+| 2 | **Symfony Router** | 165.627 | 1026% | 6.911 | 167% |
+| 3 | **Laravel** | 329.897 | 2043% | 8.622 | 209% |
+| 4 | **Laminas Router** | 376.705 | 2333% | 6.652 | 161% |
+| 5 | **FastRoute** | 452.744 | 2804% | 3.777 | 92% |
+| 6 | **Nette** | 536.02 | 3319% | 7.213 | 175% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| Symfony (compiled) | 2.909 | 20% | 2.366 | 57% |
-| Jagua (cached) | 16.775 | 114% | 5.513 | 133% |
-| FastRoute (cached) | 24.363 | 165% | 1.841 | 44% |
+| Symfony (compiled) | 3.469 | 21% | 2.366 | 57% |
+| Jagua (cached) | 15.193 | 94% | 5.287 | 128% |
+| FastRoute (cached) | 25.395 | 157% | 1.841 | 45% |
 
 
 ### Router Warm Dispatch Performance Test (Dynamic Routes) 
@@ -378,20 +383,20 @@ every route once: **10,000 dispatches**.
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Jagua** | 42.075 | 100% | 2.149 | 100% |
-| 2 | **Symfony Router** | 371.268 | 882% | 3.695 | 172% |
-| 3 | **FastRoute** | 1107.685 | 2633% | 2.12 | 99% |
-| 4 | **Laravel** | 1343.57 | 3193% | 4.511 | 210% |
-| 5 | **Laminas Router** | 1732.325 | 4117% | 4.747 | 221% |
-| 6 | **Nette** | 2129.866 | 5062% | 3.848 | 179% |
+| 1 | **Jagua** | 43.168 | 100% | 2.136 | 100% |
+| 2 | **Symfony Router** | 381.191 | 883% | 3.695 | 173% |
+| 3 | **FastRoute** | 1144.073 | 2650% | 2.12 | 99% |
+| 4 | **Laravel** | 1349.2 | 3125% | 4.511 | 211% |
+| 5 | **Laminas Router** | 1772.505 | 4106% | 4.747 | 222% |
+| 6 | **Nette** | 2197.601 | 5091% | 3.848 | 180% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| Symfony (compiled) | 6.827 | 16% | 1.314 | 61% |
-| Jagua (cached) | 44.847 | 107% | 2.657 | 124% |
-| FastRoute (cached) | 117.62 | 280% | 1.038 | 48% |
+| Symfony (compiled) | 6.841 | 16% | 1.314 | 62% |
+| Jagua (cached) | 52.641 | 122% | 2.537 | 119% |
+| FastRoute (cached) | 118.575 | 275% | 1.038 | 49% |
 ## How to Run Benchmarks
 
 ### 1. Prerequisites
