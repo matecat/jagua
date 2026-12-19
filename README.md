@@ -565,6 +565,7 @@ $router->
     with($namespace, $routes)                       // Add the routes of a callable or of a file under a namespace
     match($uri, $method)                            // Return the MatchResult of a request: middleware, routes, params; runs nothing
     dispatch($request = null, $response = null, $send_response = true, $capture = Router::DISPATCH_NO_CAPTURE) // Run the matching routes
+    handle($request, $response = null)              // Run the matching routes and return the response; sends nothing
     routes()                                        // Return the route collection, named routes keyed by name
     getPathFor($route_name, $params = null, $flatten_regex = true) // Build the path of a named route
     useRouteCache($file)                            // Load the route cache file; true: skip the route file (see Route cache)

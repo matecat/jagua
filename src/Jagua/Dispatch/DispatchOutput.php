@@ -99,12 +99,7 @@ final class DispatchOutput
             $captured = $this->closable() ? $this->close($skipUnstartedCompression) : null;
 
             if ($isHead) {
-                // A HEAD response has no body. A locked response (the route or an error handler
-                // locked it) keeps its body, and its output is dropped all the same.
-                if (!$response->isLocked()) {
-                    $response->body('');
-                }
-
+                // A HEAD response has no body: the Router empties it, and the output is dropped
                 return '';
             }
 

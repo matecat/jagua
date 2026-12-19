@@ -131,7 +131,8 @@ abstract class AbstractResponse
     private bool $streamingAllowed = true;
 
     /**
-     * Whether chunk() may stream on any response while Router::dispatch() runs; see allowStreamingInDispatch()
+     * Whether chunk() may stream on any response while Router::dispatch() or Router::handle() runs; see
+     * allowStreamingInDispatch()
      *
      * @type boolean
      */
@@ -563,7 +564,9 @@ abstract class AbstractResponse
      * DISPATCH_CAPTURE_AND_PREPEND, and the request is not HEAD. When streaming is not allowed,
      * chunk() locks the response and writes its pieces into the output buffers, where dispatch()
      * handles them like any other output: it sends nothing and flushes nothing.
-     * While dispatch() runs, chunk() on any other response follows the same rule (see
+     * Router::handle() calls it too, and never allows streaming. It opens no output buffer, so
+     * chunk() writes its pieces to the buffer the caller opened, or straight to the output.
+     * While dispatch() or handle() runs, chunk() on any other response follows the same rule (see
      * allowStreamingInDispatch()).
      *
      * @internal
@@ -580,8 +583,9 @@ abstract class AbstractResponse
     /**
      * Set whether chunk() may stream on any response, until the next call
      *
-     * Router::dispatch() sets it while it runs, so a response its routes chunk follows the rule of its
-     * response, whenever it was created. A response keeps the rule its first chunk() call followed.
+     * Router::dispatch() and Router::handle() set it while they run, so a response their routes chunk
+     * follows the rule of their response, whenever it was created. A response
+     * keeps the rule its first chunk() call followed.
      *
      * @internal
      * @param bool $allowed

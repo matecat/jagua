@@ -124,14 +124,14 @@ class DispatchOutputTest extends TestCase
     /**
      * @throws Throwable
      */
-    public function testHeadDropsTheOutputAndTheBody(): void
+    public function testHeadDropsTheOutputAndLeavesTheBody(): void
     {
         $response = new Response('body');
         $output = DispatchOutput::start();
         echo 'echoed';
 
         $this->assertSame('', $output->capture($response, Router::DISPATCH_NO_CAPTURE, true, false));
-        $this->assertSame('', $response->body());
+        $this->assertSame('body', $response->body());
     }
 
     /**

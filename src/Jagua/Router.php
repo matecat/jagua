@@ -17,6 +17,7 @@ namespace Matecat\Jagua;
 use Matecat\Jagua\Callback\CallableResolver;
 use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Dispatch\DispatchOutput;
+use Matecat\Jagua\Dispatch\ErrorHandlers;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
 use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
 use Matecat\Jagua\Exceptions\HttpException;
@@ -26,7 +27,6 @@ use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\RouteCacheException;
 use Matecat\Jagua\Exceptions\RouteCacheStaleException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
-use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Routes\CachedRouteBuilder;
 use Matecat\Jagua\Routes\FilterRefineRouteIndex;
 use Matecat\Jagua\Routes\MatchResult;
@@ -44,7 +44,6 @@ use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use SplQueue;
-use SplStack;
 use Throwable;
 use WeakReference;
 
@@ -152,18 +151,9 @@ class Router implements LoggerAwareInterface
     private AbstractRouteFactory $routeFactory;
 
     /**
-     * A stack of error callback callables
-     *
-     * @var SplStack<Closure|string> A closure, or a redirect target
+     * The callbacks of onError() and onHttpError()
      */
-    private SplStack $errorCallbacks;
-
-    /**
-     * A stack of HTTP error callback callables
-     *
-     * @var SplStack<Closure|Route>
-     */
-    private SplStack $httpErrorCallbacks;
+    private ErrorHandlers $errorHandlers;
 
     /**
      * A queue of callbacks to call after processing the dispatch loop
@@ -172,14 +162,6 @@ class Router implements LoggerAwareInterface
      * @var SplQueue<Closure>
      */
     private SplQueue $afterFilterCallbacks;
-
-    /**
-     * The output buffers of the running dispatch, or null when it opened none (see DISPATCH_NO_CAPTURE)
-     *
-     * @type DispatchOutput|null
-     */
-    private ?DispatchOutput $dispatchOutput = null;
-
 
     /**
      * Route objects
@@ -289,8 +271,7 @@ class Router implements LoggerAwareInterface
         $this->routes = $routes ?: new RouteCollection();
         $this->routeFactory = $routeFactory ?: new RouteFactory();
 
-        $this->errorCallbacks = new SplStack();
-        $this->httpErrorCallbacks = new SplStack();
+        $this->errorHandlers = new ErrorHandlers();
         $this->afterFilterCallbacks = new SplQueue();
 
         $this->routeIndex = $routeIndex ?: new FilterRefineRouteIndex();
@@ -877,23 +858,9 @@ class Router implements LoggerAwareInterface
         bool $send_response = true,
         int $capture = self::DISPATCH_NO_CAPTURE
     ) {
-        // Set/Initialize our objects to be sent in each callback
-        $this->request = $request ?: Request::createFromGlobals();
-        $this->response = $response ?: new Response();
-
-        // A request dispatched again starts with no named params: they come from the routes that match now
-        if ([] !== $this->request->paramsNamed()->values) {
-            $this->request->setParamsNamed([]);
-        }
-
-        // Bind our objects to our service
-        $this->service->bind($this->request, $this->response);
-
-        // Grab some data from the request
-        $uri = $this->request->pathname();
+        $this->start($request ?: Request::createFromGlobals(), $response);
 
         /** @var string $requestMethod */
-        /** @type string $requestMethod */
         $requestMethod = $this->request->httpMethod();
 
         $isHead = $requestMethod === HttpMethod::HEAD->name;
@@ -903,19 +870,116 @@ class Router implements LoggerAwareInterface
             || $capture === self::DISPATCH_CAPTURE_AND_APPEND;
         // See AbstractResponse::allowStreaming()
         $streams = $send_response && !$isHead && !$copiesOutput;
+        // Null when the output goes out as the route writes it (see DISPATCH_NO_CAPTURE)
+        $dispatchOutput = DispatchOutput::open($capture, $streams);
+
+        try {
+            $streamed = $this->runRoutes($requestMethod, $streams);
+        } catch (Throwable $e) {
+            // Discard the buffers opened since dispatch() started, the dispatch one too: this exception
+            // leaves dispatch(). A dispatch without a buffer has sent its output already
+            $dispatchOutput?->discard();
+            throw $e;
+        }
+
+        // The output dispatch() returns, or adds after the body of a locked response
+        $output = $streamed || $dispatchOutput === null
+            ? ''
+            : $dispatchOutput->capture($this->response, $capture, $isHead, $copiesOutput);
+
+        if ($capture === self::DISPATCH_CAPTURE_AND_RETURN) {
+            return $output;
+        }
+
+        if ($output !== '') {
+            if ($this->response->isSent()) {
+                // The route sent the response itself: its output can only follow it
+                echo $output;
+            } else {
+                // Only a locked response leaves output here. It goes after the body: send() writes it,
+                // before PHP-FPM ends the request, and a caller that sends the response later finds it there.
+                $this->response->unlock()->append($output)->lock();
+            }
+        }
+
+        if ($send_response && !$this->response->isSent()) {
+            $this->response->send();
+        }
+    }
+
+    /**
+     * Run the routes that match a request and return the response, without sending it
+     *
+     * It runs what dispatch() runs: the middleware, the first route that does not skipThis(), the HTTP
+     * error handlers or the error handlers, then the after dispatch callbacks. It opens no output buffer:
+     * what a callback writes with echo or chunk() goes to the output at once, and a caller that wants it
+     * opens its own buffer. The response never streams: chunk() writes the pieces of the body and sends
+     * no header. An exception that leaves it marks the response as a 500, unless a route locked it.
+     *
+     * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 request handler must turn a
+     * request into a response and return it, while dispatch() also sends the response and works on PHP's
+     * output buffers.
+     *
+     * @param Request               $request  The request to give to each callback
+     * @param AbstractResponse|null $response The response to give to each callback; a new Response by default
+     *
+     * @return AbstractResponse The response of the request: the one given, or the one a route returned
+     * @throws Throwable A RouteCacheException as it is. Otherwise what an error handler rethrows; with no
+     *                   error handler, a RoutePathCompilationException as it is and anything else as an
+     *                   UnhandledException.
+     */
+    public function handle(Request $request, ?AbstractResponse $response = null): AbstractResponse
+    {
+        $this->start($request, $response);
+        /** @var string $requestMethod */
+        $requestMethod = $this->request->httpMethod();
+        $this->runRoutes($requestMethod, false);
+
+        return $this->response;
+    }
+
+    /**
+     * Sets the request and the response that the callbacks get, and binds them to the service provider
+     *
+     * @param Request               $request  The request to give to each callback
+     * @param AbstractResponse|null $response The response to give to each callback; a new Response when null
+     *
+     * @throws LockedResponseException
+     */
+    private function start(Request $request, ?AbstractResponse $response): void
+    {
+        $this->request = $request;
+        $this->response = $response ?: new Response();
+
+        // A request dispatched again starts with no named params: they come from the routes that match now
+        if ([] !== $this->request->paramsNamed()->values) {
+            $this->request->setParamsNamed([]);
+        }
+
+        $this->service->bind($this->request, $this->response);
+    }
+
+    /**
+     * Runs the routes that match the request, the error handlers when one throws, then the after dispatch
+     * callbacks
+     *
+     * @param string $requestMethod The method of the request
+     * @param bool   $streams       Whether the response may stream: see AbstractResponse::allowStreaming()
+     *
+     * @return bool Whether the response streamed: the rest of its body is sent already
+     * @throws Throwable What error() rethrows, with the response marked as a 500 unless a route locked it
+     */
+    private function runRoutes(string $requestMethod, bool $streams): bool
+    {
         $this->response->allowStreaming($streams);
-        // While dispatch() runs, chunk() on any other response follows the same rule
+        // While the routes run, chunk() on any other response follows the same rule
         $previousRule = AbstractResponse::allowStreamingInDispatch($streams);
         try {
-            // Null when the output goes out as the route writes it (see DISPATCH_NO_CAPTURE)
-            $this->dispatchOutput = DispatchOutput::open($capture, $streams);
-
             try {
-                $this->runMatchedRoutes($uri, $requestMethod);
+                $this->runMatchedRoutes($this->request->pathname(), $requestMethod);
             } catch (HttpExceptionInterface $e) {
                 try {
-                    // Call our http error handlers
-                    $this->httpError($e);
+                    $this->errorHandlers->httpError($e, $this, $this->response, $this->handleRouteCallback(...));
                 } catch (Throwable $handlerError) {
                     // A handler that throws goes to the error handlers, as a route that throws does
                     $this->error($handlerError);
@@ -925,41 +989,26 @@ class Router implements LoggerAwareInterface
             }
 
             // A streamed response has no output buffer left to capture: send what is left of its body
-            $streamed = $this->response->isChunked() && $streams;
+            $streamed = $streams && $this->response->isChunked();
             if ($streamed) {
                 $this->response->chunk();
             }
-            // The after dispatch callbacks run before the capture, so what they throw reaches the caller.
-            // A streamed response sends their output after its body. A dispatch without a buffer sends it at
-            // once, before the body. Otherwise the buffers are still open, so their output follows the route's
-            // output and every capture mode treats both the same way.
+            // The after dispatch callbacks run before dispatch() captures the output, so what they throw
+            // reaches the caller. A streamed response sends their output after its body, and a dispatch
+            // without a buffer sends it at once. Otherwise the buffers are still open, so their output
+            // follows the output of the route and every capture mode treats both the same way.
             $this->callAfterDispatchCallbacks();
-            // The output dispatch() returns, or adds after the body of a locked response
-            $output = $streamed || $this->dispatchOutput === null
-                ? ''
-                : $this->dispatchOutput->capture($this->response, $capture, $isHead, $copiesOutput);
 
-            if ($capture === self::DISPATCH_CAPTURE_AND_RETURN) {
-                return $output;
-            }
-
-            if ($output !== '') {
-                if ($this->response->isSent()) {
-                    // The route sent the response itself: its output can only follow it
-                    echo $output;
-                } else {
-                    // Only a locked response leaves output here. It goes after the body: send() writes it,
-                    // before PHP-FPM ends the request, and a caller that sends the response later finds it there.
-                    $this->response->unlock()->append($output)->lock();
-                }
-            }
-
-            if ($send_response && !$this->response->isSent()) {
-                $this->response->send();
+            // A HEAD response has no body. A locked response (the route or an error handler locked it)
+            // keeps its body
+            if ($requestMethod === HttpMethod::HEAD->name && !$this->response->isLocked()) {
+                $this->response->body('');
             }
         } finally {
             AbstractResponse::allowStreamingInDispatch($previousRule);
         }
+
+        return $streamed;
     }
 
     /**
@@ -1184,9 +1233,13 @@ class Router implements LoggerAwareInterface
     }
 
     /**
-     * Adds an error callback to the stack of error handlers
+     * Sets the error callback
      *
-     * @param callable|string $callback The callable function to execute in the error handling chain
+     * It replaces the one set before: only the callback set last runs. It gets ($router, $message,
+     * $exception_class, $throwable). A string that is not callable when an error comes is a redirect target:
+     * the response redirects there.
+     *
+     * @param callable|string $callback The callable function to run when an error comes
      *
      * @return void
      * @throws InvalidCallableException When the callback is a method that is not public and no __call() or
@@ -1195,14 +1248,15 @@ class Router implements LoggerAwareInterface
     public function onError(callable|string $callback): void
     {
         $this->routeCache?->markSetup();
-        // A string that is not callable yet stays a string: error() decides between a function and a redirect target
-        $this->errorCallbacks->push(
+        // Checked here, in the Router scope (see CallableResolver::closureOrThrow()). A string that is not
+        // callable yet stays a string: the error handlers decide between a function and a redirect target
+        $this->errorHandlers->onError(
             is_callable($callback) ? CallableResolver::closureOrThrow($callback, 'error callback') : $callback
         );
     }
 
     /**
-     * Routes an exception through the error callbacks
+     * Routes an exception through the error callbacks: see ErrorHandlers::error()
      *
      * @param Throwable $throwable
      * @return void
@@ -1210,60 +1264,17 @@ class Router implements LoggerAwareInterface
      */
     private function error(Throwable $throwable): void
     {
-        $exceptionClass = get_class($throwable);
-        $message = $throwable->getMessage();
-
-        try {
-            // A route cache error is a deploy error, so no handler may hide it (for example with a redirect)
-            if ($throwable instanceof RouteCacheException) {
-                throw $throwable;
-            }
-            if (!$this->errorCallbacks->isEmpty()) {
-                foreach ($this->errorCallbacks as $callback) {
-                    if (is_string($callback) && is_callable($callback)) {
-                        // onError() kept a string that was not callable then: what is callable now gets
-                        // the check onError() would have made, so a method that is not public throws
-                        $callback = CallableResolver::closureOrThrow($callback, 'error callback');
-                    }
-                    if ($callback instanceof Closure) {
-                        $callback($this, $message, $exceptionClass, $throwable);
-                    } else {
-                        // A string that is still not callable is a redirect target
-                        $this->service->flash($message);
-                        $this->response->redirect($callback);
-                    }
-                    // Lock our response: nothing else should change our error code/body
-                    $this->response->lock();
-                    return;
-                }
-            } elseif ($throwable instanceof RoutePathCompilationException) {
-                throw $throwable;
-            } else {
-                throw new UnhandledException($message, $throwable->getCode(), $throwable);
-            }
-        } catch (Throwable $e) {
-            // Every exception leaving here, including one thrown by an error handler (a handler may
-            // rethrow on purpose, to hand the error to an outer handler), marks the response as a 500
-            // unless a route locked it, so a caller that sends the response anyway does not send a 200.
-            // Then clean the output buffer before bailing.
-            if (!$this->response->isLocked()) {
-                $this->response->code(500);
-            }
-            // Discard the buffers opened since dispatch() started, the dispatch one too: this exception
-            // leaves dispatch(). A dispatch without a buffer has sent its output already
-            $this->dispatchOutput?->discard();
-            throw $e;
-        }
+        $this->errorHandlers->error($throwable, $this, $this->response);
     }
 
     /**
-     * Adds an HTTP error callback to the stack of HTTP error handlers
+     * Adds an HTTP error callback. Every HTTP error callback runs, the one added last first.
      *
      * A callable gets ($code, $router, $http_exception); on a 405 built by the router,
      * $http_exception->getAllowedMethods() lists the methods the URI allows. A Route gets the
      * route callback args.
      *
-     * @param callable $callback The callable function to execute in the error handling chain
+     * @param callable $callback The callable, or Route, to run when an HTTP error comes
      *
      * @return void
      * @throws InvalidCallableException When the callback is a method that is not public and no __call() or
@@ -1272,33 +1283,10 @@ class Router implements LoggerAwareInterface
     public function onHttpError(callable $callback): void
     {
         $this->routeCache?->markSetup();
-        // A Route stays a Route: httpError() runs it as a route, with the route callback args
-        $this->httpErrorCallbacks->push(
+        // A Route stays a Route: the HTTP error handlers run it as a route, with the route callback args
+        $this->errorHandlers->onHttpError(
             $callback instanceof Route ? $callback : CallableResolver::closureOrThrow($callback, 'HTTP error callback')
         );
-    }
-
-    /**
-     * Handles an HTTP error exception through our HTTP error callbacks
-     *
-     * @param HttpExceptionInterface $http_exception The exception that occurred
-     *
-     * @return void
-     * @throws LockedResponseException|Throwable
-     */
-    private function httpError(HttpExceptionInterface $http_exception): void
-    {
-        if (!$this->response->isLocked()) {
-            $this->response->code($http_exception->getCode());
-        }
-
-        foreach ($this->httpErrorCallbacks as $callback) {
-            if ($callback instanceof Route) {
-                $this->handleRouteCallback($callback);
-            } else {
-                $callback($http_exception->getCode(), $this, $http_exception);
-            }
-        }
     }
 
     /**
