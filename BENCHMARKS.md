@@ -67,6 +67,12 @@ choosing a router!
 | FastRouteCached | [nikic/fast-route](https://github.com/nikic/FastRoute) | 1.4.0 |
 | Nette | [nette/routing](https://github.com/nette/routing) | dev-master |
 | Laminas | [laminas/laminas-router](https://github.com/laminas/laminas-router) | 3.17.0 |
+| Aura | [aura/router](https://github.com/auraphp/Aura.Router) | 3.4.2 |
+| Sunrise | [sunrise/http-router](https://github.com/sunrise-php/http-router) | v3.4.0 |
+| SunriseCached | [sunrise/http-router](https://github.com/sunrise-php/http-router) | v3.4.0 |
+| Spiral | [spiral/router](https://spiral.dev/docs/http-routing) | 3.19.0 |
+| League | [league/route](https://route.thephpleague.com) | 7.0.0 |
+| LeagueCached | [league/route](https://route.thephpleague.com) | 7.0.0 |
 
 
 ## Router features
@@ -86,13 +92,22 @@ The suites measure only the features they exercise; routers without a feature in
 | FastRoute (cached) | yes | partial [2] | partial [2] | yes | **no** | yes |
 | Nette | yes | partial [2] | partial [2] | partial [3] | **no** | yes |
 | Laminas Router | yes | partial [2] | partial [2] | partial [3] | **no** | yes |
+| Aura Router | yes | partial [2] | partial [2] | yes | **no** | yes |
+| Sunrise HTTP Router | yes | yes | yes | yes | **no** | yes |
+| Sunrise HTTP Router (cached) | yes | yes | yes | yes | **no** | yes |
+| Spiral Router | yes | yes | yes | yes | **no** | yes |
+| League Route | yes | yes | yes | yes | **no** | yes |
+| League Route (cached) | yes | yes | yes | yes | **no** | yes |
 
 The "Symfony (compiled)" and "FastRoute (cached)" rows read a compiled matcher from a PHP cache file. The cache is
 written with `var_export`, so it cannot hold closures or objects: the adapter maps a route name to the handler.
 The "Jagua (cached)" row reads its routes from Jagua's route cache file (`Router::useRouteCache()`): with a warm
 cache it skips the route registration, and Jagua builds a route only when a request matches it.
-The result tables do not rank these three: with a warm cache they skip route registration. Each suite ranks the
-routers that register their routes at run time, and lists the three below the ranking as reference rows.
+The "League Route (cached)" row reads FastRoute's dispatch data through League's own `Cache\Router` and PSR-16
+`FileCache`. The "Sunrise HTTP Router (cached)" row reads Sunrise's route descriptors, with precompiled patterns,
+from a PSR-16 file cache. Both caches are serialized files, so OPcache cannot keep them in memory.
+The result tables do not rank these five: with a warm cache they skip part or all of the route compilation. Each
+suite ranks the routers that build their routes at run time, and lists the five below the ranking as reference rows.
 
 1. Fixed types `[i:]`, `[a:]`, `[h:]`, `[s:]`, `[*:]`, `[**:]`, and full custom-regex routes with the `@` prefix.
 2. The router keeps the handler as a route value and returns it with the match; the adapter calls it.
@@ -120,6 +135,12 @@ the measured runs, so those rows show a warm cache. They are listed under each r
 against the fastest ranked router. "Jagua (cached)" builds a route on its first match: in suites 8 to 10, where one
 request dispatches every route, it does the work of the registration anyway and is slower than "Jagua".
 Run `tools/bench/` (see `tools/bench/README.md`) for Jagua-only numbers.
+The Aura Router, Sunrise HTTP Router, Spiral Router and League Route rows come from one later run
+(**2026-12-19 15:14:36**), on the same machine and setup; the other rows come from the run above.
+Suites 3 and 4 register 500 routes and dispatch one request to the 51st route. Aura Router and Sunrise HTTP
+Router try the routes in registration order and compile a route's pattern only when they reach it, so they stop
+after 51 routes. Jagua, FastRoute and Symfony build the matcher for all 500 routes first. Suites 5 to 7 dispatch
+the last route, and suites 8 to 10 dispatch every route; there the order-based routers try every route.
 
 
 
@@ -132,20 +153,26 @@ setting up the router repeatedly. A slower result here could indicate an expensi
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute** | 0.145 | 100% | 0.357 | 100% |
-| 2 | **Symfony Router** | 0.245 | 169% | 0.349 | 98% |
-| 3 | **Jagua** | 0.547 | 377% | 0.358 | 100% |
-| 4 | **Laminas Router** | 2.688 | 1854% | 0.672 | 188% |
-| 5 | **Nette** | 3.742 | 2581% | 0.36 | 101% |
-| 6 | **Laravel** | 7.783 | 5368% | 6.113 | 1712% |
+| 1 | **Sunrise HTTP Router** | 0.01 | 100% | 0.355 | 100% |
+| 2 | **League Route** | 0.123 | 1230% | 0.355 | 100% |
+| 3 | **FastRoute** | 0.145 | 1450% | 0.357 | 101% |
+| 4 | **Symfony Router** | 0.245 | 2450% | 0.349 | 98% |
+| 5 | **Aura Router** | 0.498 | 4980% | 1.858 | 523% |
+| 6 | **Jagua** | 0.547 | 5470% | 0.358 | 101% |
+| 7 | **Laminas Router** | 2.688 | 26880% | 0.672 | 189% |
+| 8 | **Nette** | 3.742 | 37420% | 0.36 | 101% |
+| 9 | **Laravel** | 7.783 | 77830% | 6.113 | 1722% |
+| 10 | **Spiral Router** | 40.169 | 401690% | 0.459 | 129% |
 
-Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Sunrise HTTP Router**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| FastRoute (cached) | 0.016 | 11% | 0.349 | 98% |
-| Symfony (compiled) | 0.256 | 177% | 0.349 | 98% |
-| Jagua (cached) | 0.53 | 366% | 0.358 | 100% |
+| League Route (cached) | 0.013 | 130% | 0.355 | 100% |
+| Sunrise HTTP Router (cached) | 0.013 | 130% | 0.355 | 100% |
+| FastRoute (cached) | 0.016 | 160% | 0.349 | 98% |
+| Symfony (compiled) | 0.256 | 2560% | 0.349 | 98% |
+| Jagua (cached) | 0.53 | 5300% | 0.358 | 101% |
 
 
 ### Router Initialization and Route Registration Performance Test (Static Routes) 
@@ -158,20 +185,26 @@ The total time reflects how fast the router can complete this process.
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **FastRoute** | 0.167 | 100% | 0.91 | 100% |
-| 2 | **Symfony Router** | 0.249 | 149% | 1.345 | 148% |
-| 3 | **Jagua** | 0.284 | 170% | 1.108 | 122% |
-| 4 | **Nette** | 0.53 | 317% | 1.715 | 188% |
-| 5 | **Laravel** | 0.702 | 420% | 1.381 | 152% |
-| 6 | **Laminas Router** | 0.963 | 577% | 2.525 | 277% |
+| 1 | **Sunrise HTTP Router** | 0.095 | 100% | 1.186 | 100% |
+| 2 | **League Route** | 0.124 | 131% | 1.55 | 131% |
+| 3 | **Aura Router** | 0.145 | 153% | 1.226 | 103% |
+| 4 | **FastRoute** | 0.167 | 176% | 0.91 | 77% |
+| 5 | **Symfony Router** | 0.249 | 262% | 1.345 | 113% |
+| 6 | **Jagua** | 0.284 | 299% | 1.108 | 93% |
+| 7 | **Nette** | 0.53 | 558% | 1.715 | 145% |
+| 8 | **Laravel** | 0.702 | 739% | 1.381 | 116% |
+| 9 | **Laminas Router** | 0.963 | 1014% | 2.525 | 213% |
+| 10 | **Spiral Router** | 3.898 | 4103% | 1.576 | 133% |
 
-Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Sunrise HTTP Router**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| FastRoute (cached) | 0.114 | 68% | 1.071 | 118% |
-| Jagua (cached) | 0.124 | 74% | 0.965 | 106% |
-| Symfony (compiled) | 0.301 | 180% | 1.209 | 133% |
+| Sunrise HTTP Router (cached) | 0.107 | 113% | 1.077 | 91% |
+| FastRoute (cached) | 0.114 | 120% | 1.071 | 90% |
+| League Route (cached) | 0.122 | 128% | 1.469 | 124% |
+| Jagua (cached) | 0.124 | 131% | 0.965 | 81% |
+| Symfony (compiled) | 0.301 | 317% | 1.209 | 102% |
 
 
 ### Router Dispatch Performance Test (Dynamic Routes) 
@@ -187,20 +220,26 @@ taken for the **entire process**, including initializing the router, registering
 
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
-| 1 | **Jagua** | 0.336 | 100% | 1.057 | 100% |
-| 2 | **Symfony Router** | 0.419 | 125% | 1.119 | 106% |
-| 3 | **FastRoute** | 0.607 | 181% | 1.065 | 101% |
-| 4 | **Nette** | 1.025 | 305% | 2.066 | 195% |
-| 5 | **Laravel** | 1.128 | 336% | 1.162 | 110% |
-| 6 | **Laminas Router** | 1.93 | 574% | 2.81 | 266% |
+| 1 | **Aura Router** | 0.254 | 100% | 0.904 | 100% |
+| 2 | **Sunrise HTTP Router** | 0.32 | 126% | 0.863 | 95% |
+| 3 | **Jagua** | 0.336 | 132% | 1.057 | 117% |
+| 4 | **Symfony Router** | 0.419 | 165% | 1.119 | 124% |
+| 5 | **FastRoute** | 0.607 | 239% | 1.065 | 118% |
+| 6 | **Nette** | 1.025 | 404% | 2.066 | 229% |
+| 7 | **League Route** | 1.033 | 407% | 1.749 | 193% |
+| 8 | **Laravel** | 1.128 | 444% | 1.162 | 129% |
+| 9 | **Laminas Router** | 1.93 | 760% | 2.81 | 311% |
+| 10 | **Spiral Router** | 3.91 | 1539% | 1.246 | 138% |
 
-Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
+Reference, not ranked (compiled routes read from a warm cache; percentages against **Aura Router**):
 
 | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | ------------- | ------ | ------- | ------ | ------ |
-| FastRoute (cached) | 0.12 | 36% | 0.741 | 70% |
-| Jagua (cached) | 0.166 | 49% | 0.834 | 79% |
-| Symfony (compiled) | 0.3 | 89% | 0.865 | 82% |
+| FastRoute (cached) | 0.12 | 47% | 0.741 | 82% |
+| Jagua (cached) | 0.166 | 65% | 0.834 | 92% |
+| Symfony (compiled) | 0.3 | 118% | 0.865 | 96% |
+| League Route (cached) | 0.583 | 230% | 1.966 | 217% |
+| Sunrise HTTP Router (cached) | 0.989 | 389% | 3.7 | 409% |
 
 
 ### Router Dispatch Performance Test (Static Routes) 
@@ -217,11 +256,15 @@ taken for the **entire process**, including initializing the router, registering
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
 | 1 | **FastRoute** | 0.169 | 100% | 0.91 | 100% |
-| 2 | **Symfony Router** | 0.318 | 188% | 1.397 | 154% |
-| 3 | **Jagua** | 0.338 | 200% | 1.178 | 129% |
-| 4 | **Nette** | 0.514 | 304% | 1.715 | 188% |
-| 5 | **Laravel** | 0.961 | 569% | 1.443 | 159% |
-| 6 | **Laminas Router** | 1.302 | 770% | 2.525 | 277% |
+| 2 | **Aura Router** | 0.231 | 137% | 1.248 | 137% |
+| 3 | **Sunrise HTTP Router** | 0.233 | 138% | 1.218 | 134% |
+| 4 | **Symfony Router** | 0.318 | 188% | 1.397 | 154% |
+| 5 | **Jagua** | 0.338 | 200% | 1.178 | 129% |
+| 6 | **League Route** | 0.468 | 277% | 1.597 | 175% |
+| 7 | **Nette** | 0.514 | 304% | 1.715 | 188% |
+| 8 | **Laravel** | 0.961 | 569% | 1.443 | 159% |
+| 9 | **Laminas Router** | 1.302 | 770% | 2.525 | 277% |
+| 10 | **Spiral Router** | 5.378 | 3182% | 1.576 | 173% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **FastRoute**):
 
@@ -230,6 +273,8 @@ Reference, not ranked (compiled routes read from a warm cache; percentages again
 | FastRoute (cached) | 0.109 | 64% | 1.071 | 118% |
 | Jagua (cached) | 0.167 | 99% | 0.965 | 106% |
 | Symfony (compiled) | 0.31 | 183% | 1.209 | 133% |
+| League Route (cached) | 0.49 | 290% | 1.826 | 201% |
+| Sunrise HTTP Router (cached) | 1.493 | 883% | 3.996 | 439% |
 
 
 ### Router Dispatch Performance Longest Route Test (Dynamic Routes) 
@@ -243,11 +288,15 @@ Each route is registered as a closure-based route. **Only the LONGEST route is d
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
 | 1 | **Jagua** | 0.389 | 100% | 1.072 | 100% |
-| 2 | **Symfony Router** | 0.872 | 224% | 1.446 | 135% |
-| 3 | **Nette** | 1.458 | 375% | 2.079 | 194% |
-| 4 | **FastRoute** | 1.741 | 448% | 1.065 | 99% |
-| 5 | **Laminas Router** | 1.767 | 454% | 2.812 | 262% |
-| 6 | **Laravel** | 1.947 | 501% | 1.529 | 143% |
+| 2 | **Aura Router** | 0.817 | 210% | 0.923 | 86% |
+| 3 | **Symfony Router** | 0.872 | 224% | 1.446 | 135% |
+| 4 | **Sunrise HTTP Router** | 1.215 | 312% | 0.901 | 84% |
+| 5 | **Nette** | 1.458 | 375% | 2.079 | 194% |
+| 6 | **FastRoute** | 1.741 | 448% | 1.065 | 99% |
+| 7 | **Laminas Router** | 1.767 | 454% | 2.812 | 262% |
+| 8 | **Laravel** | 1.947 | 501% | 1.529 | 143% |
+| 9 | **League Route** | 2.384 | 613% | 1.75 | 163% |
+| 10 | **Spiral Router** | 4.25 | 1093% | 1.475 | 138% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
@@ -256,6 +305,8 @@ Reference, not ranked (compiled routes read from a warm cache; percentages again
 | FastRoute (cached) | 0.157 | 40% | 0.741 | 69% |
 | Jagua (cached) | 0.19 | 49% | 0.834 | 78% |
 | Symfony (compiled) | 0.343 | 88% | 0.866 | 81% |
+| League Route (cached) | 0.578 | 149% | 1.967 | 183% |
+| Sunrise HTTP Router (cached) | 0.988 | 254% | 3.701 | 345% |
 
 
 ### Router Dispatch Performance Last Route Test (Dynamic Routes) 
@@ -271,10 +322,14 @@ Dispatching the last route measure the worst-case O(n) lookup when iterating on 
 | --- | ------------- | ------ | ------- | ------ | ------ |
 | 1 | **Jagua** | 0.345 | 100% | 1.043 | 100% |
 | 2 | **FastRoute** | 0.654 | 190% | 1.064 | 102% |
-| 3 | **Nette** | 1.324 | 384% | 2.104 | 202% |
-| 4 | **Symfony Router** | 1.625 | 471% | 1.989 | 191% |
-| 5 | **Laminas Router** | 2.086 | 605% | 2.811 | 270% |
-| 6 | **Laravel** | 2.982 | 864% | 2.032 | 195% |
+| 3 | **Aura Router** | 1.014 | 294% | 0.941 | 90% |
+| 4 | **League Route** | 1.172 | 340% | 1.749 | 168% |
+| 5 | **Nette** | 1.324 | 384% | 2.104 | 202% |
+| 6 | **Symfony Router** | 1.625 | 471% | 1.989 | 191% |
+| 7 | **Sunrise HTTP Router** | 1.739 | 504% | 0.964 | 92% |
+| 8 | **Laminas Router** | 2.086 | 605% | 2.811 | 270% |
+| 9 | **Laravel** | 2.982 | 864% | 2.032 | 195% |
+| 10 | **Spiral Router** | 4.292 | 1244% | 1.562 | 150% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
@@ -283,6 +338,8 @@ Reference, not ranked (compiled routes read from a warm cache; percentages again
 | FastRoute (cached) | 0.176 | 51% | 0.741 | 71% |
 | Jagua (cached) | 0.181 | 52% | 0.834 | 80% |
 | Symfony (compiled) | 0.321 | 93% | 0.866 | 83% |
+| League Route (cached) | 0.548 | 159% | 1.966 | 188% |
+| Sunrise HTTP Router (cached) | 1.05 | 304% | 3.7 | 355% |
 
 
 ### Router Class-Based Dispatch Performance Test (Dynamic Routes) 
@@ -298,10 +355,14 @@ The benchmark also reflects the router’s performance in handling Class-based r
 | --- | ------------- | ------ | ------- | ------ | ------ |
 | 1 | **Jagua** | 0.423 | 100% | 1.253 | 100% |
 | 2 | **FastRoute** | 0.659 | 156% | 1.182 | 94% |
-| 3 | **Nette** | 1.347 | 318% | 2.298 | 183% |
-| 4 | **Laminas Router** | 1.409 | 333% | 2.961 | 236% |
-| 5 | **Symfony Router** | 1.8 | 426% | 2.119 | 169% |
-| 6 | **Laravel** | 3.172 | 750% | 2.117 | 169% |
+| 3 | **Aura Router** | 1.052 | 249% | 1.079 | 86% |
+| 4 | **League Route** | 1.147 | 271% | 2.15 | 172% |
+| 5 | **Nette** | 1.347 | 318% | 2.298 | 183% |
+| 6 | **Laminas Router** | 1.409 | 333% | 2.961 | 236% |
+| 7 | **Sunrise HTTP Router** | 1.76 | 416% | 1.109 | 89% |
+| 8 | **Symfony Router** | 1.8 | 426% | 2.119 | 169% |
+| 9 | **Laravel** | 3.172 | 750% | 2.117 | 169% |
+| 10 | **Spiral Router** | 4.345 | 1027% | 1.7 | 136% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
@@ -310,6 +371,8 @@ Reference, not ranked (compiled routes read from a warm cache; percentages again
 | FastRoute (cached) | 0.16 | 38% | 0.859 | 69% |
 | Jagua (cached) | 0.16 | 38% | 0.631 | 50% |
 | Symfony (compiled) | 0.328 | 78% | 1.01 | 81% |
+| League Route (cached) | 0.629 | 149% | 2.351 | 188% |
+| Sunrise HTTP Router (cached) | 1.073 | 254% | 3.845 | 307% |
 
 
 ### Router Large-Scale Route Handling Performance Test (Dynamic Routes) 
@@ -326,11 +389,15 @@ because every route is still loaded and built.
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
 | 1 | **Jagua** | 6.719 | 100% | 2.136 | 100% |
-| 2 | **Symfony Router** | 41.423 | 617% | 3.695 | 173% |
-| 3 | **FastRoute** | 115.24 | 1715% | 2.12 | 99% |
-| 4 | **Laravel** | 146.529 | 2181% | 4.508 | 211% |
-| 5 | **Laminas Router** | 194.373 | 2893% | 5.265 | 246% |
-| 6 | **Nette** | 233.035 | 3468% | 3.848 | 180% |
+| 2 | **League Route** | 18.534 | 276% | 3.516 | 165% |
+| 3 | **Symfony Router** | 41.423 | 617% | 3.695 | 173% |
+| 4 | **Sunrise HTTP Router** | 73.665 | 1096% | 1.57 | 74% |
+| 5 | **FastRoute** | 115.24 | 1715% | 2.12 | 99% |
+| 6 | **Spiral Router** | 130.646 | 1944% | 2.717 | 127% |
+| 7 | **Laravel** | 146.529 | 2181% | 4.508 | 211% |
+| 8 | **Laminas Router** | 194.373 | 2893% | 5.265 | 246% |
+| 9 | **Nette** | 233.035 | 3468% | 3.848 | 180% |
+| 10 | **Aura Router** | 748.286 | 11137% | 1.51 | 71% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
@@ -339,6 +406,8 @@ Reference, not ranked (compiled routes read from a warm cache; percentages again
 | Symfony (compiled) | 1.423 | 21% | 1.378 | 65% |
 | Jagua (cached) | 6.563 | 98% | 2.536 | 119% |
 | FastRoute (cached) | 12.27 | 183% | 1.116 | 52% |
+| Sunrise HTTP Router (cached) | 71.546 | 1065% | 7.041 | 330% |
+| League Route (cached) | 402.417 | 5989% | 5.068 | 237% |
 
 
 ### Router GET and POST on the Same Paths Performance Test (Dynamic Routes) 
@@ -356,11 +425,15 @@ the request models of real servers, see tests 3 to 7 (PHP-FPM) and test 10 (work
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
 | 1 | **Jagua** | 16.149 | 100% | 4.126 | 100% |
-| 2 | **Symfony Router** | 165.627 | 1026% | 6.911 | 167% |
-| 3 | **Laravel** | 329.897 | 2043% | 8.622 | 209% |
-| 4 | **Laminas Router** | 376.705 | 2333% | 6.652 | 161% |
-| 5 | **FastRoute** | 452.744 | 2804% | 3.777 | 92% |
-| 6 | **Nette** | 536.02 | 3319% | 7.213 | 175% |
+| 2 | **League Route** | 36.366 | 225% | 6.617 | 160% |
+| 3 | **Symfony Router** | 165.627 | 1026% | 6.911 | 167% |
+| 4 | **Sunrise HTTP Router** | 263.717 | 1633% | 2.659 | 64% |
+| 5 | **Spiral Router** | 312.262 | 1934% | 4.901 | 119% |
+| 6 | **Laravel** | 329.897 | 2043% | 8.622 | 209% |
+| 7 | **Laminas Router** | 376.705 | 2333% | 6.652 | 161% |
+| 8 | **FastRoute** | 452.744 | 2804% | 3.777 | 92% |
+| 9 | **Nette** | 536.02 | 3319% | 7.213 | 175% |
+| 10 | **Aura Router** | 2949.832 | 18266% | 2.542 | 62% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
@@ -369,6 +442,8 @@ Reference, not ranked (compiled routes read from a warm cache; percentages again
 | Symfony (compiled) | 3.469 | 21% | 2.366 | 57% |
 | Jagua (cached) | 15.193 | 94% | 5.287 | 128% |
 | FastRoute (cached) | 25.395 | 157% | 1.841 | 45% |
+| Sunrise HTTP Router (cached) | 262.672 | 1627% | 13.668 | 331% |
+| League Route (cached) | 1264.753 | 7832% | 9.73 | 236% |
 
 
 ### Router Warm Dispatch Performance Test (Dynamic Routes) 
@@ -384,11 +459,15 @@ every route once: **10,000 dispatches**.
 | Rank | Container | Time (ms) | Time (%) | Peak Memory (MB) | Peak Memory (%) |
 | --- | ------------- | ------ | ------- | ------ | ------ |
 | 1 | **Jagua** | 43.168 | 100% | 2.136 | 100% |
-| 2 | **Symfony Router** | 381.191 | 883% | 3.695 | 173% |
-| 3 | **FastRoute** | 1144.073 | 2650% | 2.12 | 99% |
-| 4 | **Laravel** | 1349.2 | 3125% | 4.511 | 211% |
-| 5 | **Laminas Router** | 1772.505 | 4106% | 4.747 | 222% |
-| 6 | **Nette** | 2197.601 | 5091% | 3.848 | 180% |
+| 2 | **League Route** | 161.265 | 374% | 3.516 | 165% |
+| 3 | **Symfony Router** | 381.191 | 883% | 3.695 | 173% |
+| 4 | **Sunrise HTTP Router** | 701.304 | 1625% | 1.57 | 74% |
+| 5 | **FastRoute** | 1144.073 | 2650% | 2.12 | 99% |
+| 6 | **Spiral Router** | 1223.283 | 2834% | 3.075 | 144% |
+| 7 | **Laravel** | 1349.2 | 3125% | 4.511 | 211% |
+| 8 | **Laminas Router** | 1772.505 | 4106% | 4.747 | 222% |
+| 9 | **Nette** | 2197.601 | 5091% | 3.848 | 180% |
+| 10 | **Aura Router** | 7495.942 | 17365% | 1.511 | 71% |
 
 Reference, not ranked (compiled routes read from a warm cache; percentages against **Jagua**):
 
@@ -397,6 +476,8 @@ Reference, not ranked (compiled routes read from a warm cache; percentages again
 | Symfony (compiled) | 6.841 | 16% | 1.314 | 62% |
 | Jagua (cached) | 52.641 | 122% | 2.537 | 119% |
 | FastRoute (cached) | 118.575 | 275% | 1.038 | 49% |
+| Sunrise HTTP Router (cached) | 708.03 | 1640% | 2.275 | 107% |
+| League Route (cached) | 4077.837 | 9446% | 5.069 | 237% |
 ## How to Run Benchmarks
 
 ### 1. Prerequisites
@@ -456,7 +537,9 @@ have minimal impact on performance.
 Some routers offer caching or compilation features to improve speed. **Symfony (compiled)** and **FastRoute (cached)**
 measure them: routes are still registered on every request, and only the compiled matcher is read from a PHP cache
 file in `var/cache/`. **Jagua (cached)** reads its routes from a cache file in `var/cache/` and skips the route
-registration. The first request of a suite builds each file. The other routers run without caching.
+registration. **League Route (cached)** and **Sunrise HTTP Router (cached)** register their routes on every request
+and read the compiled data from a serialized cache file in `var/cache/`. The first request of a suite builds each
+file. The other routers run without caching.
 
 
 ## Credits
