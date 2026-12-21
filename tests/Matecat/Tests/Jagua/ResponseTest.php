@@ -565,8 +565,9 @@ class ResponseTest extends AbstractJaguaTestCase
     public function testDump(): void
     {
         $response = new Response();
+        $before = $response->body();
 
-        $this->assertEmpty($response->body());
+        $this->assertEmpty($before);
 
         $response->dump('test');
 
