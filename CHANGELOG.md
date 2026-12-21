@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## 4.0.0-alpha3 (unreleased)
+## 4.0.0 (2026-12-21)
 
 ### Security
 
@@ -8,7 +8,7 @@
 
 ### Features
 
-- `Router::match(string $uri, string $method): MatchResult` finds the routes of a request and runs none of them. The new `Matecat\Jagua\Routes\MatchResult` holds the middleware whose path and method match, the other routes whose path matches, and the params of every route whose path and method match, each keyed by registration ordinal. A URI with a NUL byte throws `HttpException` 400, as in `dispatch()`. Both are `@internal`: public for `matecat/jagua-psr-http`, not part of the API for Jagua applications.
+- `Router::match(string $uri, string $method): MatchResult` finds the routes of a request and runs none of them. The new `Matecat\Jagua\Routes\MatchResult` holds the middleware whose path and method match, the other routes whose path matches, and the params of every route whose path and method match, each keyed by registration ordinal. A URI with a NUL byte throws `HttpException` 400, as in `dispatch()`. Both are `@internal`: public for `matecat/jagua-psr-http`, not part of the API for Jagua applications. They stay backward compatible within 4.x, since that package requires `matecat/jagua` `^4.0`.
 - `Router::routeSource(int $ordinal)` gives the callback a route was registered with, in the form the route cache stores: `[class, method]`, a `'Class::method'` or function name string, or `null` for a closure or an object callback. An ordinal no route has throws `InvalidRouteOrdinalException`. With `match()` it lets a PSR-15 request handler find the class a route names. It is `@internal`, as `match()` is.
 - `Router::handle(Request $request, ?AbstractResponse $response = null): AbstractResponse` runs the routes of a request as `dispatch()` does and returns the response without sending it. It opens no output buffer, so what a callback writes with `echo` goes out at once, and the response never streams: `chunk()` writes the pieces of the body and sends no header. An exception that leaves it marks the response as a 500, unless a route locked it. A PSR-15 request handler can call it.
 - `HttpException::methodNotAllowed(array $allowedMethods)` builds a 405 that carries the methods the URI allows, and `getAllowedMethods()`, on `HttpExceptionInterface`, returns them. On a 405 the router throws such an exception, so an `onHttpError()` callable reads the methods from it. Any other `HttpException` allows no method.

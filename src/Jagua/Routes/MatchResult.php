@@ -26,7 +26,8 @@ namespace Matecat\Jagua\Routes;
  * route of a ServerRequestInterface without Router::dispatch(), which runs Jagua's own Request and
  * Response.
  *
- * @internal Used by matecat/jagua-psr-http; not part of the API for Jagua applications.
+ * @internal Used by matecat/jagua-psr-http; not part of the API for Jagua applications. It stays backward
+ *           compatible within a major version: matecat/jagua-psr-http requires matecat/jagua ^4.0.
  */
 final readonly class MatchResult
 {
