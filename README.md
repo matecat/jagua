@@ -3,8 +3,9 @@
 **Expressive routes at compiled-router speed.**
 
 [![Tests](https://github.com/matecat/jagua/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/matecat/jagua/actions/workflows/tests.yml)
-[![license](https://img.shields.io/github/license/matecat/jagua.svg)]()
-[![Packagist](https://img.shields.io/packagist/v/matecat/jagua.svg)]()
+[![License](https://img.shields.io/packagist/l/matecat/jagua.svg)](https://packagist.org/packages/matecat/jagua)
+[![Packagist](https://img.shields.io/packagist/v/matecat/jagua.svg)](https://packagist.org/packages/matecat/jagua)
+[![Installs](https://img.shields.io/packagist/dt/matecat/jagua.svg)](https://packagist.org/packages/matecat/jagua/stats)
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=coverage)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 [![Mutation testing badge](https://img.shields.io/endpoint?style=flat&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2Fmatecat%2Fjagua%2Fmaster)](https://dashboard.stryker-mutator.io/reports/github.com/matecat/jagua/master)
