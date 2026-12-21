@@ -39,6 +39,8 @@ use ReflectionMethod;
 use ReflectionProperty;
 use RuntimeException;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
+use Matecat\Jagua\Exceptions\InvalidRouteOrdinalException;
+use Matecat\Jagua\Tests\Mocks\UserController;
 
 /**
  * RouterTest
@@ -1724,5 +1726,77 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->assertSame('/', $this->router->getPathFor('api_regex'));
         $this->assertSame('@/x$', $this->router->getPathFor('api_regex', null, false));
+    }
+
+    /**
+     * routeSource() gives the lazy callback a matched route was registered with
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceGivesTheLazyCallbackOfAMatchedRoute(): void
+    {
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+        $ordinal = array_key_first($this->router->match('/users/7', 'GET')->routes);
+
+        $this->assertNotNull($ordinal);
+        $this->assertSame([UserController::class, 'show'], $this->router->routeSource($ordinal));
+    }
+
+    /**
+     * routeSource() gives a "Class::method" string as it was registered
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceGivesAStringCallbackAsRegistered(): void
+    {
+        $this->router->respond('GET', '/a', UserController::class . '::list');
+        $ordinal = array_key_first($this->router->match('/a', 'GET')->routes);
+
+        $this->assertNotNull($ordinal);
+        $this->assertSame(UserController::class . '::list', $this->router->routeSource($ordinal));
+    }
+
+    /**
+     * A closure route has no source the route cache can store, so routeSource() gives null
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceIsNullForAClosureRoute(): void
+    {
+        $this->router->respond('GET', '/a', fn() => '');
+        $ordinal = array_key_first($this->router->match('/a', 'GET')->routes);
+
+        $this->assertNotNull($ordinal);
+        $this->assertNull($this->router->routeSource($ordinal));
+    }
+
+    /**
+     * The namespace of a with() block changes the path, not the source
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceIgnoresTheNamespace(): void
+    {
+        $this->router->with('/api', function (Router $router): void {
+            $router->respond('GET', '/users', [UserController::class, 'show']);
+        });
+        $ordinal = array_key_first($this->router->match('/api/users', 'GET')->routes);
+
+        $this->assertNotNull($ordinal);
+        $this->assertSame([UserController::class, 'show'], $this->router->routeSource($ordinal));
+    }
+
+    /**
+     * An ordinal no route has throws InvalidRouteOrdinalException
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceRejectsAnUnknownOrdinal(): void
+    {
+        $this->router->respond('GET', '/a', [UserController::class, 'show']);
+
+        $this->expectException(InvalidRouteOrdinalException::class);
+        $this->expectExceptionMessage('No route has the ordinal 5');
+        $this->router->routeSource(5);
     }
 }

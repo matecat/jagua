@@ -38,7 +38,8 @@ Jagua runs on its own or inside a PSR-15 middleware stack. PSR-15 is the PHP sta
 middleware. The [`matecat/jagua-psr-http`](https://github.com/matecat/jagua-psr-http) package turns Jagua into a
 PSR-15 request handler. It takes a PSR-7 request, returns a PSR-7 response, and builds it with any PSR-17
 factory. PSR-7 defines the request and response objects; PSR-17 defines the factories that create them. Its
-routes point at handler classes by name, so the route cache always skips the route file.
+routes point at handler classes by name, so the route cache skips the route file. A route that wraps a closure
+loses that: the route file runs again on every request.
 
 Jagua is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP 8.3+, formerly
 published as `matecat/klein`. It runs MateCat in production.

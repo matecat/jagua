@@ -23,6 +23,7 @@ use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
 use Matecat\Jagua\Exceptions\HttpException;
 use Matecat\Jagua\Exceptions\HttpExceptionInterface;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
+use Matecat\Jagua\Exceptions\InvalidRouteOrdinalException;
 use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\RouteCacheException;
 use Matecat\Jagua\Exceptions\RouteCacheStaleException;
@@ -142,6 +143,15 @@ class Router implements LoggerAwareInterface
      * @var list<Route>
      */
     private array $pendingRoutes = [];
+
+    /**
+     * The callback each respond() call got, by the ordinal of its route, for routeSource()
+     *
+     * respond() keeps it only when it builds the route: with a loaded route cache, the cache entry holds the source.
+     *
+     * @var array<int, mixed>
+     */
+    private array $registeredCallbacks = [];
 
     /**
      * The Route factory object responsible for creating Route instances
@@ -581,6 +591,7 @@ class Router implements LoggerAwareInterface
             $this->pendingRoutes[] = $route;
 
             $ordinal = $this->routeIndex->addRoute($route);
+            $this->registeredCallbacks[$ordinal] = $callback;
             // Without a cache the null-safe call skips its args, sourceOf() included. The cache stores the
             // callback as the app gave it, not the Closure.
             $this->routeCache?->record(
@@ -807,7 +818,7 @@ class Router implements LoggerAwareInterface
      * the URI: registration is over once a request is matched. With a loaded cache whose route file ran, it
      * checks instead that the route file made every respond() call the cache holds.
      *
-     * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 middleware must find the
+     * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 request handler must find the
      * route of a ServerRequestInterface without dispatch(), which runs Jagua's own Request and Response.
      *
      * @param string $uri    The path of the request, as Request::pathname() gives it: no query string
@@ -836,6 +847,43 @@ class Router implements LoggerAwareInterface
         }
 
         return $this->routeMatcher->match($uri, $method);
+    }
+
+    /**
+     * The callback a route was registered with, in the form the route cache stores
+     *
+     * It gives [SomeClass::class, 'method'] for a lazy callback, the string for a "SomeClass::method" callable or a
+     * function name, and null for a closure, an [$object, 'method'] array or an invokable object. With a loaded
+     * route cache it reads the cache entry, so a closure route that the route file registered again gives null too.
+     *
+     * YAGNI ignored: needed by the PSR-7/15/17 package because its request handler must find the
+     * RequestHandlerInterface class a matched route names.
+     *
+     * @param int $ordinal The ordinal of the route: a key of MatchResult::$routes or MatchResult::$middleware
+     *
+     * @return string|array{string, string}|null
+     * @throws InvalidRouteOrdinalException When no route has the ordinal
+     */
+    public function routeSource(int $ordinal): string|array|null
+    {
+        $cache = $this->routeCache;
+        if ($cache !== null && $cache->isLoaded()) {
+            try {
+                return $cache->entry($ordinal)[RouteCache::ENTRY_SOURCE];
+            } catch (RouteCacheException $e) {
+                throw self::unknownOrdinal($ordinal, $e);
+            }
+        }
+
+        return RouteCache::sourceOf($this->registeredCallbacks[$ordinal] ?? throw self::unknownOrdinal($ordinal));
+    }
+
+    /**
+     * The exception routeSource() throws for an ordinal no route has
+     */
+    private static function unknownOrdinal(int $ordinal, ?Throwable $previous = null): InvalidRouteOrdinalException
+    {
+        return new InvalidRouteOrdinalException(sprintf('No route has the ordinal %d', $ordinal), 0, $previous);
     }
 
     /**
@@ -915,10 +963,6 @@ class Router implements LoggerAwareInterface
      * what a callback writes with echo or chunk() goes to the output at once, and a caller that wants it
      * opens its own buffer. The response never streams: chunk() writes the pieces of the body and sends
      * no header. An exception that leaves it marks the response as a 500, unless a route locked it.
-     *
-     * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 request handler must turn a
-     * request into a response and return it, while dispatch() also sends the response and works on PHP's
-     * output buffers.
      *
      * @param Request               $request  The request to give to each callback
      * @param AbstractResponse|null $response The response to give to each callback; a new Response by default

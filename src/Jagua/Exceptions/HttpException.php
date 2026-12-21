@@ -49,9 +49,6 @@ class HttpException extends RuntimeException implements HttpExceptionInterface
     /**
      * Create a 405 Method Not Allowed exception that carries the methods the URI allows
      *
-     * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 error middleware must build the
-     * Allow header of a 405 from the exception alone, without Jagua's Response.
-     *
      * @param string[] $allowedMethods
      *
      * @return HttpException

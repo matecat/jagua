@@ -25,9 +25,6 @@ interface HttpExceptionInterface extends JaguaExceptionInterface
      *
      * Empty for any other HTTP error, and for a 405 built another way, such as abort(405).
      *
-     * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 error middleware gets the
-     * exception as this interface and must build the Allow header of a 405 without an instanceof check.
-     *
      * @return string[]
      */
     public function getAllowedMethods(): array;

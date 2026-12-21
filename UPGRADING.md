@@ -230,12 +230,13 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   $router->dispatch(capture: Router::DISPATCH_CAPTURE_AND_PREPEND);
   ```
 
-- `Router` has two new public methods. A `Router` subclass that defines its own `match()` or
-  `handle()` method must rename it, or match the new signature:
+- `Router` has three new public methods. A `Router` subclass that defines its own `match()`,
+  `handle()` or `routeSource()` method must rename it, or match the new signature:
 
   ```php
   public function match(string $uri, string $method): MatchResult
   public function handle(Request $request, ?AbstractResponse $response = null): AbstractResponse
+  public function routeSource(int $ordinal): string|array|null
   ```
 
 ## 4.0.0-alpha1 to 4.0.0-alpha2

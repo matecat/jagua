@@ -22,7 +22,7 @@ namespace Matecat\Jagua\Routes;
  * $params [0 => [], 1 => ["id" => "7", ...]]. The POST route has no params: it matches the path
  * only, so it can feed the Allow header of a 405 answer.
  *
- * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 middleware must find the
+ * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 request handler must find the
  * route of a ServerRequestInterface without Router::dispatch(), which runs Jagua's own Request and
  * Response.
  */

@@ -21,6 +21,7 @@ use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
 use Matecat\Jagua\Exceptions\HttpException;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
+use Matecat\Jagua\Exceptions\InvalidRouteOrdinalException;
 use Matecat\Jagua\Exceptions\RouteCacheException;
 use Matecat\Jagua\Exceptions\RouteCacheStaleException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
@@ -2586,6 +2587,80 @@ class RouteCacheTest extends TestCase
     private function writeCached(array $data): void
     {
         file_put_contents($this->file, '<?php return ' . var_export($data, true) . ';');
+    }
+
+    /**
+     * With a loaded cache and no route file, routeSource() reads the source from the cache entry
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceComesFromTheCacheWhenLoaded(): void
+    {
+        $this->record();
+        $router = new Router();
+
+        $this->assertTrue($router->useRouteCache($this->file));
+        $ordinal = array_key_first($router->match('/a', 'GET')->routes);
+        $this->assertNotNull($ordinal);
+        $this->assertSame([UserController::class, 'show'], $router->routeSource($ordinal));
+    }
+
+    /**
+     * In a replayed cache the closure route has a null source, as its cache entry holds, and the lazy one its pair
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceIsNullForAReplayedClosureRoute(): void
+    {
+        $register = static function (Router $router): void {
+            $router->respond('GET', '/a', [UserController::class, 'show']);
+            $router->respond('GET', '/b', fn() => null);
+        };
+        $this->record($register);
+        $router = new Router();
+
+        $this->assertFalse($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::ReplayClosures, $router->routeCacheState());
+        $register($router);
+        $lazy = array_key_first($router->match('/a', 'GET')->routes);
+        $closure = array_key_first($router->match('/b', 'GET')->routes);
+        $this->assertNotNull($lazy);
+        $this->assertNotNull($closure);
+        $this->assertSame([UserController::class, 'show'], $router->routeSource($lazy));
+        $this->assertNull($router->routeSource($closure));
+    }
+
+    /**
+     * While the first request records the cache, routeSource() reads the callback respond() got
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceWhileRecording(): void
+    {
+        $router = new Router();
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+
+        $this->assertSame(RouteCacheState::Record, $router->routeCacheState());
+        $ordinal = array_key_first($router->match('/a', 'GET')->routes);
+        $this->assertNotNull($ordinal);
+        $this->assertSame([UserController::class, 'show'], $router->routeSource($ordinal));
+    }
+
+    /**
+     * With a loaded cache, an ordinal no route has throws InvalidRouteOrdinalException, as without the cache
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceRejectsAnUnknownOrdinalWithALoadedCache(): void
+    {
+        $this->record();
+        $router = new Router();
+        $this->assertTrue($router->useRouteCache($this->file));
+
+        $this->expectException(InvalidRouteOrdinalException::class);
+        $this->expectExceptionMessage('No route has the ordinal 99');
+        $router->routeSource(99);
     }
 
     /**
