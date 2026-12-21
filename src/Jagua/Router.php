@@ -867,23 +867,19 @@ class Router implements LoggerAwareInterface
     public function routeSource(int $ordinal): string|array|null
     {
         $cache = $this->routeCache;
-        if ($cache !== null && $cache->isLoaded()) {
-            try {
+        $previous = null;
+        try {
+            if ($cache !== null && $cache->isLoaded()) {
                 return $cache->entry($ordinal)[RouteCache::ENTRY_SOURCE];
-            } catch (RouteCacheException $e) {
-                throw self::unknownOrdinal($ordinal, $e);
             }
+            if (isset($this->registeredCallbacks[$ordinal])) {
+                return RouteCache::sourceOf($this->registeredCallbacks[$ordinal]);
+            }
+        } catch (RouteCacheException $previous) {
+            // A loaded cache has no entry at this ordinal: the exception below says so
         }
 
-        return RouteCache::sourceOf($this->registeredCallbacks[$ordinal] ?? throw self::unknownOrdinal($ordinal));
-    }
-
-    /**
-     * The exception routeSource() throws for an ordinal no route has
-     */
-    private static function unknownOrdinal(int $ordinal, ?Throwable $previous = null): InvalidRouteOrdinalException
-    {
-        return new InvalidRouteOrdinalException(sprintf('No route has the ordinal %d', $ordinal), 0, $previous);
+        throw new InvalidRouteOrdinalException(sprintf('No route has the ordinal %d', $ordinal), 0, $previous);
     }
 
     /**

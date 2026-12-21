@@ -2658,9 +2658,13 @@ class RouteCacheTest extends TestCase
         $router = new Router();
         $this->assertTrue($router->useRouteCache($this->file));
 
-        $this->expectException(InvalidRouteOrdinalException::class);
-        $this->expectExceptionMessage('No route has the ordinal 99');
-        $router->routeSource(99);
+        try {
+            $router->routeSource(99);
+            $this->fail('routeSource() accepted an ordinal no route has');
+        } catch (InvalidRouteOrdinalException $e) {
+            $this->assertSame('No route has the ordinal 99', $e->getMessage());
+            $this->assertInstanceOf(RouteCacheException::class, $e->getPrevious());
+        }
     }
 
     /**
