@@ -196,18 +196,28 @@ class RequestTest extends Tests\AbstractJaguaTestCase
     }
 
     /**
-     * params() merges the collections with array_merge(), which renumbers integer keys: for an integer key,
-     * param() reads that renumbered list, so "0" is the first integer-keyed value, not the last one
+     * An integer key keeps its value in params(), and the last collection that holds it wins, as for a string key
      */
-    public function testAnIntegerKeyReadsTheRenumberedParams(): void
+    public function testAnIntegerKeyKeepsItsKeyAndTheLastCollectionWins(): void
     {
-        $request = new Request(['0' => 'g'], ['0' => 'p']);
+        $request = new Request(['0' => 'g', '12' => 'g12'], ['0' => 'p']);
 
-        $this->assertSame([0 => 'g', 1 => 'p'], $request->params());
-        $this->assertSame('g', $request->param('0'));
-        $this->assertSame('p', $request->param('1'));
-        $this->assertTrue(isset($request->{'1'}));
-        $this->assertSame('d', $request->param('2', 'd'));
+        $this->assertSame([0 => 'p', 12 => 'g12'], $request->params());
+        $this->assertSame('p', $request->param('0'));
+        $this->assertSame('g12', $request->param('12'));
+        $this->assertTrue(isset($request->{'12'}));
+        $this->assertSame('d', $request->param('1', 'd'));
+    }
+
+    /**
+     * A numeric query key sits next to named params under its own key
+     */
+    public function testParamsKeepsANumericQueryKeyNextToNamedParams(): void
+    {
+        $request = (new Request(['id' => '2', 'test' => '', '12' => '']))
+            ->withParamsNamed(['id' => '7', 'page' => '3']);
+
+        $this->assertSame(['id' => '7', 'test' => '', 12 => '', 'page' => '3'], $request->params());
     }
 
     /**

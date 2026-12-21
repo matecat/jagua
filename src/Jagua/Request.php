@@ -375,7 +375,8 @@ class Request
 
         // Merge our params in the cookies, get, post, named order (the last one wins).
         // Cookies come first, so a cookie can never override a GET or POST value with the same name.
-        return array_merge(
+        // array_replace(), unlike array_merge(), keeps integer keys: a "12" query key stays under 12.
+        return array_replace(
             $filled,
             $this->cookies->all($mask, false),
             $this->params_get->all($mask, false),
@@ -401,8 +402,7 @@ class Request
      * Returns the value params() holds for a key, without building the merged array
      *
      * The key is looked up in the named, POST, GET and cookie collections, in this order, so the first collection
-     * that holds it gives the value that params() keeps as the last one. An integer key is the exception:
-     * array_merge() renumbers integer keys, so for them the value comes from params() itself.
+     * that holds it gives the value that params() keeps as the last one.
      *
      * @param string $key The name of the parameter
      *
@@ -410,9 +410,6 @@ class Request
      */
     private function lastParam(string $key): mixed
     {
-        if ((string)(int)$key === $key) {
-            return $this->params()[$key] ?? null;
-        }
         // Written out, not a loop over the four collections, so a call builds no array. isset() answers a hit at
         // once; array_key_exists() finds a key that holds null, which stops the lookup too, as params() keeps the
         // null of the last collection.
