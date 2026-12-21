@@ -25,6 +25,8 @@ namespace Matecat\Jagua\Routes;
  * YAGNI ignored: needed by the PSR-7/15/17 package because its PSR-15 request handler must find the
  * route of a ServerRequestInterface without Router::dispatch(), which runs Jagua's own Request and
  * Response.
+ *
+ * @internal Used by matecat/jagua-psr-http; not part of the API for Jagua applications.
  */
 final readonly class MatchResult
 {

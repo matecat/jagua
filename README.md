@@ -349,11 +349,10 @@ $router->respond(path: '!@^/admin/', ...
 A custom regex route (`@...`) is a plain route, so it answers only when it is
 the first route that matches; a negated route (`!...`) is middleware.
 
-`$router->match($uri, $method)` finds the routes of a request and runs none of
-them. It returns a `MatchResult`: the middleware, the other routes whose path
-matches, and the params of every route whose path and method match, each keyed
-by registration ordinal. `dispatch()` runs every middleware of it, then the
-first route that has params.
+`Router::match()`, `MatchResult` and `Router::routeSource()` are public for
+[matecat/jagua-psr-http](https://github.com/matecat/jagua-psr-http) only: they
+are marked `@internal` and are not part of the API for Jagua applications,
+which get the same information from `dispatch()` and `$request->paramsNamed()`.
 
 ## Lazy callbacks
 
