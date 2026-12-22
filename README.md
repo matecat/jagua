@@ -2,26 +2,46 @@
 
 **Expressive routes at compiled-router speed.**
 
-<p align="center">
-  <a href="https://github.com/matecat/jagua/actions/workflows/tests.yml"><img src="https://github.com/matecat/jagua/actions/workflows/tests.yml/badge.svg?branch=master" alt="Tests"></a>
-  <a href="https://sonarcloud.io/summary/new_code?id=matecat_jagua"><img src="https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=coverage" alt="Coverage"></a>
-  <a href="https://dashboard.stryker-mutator.io/reports/github.com/matecat/jagua/master"><img src="https://img.shields.io/endpoint?style=flat&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2Fmatecat%2Fjagua%2Fmaster" alt="Mutation testing badge"></a>
-  <br>
-  <a href="https://sonarcloud.io/summary/new_code?id=matecat_jagua"><img src="https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=alert_status" alt="Quality Gate Status"></a>
-  <a href="https://sonarcloud.io/summary/new_code?id=matecat_jagua"><img src="https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=reliability_rating" alt="Reliability Rating"></a>
-  <a href="https://sonarcloud.io/summary/new_code?id=matecat_jagua"><img src="https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=sqale_rating" alt="Maintainability Rating"></a>
-  <br>
-  <a href="https://packagist.org/packages/matecat/jagua"><img src="https://img.shields.io/packagist/v/matecat/jagua.svg" alt="Packagist"></a>
-  <a href="https://packagist.org/packages/matecat/jagua/stats"><img src="https://img.shields.io/packagist/dt/matecat/jagua.svg" alt="Installs"></a>
-  <a href="https://packagist.org/packages/matecat/jagua"><img src="https://img.shields.io/packagist/l/matecat/jagua.svg" alt="License"></a>
-</p>
+A fast HTTP router for PHP 8.3+, and the maintained successor of [klein/klein](https://github.com/klein/klein.php).
+With the [route cache](#route-cache), a PHP-FPM request with 1,000 routes takes about 10 µs.
 
-> **4.0 has breaking changes.** Read [UPGRADING.md](UPGRADING.md) before you update from 3.x.
+[![Tests][tests-badge]][tests]
+[![Coverage][coverage-badge]][sonar]
+[![Mutation score][mutation-badge]][mutation]
+[![Quality Gate][gate-badge]][sonar]
+[![PHP 8.3+][php-badge]][packagist]
+[![Packagist][version-badge]][packagist]
+[![License][license-badge]][license]
+
+[tests]: https://github.com/matecat/jagua/actions/workflows/tests.yml
+[tests-badge]: https://github.com/matecat/jagua/actions/workflows/tests.yml/badge.svg?branch=master
+[sonar]: https://sonarcloud.io/summary/new_code?id=matecat_jagua
+[coverage-badge]: https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=coverage
+[gate-badge]: https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=alert_status
+[mutation]: https://dashboard.stryker-mutator.io/reports/github.com/matecat/jagua/master
+[mutation-badge]: https://img.shields.io/endpoint?style=flat&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2Fmatecat%2Fjagua%2Fmaster
+[php-badge]: https://img.shields.io/badge/php-8.3%2B-777BB4?logo=php&logoColor=white
+[packagist]: https://packagist.org/packages/matecat/jagua
+[version-badge]: https://img.shields.io/packagist/v/matecat/jagua.svg
+[license]: LICENSE.md
+[license-badge]: https://img.shields.io/packagist/l/matecat/jagua.svg
 
 ```php
+use Matecat\Jagua\Router;
+
+$router = new Router();
+
 $router->get('/posts/[i:id]', [PostController::class, 'show']);
-$router->respond(path: '!@^/api', callback: [SessionMiddleware::class, 'start']); // every path except /api
+$router->post('/posts', [PostController::class, 'create']);
+
+// Every path except /api
+$router->respond(path: '!@^/api', callback: [SessionMiddleware::class, 'start']);
+
+$router->dispatch();
 ```
+
+> **Coming from `matecat/klein` 3.x?** Jagua 4.0 is the same router under a new package name, with breaking
+> changes. Read [UPGRADING.md](https://github.com/matecat/jagua/blob/master/UPGRADING.md) before you update.
 
 ## Why Jagua
 
