@@ -544,6 +544,20 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     /**
      * @throws Throwable
      */
+    public function testAStaticMethodGivenAsAStringNeverGoesThroughTheFactory(): void
+    {
+        $calls = [];
+        $this->setRecordingFactory($calls);
+        $this->router->middleware(UserController::class . '::list');
+        $this->router->respond('GET', '/users', UserController::class . '::list');
+
+        $this->assertDispatch('static:/usersstatic:/users', 200, '/users');
+        $this->assertSame([], $calls);
+    }
+
+    /**
+     * @throws Throwable
+     */
     public function testNullRestoresTheDefaultFactory(): void
     {
         $calls = [];

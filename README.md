@@ -382,6 +382,14 @@ $router->setLazyCallbackFactory(function (string $class, string $method, array $
 });
 ```
 
+The factory gets every callback in the array form, static methods included. A public static method given as a
+`'Class::method'` string never goes through it, and the route cache stores it all the same. Use the string for a
+static callback the factory does not build, such as a middleware. PHP loads its class at registration:
+
+```php
+$router->middleware(Cors::class . '::apply');
+```
+
 Any other callable works as a callback too, such as an object method, a first-class callable or
 an invokable object. These are not lazy: Jagua does not build the object.
 
