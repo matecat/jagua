@@ -2,6 +2,9 @@
 
 ## 4.0.1 to 4.0.2
 
+4.0.1 was withdrawn: 4.0.2 is the first stable 4.x release. This section also applies when you come from 3.x or from
+a 4.0.0 alpha.
+
 `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()` take a string that is not
 callable and has no `::`, such as a class name.
 
