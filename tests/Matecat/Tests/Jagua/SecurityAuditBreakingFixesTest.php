@@ -7,7 +7,6 @@ namespace Matecat\Jagua\Tests;
 use InvalidArgumentException;
 use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
-use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
@@ -236,12 +235,12 @@ class SecurityAuditBreakingFixesTest extends AbstractJaguaTestCase
     }
 
     /**
-     * With no error handler, an exception from a route that locked the response gives the
-     * UnhandledException, not a LockedResponseException from setting the 500.
+     * With no error handler, an exception from a route that locked the response leaves as
+     * it is, not as a LockedResponseException from setting the 500.
      *
      * @throws Throwable
      */
-    public function testUnhandledExceptionKeepsALockedResponse(): void
+    public function testAnExceptionWithNoHandlerKeepsALockedResponse(): void
     {
         $this->router->respond(callback: function (Request $request, Response $response): void {
             $response->code(202);
@@ -251,8 +250,8 @@ class SecurityAuditBreakingFixesTest extends AbstractJaguaTestCase
 
         try {
             $this->router->dispatch(null, null, false);
-            $this->fail('UnhandledException expected');
-        } catch (UnhandledException $e) {
+            $this->fail('dispatch() should throw');
+        } catch (RuntimeException $e) {
             $this->assertSame('route failed', $e->getMessage());
         }
 

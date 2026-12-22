@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Matecat\Jagua\Tests;
 
 use Exception;
-use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
 use Matecat\Jagua\ResponseCookie;
@@ -183,7 +182,7 @@ class MutationCoverageTest extends AbstractJaguaTestCase
     /**
      * @throws Throwable
      */
-    public function testUnhandledExceptionSetsStatus500(): void
+    public function testAnExceptionWithNoHandlerSetsStatus500(): void
     {
         $this->router->respond(callback: function (): void {
             throw new Exception('boom');
@@ -191,8 +190,8 @@ class MutationCoverageTest extends AbstractJaguaTestCase
 
         try {
             $this->router->dispatch(MockRequestFactory::create('/'));
-            $this->fail('UnhandledException expected');
-        } catch (UnhandledException $e) {
+            $this->fail('dispatch() should throw');
+        } catch (Exception $e) {
             $this->assertSame('boom', $e->getMessage());
         }
 
@@ -215,30 +214,6 @@ class MutationCoverageTest extends AbstractJaguaTestCase
 
         $this->assertSame('handled', $this->dispatchAndReturnOutput(MockRequestFactory::create('/')));
         $this->assertTrue($this->router->response()->isLocked());
-    }
-
-    /**
-     * A string error callback is a redirect target. Error callbacks form a stack, so the
-     * last one registered runs, and it is the only one.
-     *
-     * @throws Throwable
-     */
-    public function testStringErrorCallbackRedirectsToLastRegisteredTargetAndLocks(): void
-    {
-        $this->router->onError('/first');
-        $this->router->onError('/second');
-        $this->router->respond(callback: function (): void {
-            throw new Exception('boom');
-        });
-
-        $this->dispatchAndReturnOutput(MockRequestFactory::create('/'));
-
-        $this->assertSame(302, $this->router->response()->code());
-        $this->assertSame('/second', $this->router->response()->headers()->get('Location'));
-        $this->assertTrue($this->router->response()->isLocked());
-        $this->assertSame(['info' => ['boom']], $this->router->service()->flashes());
-
-        session_destroy();
     }
 
     // ---------------------------------------------------------------

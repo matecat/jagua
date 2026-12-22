@@ -12,7 +12,6 @@ namespace Matecat\Jagua\Callback;
 
 use Closure;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
-use Matecat\Jagua\Router;
 use ReflectionClass;
 use ReflectionException;
 use ReflectionMethod;
@@ -142,22 +141,6 @@ final class CallableResolver
         }
 
         return $closure;
-    }
-
-    /**
-     * Returns whether Router code can call the string, as Router::onError() checks it with is_callable()
-     *
-     * Router code can call a protected method of a Router subclass, so a caller outside Router that finds
-     * such a string callable hands it to closureOrThrow(), which refuses it. Checked from the scope of that
-     * caller, the string would not be callable at all.
-     *
-     * @phpstan-assert-if-true callable-string $callable
-     */
-    public static function isCallableFromRouter(string $callable): bool
-    {
-        static $check = Closure::bind(static fn(string $callable): bool => is_callable($callable), null, Router::class);
-
-        return $check($callable);
     }
 
     /**

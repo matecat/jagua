@@ -1,28 +1,39 @@
 # CHANGELOG
 
-## 4.0.2 (2026-12-22)
+## 4.0.3 (2026-12-22)
 
-The first stable 4.x release. It breaks code that ran on 4.0.1, which a patch release must not do, so 4.0.1 was
-withdrawn on the day it came out.
+The first stable 4.x release. It breaks code that ran on 4.0.1 and 4.0.2, which a patch release must not do, so both
+were withdrawn on the day they came out.
 
 ### Breaking
 
+- `Response::json()` no longer sends the response: `dispatch()` sends it after the routes, as it does for `body()`.
+  An exception that comes after `json()` can now be answered by the `onError()` handler. Before, the client got the
+  first JSON with its code, and the handler could not change the locked response. Code that stops the script after
+  `json()`, with `exit` or `die`, now sends an empty 200: call `send()` first. Middleware that refuses a request with
+  `json()` and returns no longer protects the route, whose answer replaces the refusal: throw instead. See UPGRADING.md.
+- `json()` no longer locks the response, so a second `json()` replaces the first. Before, it threw
+  `LockedResponseException`.
+- An exception that no `onError()` handler handled leaves `dispatch()` or `handle()` as it is. Before, it left inside
+  an `UnhandledException`. That class is removed.
+- `onError()` takes a `callable` only. A string that is not callable, such as `onError('/error-page')` or a mistyped
+  function name, throws `TypeError` at registration. Before, it was a redirect target, or a function that could be
+  defined later.
 - The `$callback` parameter of `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()`
   is now `callable|array|string|null`. A `Router` subclass that overrides one of them must add `string` to the type:
   until then PHP stops with a fatal error. See UPGRADING.md.
 - An `onError()` handler must return `true` when it handled the exception. With any other value the exception leaves
   `dispatch()` or `handle()` after the handler, as it does without a handler. Before, an exception counted as handled
-  when the handler did not throw. A redirect target, such as `onError('/error-page')`, needs no change. See
-  UPGRADING.md.
+  when the handler did not throw. See UPGRADING.md.
 - The response code is 500 when the `onError()` handler starts, unless the response is locked. Before, a handler that
   set no code sent a 200, or the code the route or the HTTP error had set.
 
 ### Features
 
-- Those methods take a string that is not callable and has no `::`, such as `ShowUser::class` alone. `match()` finds the
-  route, the route cache stores it and `routeSource()` gives the string, and no class is loaded. It is for
-  `matecat/jagua-psr-http`, which runs the PSR-15 handler the route names. `dispatch()` and `handle()` cannot run such
-  a string: the route throws `InvalidCallableException` when it runs.
+- `respond()` and the HTTP method helpers take a string that is not callable and has no `::`, such as `ShowUser::class`
+  alone. `match()` finds the route, the route cache stores it and `routeSource()` gives the string, and no class is
+  loaded. It is for `matecat/jagua-psr-http`, which runs the PSR-15 handler the route names. `dispatch()` and
+  `handle()` cannot run such a string: the route throws `InvalidCallableException` when it runs.
 
 ### Changes
 
@@ -40,12 +51,16 @@ withdrawn on the day it came out.
 
 - A response header set to a list, such as `$response->header('Set-Cookie', ['a=1', 'b=2'])`, is sent as one header
   line per value, also by a chunked response. Before, PHP sent the string `Array` and raised a warning.
-- An unhandled exception whose code is a string, such as the SQLSTATE of a `PDOException`, leaves as an
-  `UnhandledException` with the code 0; `getPrevious()` has the original. Before, a `TypeError` replaced it.
+- An unhandled exception whose code is a string, such as the SQLSTATE of a `PDOException`, leaves as it is. Before, a
+  `TypeError` replaced it.
+
+## 4.0.2 (2026-12-22, withdrawn)
+
+- Withdrawn: install 4.0.3. The 4.0.3 notes above also list what 4.0.2 changed.
 
 ## 4.0.1 (2026-12-22, withdrawn)
 
-- Withdrawn: install 4.0.2.
+- Withdrawn: install 4.0.3.
 - Same code as 4.0.0. Packagist kept an earlier `v4.0.0` tag that pointed to 4.0.0-alpha1 and refuses to move a
   version to another commit, so 4.0.0 cannot be installed from Packagist. The 4.0.0 notes below describe it.
 

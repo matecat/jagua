@@ -20,7 +20,6 @@ use Matecat\Jagua\Exceptions\DuplicateServiceException;
 use Matecat\Jagua\Exceptions\HttpException;
 use Matecat\Jagua\Exceptions\HttpExceptionInterface;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
-use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\HttpMethod;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
@@ -489,7 +488,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         try {
             $this->router->dispatch(null, null, true, $capture);
             $this->fail('The exception should leave dispatch()');
-        } catch (UnhandledException) {
+        } catch (RuntimeException $e) {
+            $this->assertSame('failed', $e->getMessage());
             $this->assertSame($level, ob_get_level());
         }
     }
@@ -2389,7 +2389,7 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testDispatchExceptionRethrowsUnknownCode(): void
     {
-        $this->expectException(UnhandledException::class);
+        $this->expectException(DispatchHaltedException::class);
         $this->expectOutputString('');
 
         $test_message = 'whatever';

@@ -351,7 +351,7 @@ code(code?): int|static           // Get/set HTTP status code
 header(key, value?): static       // Set response header
 cookie(name, value, ...): static  // Set cookie
 redirect(url, code?): static      // HTTP redirect
-json(data, ...): static           // Send JSON response
+json(data, ...): static           // Set the JSON body; dispatch() sends it
 file(path, ...): static           // Send file
 send(): static                    // Send the response
 chunk(str?): static               // Stream: check buffers, send headers, lock, flush each piece

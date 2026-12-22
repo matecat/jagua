@@ -23,6 +23,7 @@ use Matecat\Jagua\ResponseCookie;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use RuntimeException;
+use Throwable;
 use InvalidArgumentException;
 
 /**
@@ -760,6 +761,44 @@ class ResponseTest extends AbstractJaguaTestCase
             'application/json',
             $this->router->response()->headers()->get('Content-Type')
         );
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testJsonPreparesTheResponseAndSendsNothing(): void
+    {
+        $response = new Response();
+
+        $this->expectOutputString('');
+        $this->assertSame($response, $response->json(['a' => 1]));
+
+        $this->assertSame('{"a":1}', $response->body());
+        $this->assertFalse($response->isSent());
+        $this->assertFalse($response->isLocked());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testTheLastJsonReplacesTheOneBefore(): void
+    {
+        $response = (new Response())->json(['a' => 1], 'callback')->json(['b' => 2]);
+
+        $this->assertSame('{"b":2}', $response->body());
+        $this->assertSame('application/json', $response->headers()->get('Content-Type'));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testJsonThenSendAnswersAtOnce(): void
+    {
+        $this->expectOutputString('{"a":1}');
+        $response = (new Response())->json(['a' => 1]);
+        $response->send();
+
+        $this->assertTrue($response->isSent());
     }
 
     /**

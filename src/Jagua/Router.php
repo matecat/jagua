@@ -990,9 +990,8 @@ class Router implements LoggerAwareInterface
      * @param AbstractResponse|null $response The response to give to each callback; a new Response by default
      *
      * @return AbstractResponse The response of the request: the one given, or the one a route returned
-     * @throws Throwable A RouteCacheException as it is. Otherwise what the error handler throws; with no
-     *                   error handler, or one that does not return true, a RoutePathCompilationException as
-     *                   it is and anything else as an UnhandledException.
+     * @throws Throwable What the error handler throws. With no error handler, or one that does not return true,
+     *                   the exception as it is; a RouteCacheException always leaves, without the handler.
      */
     public function handle(Request $request, ?AbstractResponse $response = null): AbstractResponse
     {
@@ -1304,23 +1303,19 @@ class Router implements LoggerAwareInterface
      * It replaces the one set before: only the callback set last runs. It gets ($router, $message,
      * $exception_class, $throwable), on a response whose code is 500 unless it is locked. It must return true
      * when it handled the exception: with any other value the exception leaves dispatch() or handle() after the
-     * callback. A string that is not callable when an error comes is a redirect target: the response redirects
-     * there, and the exception is handled.
+     * callback.
      *
-     * @param callable|string $callback The callable function to run when an error comes
+     * @param callable $callback The callable function to run when an error comes
      *
      * @return void
      * @throws InvalidCallableException When the callback is a method that is not public and no __call() or
      *                                  __callStatic() takes the call
      */
-    public function onError(callable|string $callback): void
+    public function onError(callable $callback): void
     {
         $this->routeCache?->markSetup();
-        // Checked here, in the Router scope (see CallableResolver::closureOrThrow()). A string that is not
-        // callable yet stays a string: the error handlers decide between a function and a redirect target
-        $this->errorHandlers->onError(
-            is_callable($callback) ? CallableResolver::closureOrThrow($callback, 'error callback') : $callback
-        );
+        // Checked here, in the Router scope (see CallableResolver::closureOrThrow())
+        $this->errorHandlers->onError(CallableResolver::closureOrThrow($callback, 'error callback'));
     }
 
     /**

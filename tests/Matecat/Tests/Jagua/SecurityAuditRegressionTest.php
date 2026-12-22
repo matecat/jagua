@@ -194,10 +194,8 @@ class SecurityAuditRegressionTest extends AbstractJaguaTestCase
             }
         );
 
-        $this->assertSame(
-            $prefix . '({"a":1});',
-            $this->dispatchAndReturnOutput(MockRequestFactory::create('/'))
-        );
+        $this->expectOutputString($prefix . '({"a":1});');
+        $this->router->dispatch(MockRequestFactory::create('/'));
     }
 
     // ---------------------------------------------------------------
