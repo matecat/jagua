@@ -629,6 +629,24 @@ loses that: the route file runs again on every request.
 - 4.0 has breaking changes. [UPGRADING.md](UPGRADING.md) lists each one, with the change to make.
 - [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
+### Versioning
+
+Jagua follows [Semantic Versioning](https://semver.org). A major release (5.0.0) can break your code, a minor
+release (4.1.0) adds features, and a patch release (4.0.1) fixes bugs. With `"matecat/jagua": "^4.0"` in
+`composer.json`, Composer installs every 4.x release and never 5.0.
+
+A release can raise the minimum PHP version when the code needs a newer PHP feature. If the change breaks code
+that uses Jagua, it ships in a major release. If it does not, it can ship in a minor release, and Composer keeps
+installing the last release that runs on your PHP version. The CHANGELOG lists every change of the minimum PHP
+version.
+
+### Supported versions
+
+| Version                  | PHP   | Bug fixes | Security fixes |
+|--------------------------|-------|-----------|----------------|
+| 4.x                      | ≥ 8.3 | Yes       | Yes            |
+| 3.x (`matecat/klein`)    | ≥ 8.3 | No        | No             |
+
 ## Contributing
 
 See the [contributing guide](CONTRIBUTING.md).
