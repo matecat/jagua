@@ -481,7 +481,9 @@ clear again once the old workers have drained.
 
 When a route file runs with a file written for other routes, Jagua throws
 `RouteCacheStaleException` at the `respond()` call that differs, or at the first `match()` when the
-route file made fewer calls. The message names both routes and says to delete the file.
+route file made fewer calls. The message names both routes and says to delete the file. A route file
+that registers no route at all looks like a skipped one, so it is not checked: the old routes stay. Use
+a new file name, or clear the cache, when a deploy removes every route.
 
 ### Cacheable callbacks
 
