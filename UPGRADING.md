@@ -1,5 +1,54 @@
 # Jagua Upgrade Guide
 
+## 4.0.1 to 4.0.2
+
+`respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()` take a string that is not
+callable and has no `::`, such as a class name.
+
+- A `Router` subclass that overrides one of these methods must add `string` to the type of `$callback`. Without it PHP
+  stops with a fatal error when it loads the class:
+
+  ```php
+  // 4.0.1
+  public function get(string $path = '*', callable|array|null $callback = null, ?string $name = null): void
+
+  // 4.0.2
+  public function get(string $path = '*', callable|array|string|null $callback = null, ?string $name = null): void
+  ```
+
+- A mistyped function name no longer fails at registration: the route throws `InvalidCallableException` when it runs.
+- A `'Class::method'` string that is not callable throws `InvalidCallableException` at registration, not `TypeError`:
+  change a `catch (TypeError)` around these calls.
+- A function name in the route cache whose function no longer exists fails when the route runs, not in `match()`.
+
+An `onError()` handler returns `true` when it handled the exception. With any other value, or none, the exception
+leaves `dispatch()` or `handle()` after the handler: a handler that only logs no longer hides it.
+
+```php
+// 4.0.1
+$router->onError(function ($router, $message) {
+    $router->response()->code(503)->json(['error' => $message]);
+});
+
+// 4.0.2
+$router->onError(function ($router, $message) {
+    $router->response()->code(503)->json(['error' => $message]);
+
+    return true;
+});
+```
+
+- Add `return true;` to each handler that answers the request, also after `back()` or `redirect()`. 4.0.1 ignores the
+  returned value, so you can do it before the update.
+- What leaves is an `UnhandledException`, with the original exception as `getPrevious()`; a
+  `RoutePathCompilationException` leaves as it is. To let the original type leave, throw it from the handler, as before.
+- `json()` and `send()` send the response at once. Without `return true` the client still gets that answer, then the
+  exception leaves and the output of your exception handler can follow it. With a `DISPATCH_CAPTURE_*` mode other than
+  the default, the body can be dropped with the output buffer.
+- The after dispatch callbacks run after the handler only when the exception is handled.
+- The response code is 500 when the handler starts, unless the response is locked. A handler that sets no code now
+  sends a 500, not a 200. To send another code, set it in the handler.
+
 ## 4.0.0-alpha2 to 4.0.0
 
 4.0.0 checks every callback as code outside any class would, when it is registered: route callbacks,

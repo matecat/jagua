@@ -75,7 +75,7 @@ flowchart LR
     C -- "skipThis()" --> N3["It did not answer:<br/>the next route runs"]
     C -- "skipRemaining()" --> N4["The loop stops,<br/>no route answered"]
     C -- "throws an HttpException" --> N5["onHttpError() handlers,<br/>then after dispatch"]
-    C -- "throws anything else" --> N6["onError() handlers,<br/>then after dispatch"]
+    C -- "throws anything else" --> N6["onError() handler: true: then after dispatch;<br/>else the exception leaves"]
     N6 -- "no handler, or it rethrows" --> N7["The exception leaves<br/>dispatch() or handle()"]
 ```
 
@@ -169,7 +169,9 @@ flowchart TD
     B -- yes --> C["Wrap it in a closure:<br/>no autoload, no instance"]
     B -- no --> D{"Callable?"}
     D -- yes --> E["Use it as a closure"]
-    D -- no --> ERR["InvalidCallableException"]
+    D -- no --> P{"A string with no ::?"}
+    P -- "yes, when the route runs" --> ERR["InvalidCallableException"]
+    P -- "no, at registration" --> ERR
     C --> F["The route matches a request"]
     F --> G["The closure gets the five callback args:<br/>request, response, service, app, router"]
     G --> H{"setLazyCallbackFactory() set a factory?"}

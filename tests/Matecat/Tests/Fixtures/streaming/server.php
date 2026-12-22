@@ -86,8 +86,10 @@ $router->get('/gzip-error', function (): void {
     throw new RuntimeException('failed');
 });
 
-$router->onError(function (Router $router): void {
+$router->onError(function (Router $router): bool {
     $router->response()->code(500)->body('error page;');
+
+    return true;
 });
 
 // An after dispatch callback opens a buffer that cannot be removed: dispatch() must end, and PHP

@@ -68,8 +68,10 @@ final class MateCatRouteTable
         $router = new Router(routeIndex: $index);
         $router->onHttpError(static function (): void {
         });
-        $router->onError(function (Router $k, string $message): void {
+        $router->onError(function (Router $k, string $message): bool {
             $this->fired[] = 'ERROR ' . $message;
+
+            return true;
         });
 
         foreach (self::routes() as $route) {

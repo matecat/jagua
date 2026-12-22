@@ -28,8 +28,10 @@ class MagicCallRouter extends Router
     /**
      * @param array<mixed> $arguments
      */
-    public function __call(string $name, array $arguments): void
+    public function __call(string $name, array $arguments): bool
     {
         echo 'call:' . $name;
+
+        return true;
     }
 }

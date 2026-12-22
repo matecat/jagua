@@ -60,9 +60,11 @@ if (!function_exists('apc_fetch')) {
     }
 }
 
-function test_num_args_wrapper(): void
+function test_num_args_wrapper(): bool
 {
     echo func_num_args();
+
+    return true;
 }
 
 function test_response_edit_wrapper(Router $router): void

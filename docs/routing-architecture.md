@@ -292,7 +292,7 @@ match(uri, method): MatchResult          // The middleware, routes and params of
 with(namespace, routes): void            // Group routes under a prefix
 dispatch(request?, response?, send?, capture?): void|string  // capture: DISPATCH_*; the default puts echo output before the body
 handle(request, response?): AbstractResponse  // Run the routes and return the response; sends nothing (for PSR-15)
-onError(callback): void                  // Register error handler
+onError(callback): void                  // Register error handler: returns true, or the exception leaves
 onHttpError(callback): void              // Register HTTP error handler
 afterDispatch(callback): void            // Register post-dispatch callback
 getPathFor(route_name, params?, flatten?): string  // Reverse routing; reads the name keys routes() builds, or the cache's name map

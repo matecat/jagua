@@ -73,8 +73,10 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     private function catchErrors(): void
     {
         $this->caught = [];
-        $this->router->onError(function (Router $router, string $message, string $class, Throwable $e): void {
+        $this->router->onError(function (Router $router, string $message, string $class, Throwable $e): bool {
             $this->caught[] = $e;
+
+            return true;
         });
     }
 

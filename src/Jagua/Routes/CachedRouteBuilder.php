@@ -49,8 +49,8 @@ final class CachedRouteBuilder
      *
      * @param int $ordinal The ordinal of the route
      *
-     * @throws RouteCacheException When the entry is a closure route, the stored callback is no longer callable,
-     *                             or the route factory builds another path or name than the cache holds
+     * @throws RouteCacheException When the entry is a closure route, a stored "Class::method" is no longer
+     *                             callable, or the route factory builds another path or name than the cache holds
      */
     public function build(int $ordinal): Route
     {
@@ -74,7 +74,7 @@ final class CachedRouteBuilder
         try {
             $closure = ($this->wrapCallback)($source);
         } catch (InvalidCallableException $e) {
-            // A function a deploy removed while the cache file stayed
+            // A "Class::method" string whose method a deploy removed while the cache file stayed
             throw new RouteCacheException(sprintf(
                 'The cached route #%d ("%s") has a callback that is no longer callable: %s',
                 $ordinal,

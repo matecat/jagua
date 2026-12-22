@@ -35,7 +35,8 @@ $router->
     service()                                       // Return the service provider
     app()                                           // Return the app
     onError($callback)                              // Handle an exception: callback($router, $message,
-                                                    // $exception_class, $exception)
+                                                    // $exception_class, $exception). It returns true when it
+                                                    // handled it; if not, the exception leaves dispatch()
     onHttpError($callback)                          // Handle an HTTP error: callback($code, $router, $http_exception)
     afterDispatch($callback)                        // Run a callback after the dispatch: callback($router)
     skipThis()                                      // Hand the request to the next matching route

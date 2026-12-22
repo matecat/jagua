@@ -14,6 +14,7 @@ use Closure;
 use Matecat\Jagua\AbstractResponse;
 use Matecat\Jagua\Callback\CallableResolver;
 use Matecat\Jagua\Exceptions\HttpExceptionInterface;
+use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Exceptions\RouteCacheException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Exceptions\UnhandledException;
@@ -52,7 +53,8 @@ final class ErrorHandlers
      * callable from the class that checks it (see CallableResolver::closureOrThrow()).
      *
      * @param Closure|string $callback A closure, or a string that was not callable when it was set: a
-     *                                 function declared later, or a redirect target
+     *                                 function declared later, or a redirect target. A callable returns true
+     *                                 when it handled the exception (see error()).
      */
     public function onError(Closure|string $callback): void
     {
@@ -71,12 +73,13 @@ final class ErrorHandlers
     }
 
     /**
-     * Gives an exception to the error callback, then locks the response
+     * Gives an exception to the error callback, then locks the response when the callback handled it
      *
-     * The callback gets ($router, $message, $exception_class, $throwable). A redirect target flashes the
-     * message and redirects the response there. Without a callback, a RoutePathCompilationException leaves as
-     * it is, and any other exception leaves as an UnhandledException. A RouteCacheException always leaves as
-     * it is, because it is a deploy error that no handler may hide.
+     * The callback gets ($router, $message, $exception_class, $throwable) and returns true when it handled the
+     * exception. With any other value, or without a callback, a RoutePathCompilationException leaves as it is,
+     * and any other exception leaves as an UnhandledException. A redirect target handles the exception: it
+     * flashes the message and redirects the response there. A RouteCacheException always leaves as it is, and
+     * the callback does not run, because it is a deploy error that no handler may hide.
      *
      * @param Throwable        $throwable The exception to handle
      * @param Router           $router    The Router that ran into it: the callback gets it, and its service
@@ -87,42 +90,78 @@ final class ErrorHandlers
      */
     public function error(Throwable $throwable, Router $router, AbstractResponse $response): void
     {
-        $message = $throwable->getMessage();
-
         try {
             if ($throwable instanceof RouteCacheException) {
                 throw $throwable;
             }
-            $callback = $this->errorCallback;
-            if ($callback === null) {
-                if ($throwable instanceof RoutePathCompilationException) {
-                    throw $throwable;
-                }
-                throw new UnhandledException($message, $throwable->getCode(), $throwable);
-            }
+            if ($this->runErrorCallback($throwable, $router, $response)) {
+                // Lock our response: nothing else should change our error code/body
+                $response->lock();
 
-            if (is_string($callback) && CallableResolver::isCallableFromRouter($callback)) {
-                // onError() kept a string that was not callable then: what is callable now gets
-                // the check onError() would have made, so a method that is not public throws
-                $callback = CallableResolver::closureOrThrow($callback, 'error callback');
+                return;
             }
-            if ($callback instanceof Closure) {
-                $callback($router, $message, get_class($throwable), $throwable);
-            } else {
-                // A string that is still not callable is a redirect target
-                $router->service()->flash($message);
-                $response->redirect($callback);
+            if ($throwable instanceof RoutePathCompilationException) {
+                throw $throwable;
             }
-            // Lock our response: nothing else should change our error code/body
-            $response->lock();
+            // An exception takes only an integer code, and the code of a PDOException is a string (SQLSTATE)
+            $code = $throwable->getCode();
+            throw new UnhandledException($throwable->getMessage(), is_int($code) ? $code : 0, $throwable);
         } catch (Throwable $e) {
             // Every exception leaving here, including one thrown by an error handler (a handler may
             // rethrow on purpose, to hand the error to an outer handler), marks the response as a 500
-            // unless a route locked it, so a caller that sends the response anyway does not send a 200.
-            if (!$response->isLocked()) {
-                $response->code(500);
-            }
+            // unless the response is locked, so a caller that sends the response anyway does not send a 200.
+            $this->setCodeUnlessLocked($response, 500);
             throw $e;
+        }
+    }
+
+    /**
+     * Runs the error callback, if there is one, on a response marked as a 500, which the callback can change
+     *
+     * @param Throwable        $throwable The exception to handle
+     * @param Router           $router    The Router that ran into it
+     * @param AbstractResponse $response  The response of the request
+     *
+     * @return bool Whether the exception is handled: the callback returned true, or is a redirect target
+     * @throws Throwable What the callback throws
+     */
+    private function runErrorCallback(Throwable $throwable, Router $router, AbstractResponse $response): bool
+    {
+        $callback = $this->errorCallback;
+        if ($callback === null) {
+            return false;
+        }
+        $message = $throwable->getMessage();
+        $this->setCodeUnlessLocked($response, 500);
+
+        if (is_string($callback) && CallableResolver::isCallableFromRouter($callback)) {
+            // onError() kept a string that was not callable then: what is callable now gets
+            // the check onError() would have made, so a method that is not public throws
+            $callback = CallableResolver::closureOrThrow($callback, 'error callback');
+        }
+        if ($callback instanceof Closure) {
+            return $callback($router, $message, get_class($throwable), $throwable) === true;
+        }
+
+        // A string that is still not callable is a redirect target
+        $router->service()->flash($message);
+        $response->redirect($callback);
+
+        return true;
+    }
+
+    /**
+     * Sets the code of the response, unless the response is locked
+     *
+     * @param AbstractResponse $response The response of the request
+     * @param int              $code     The HTTP status code
+     *
+     * @throws LockedResponseException Declared by code(); the isLocked() check prevents it
+     */
+    private function setCodeUnlessLocked(AbstractResponse $response, int $code): void
+    {
+        if (!$response->isLocked()) {
+            $response->code($code);
         }
     }
 
@@ -144,9 +183,7 @@ final class ErrorHandlers
         Closure $runRoute
     ): void {
         $code = $http_exception->getCode();
-        if (!$response->isLocked()) {
-            $response->code($code);
-        }
+        $this->setCodeUnlessLocked($response, $code);
 
         for ($i = count($this->httpErrorCallbacks) - 1; $i >= 0; $i--) {
             $callback = $this->httpErrorCallbacks[$i];
