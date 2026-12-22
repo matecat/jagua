@@ -509,7 +509,9 @@ the other HTTP method helpers. `respond()` returns nothing, because a skipped ro
 - A route registered after the first `match()` is not in the file. Jagua deletes the file and logs a
   notice, so such an app writes the file again on every request and gets no gain from it. Requests that
   run between the first `match()` writing the file and the late `respond()` removing it can load it,
-  and for them the late route answers 404.
+  and for them the late route answers 404. A request that stops in between (a timeout, a fatal error)
+  never removes the file: the late route then answers 404 for every request until the cache is cleared.
+  Clear it, and move the route into the route file.
 
 ### Setup calls
 

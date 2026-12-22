@@ -634,6 +634,7 @@ class RouteCacheTest extends TestCase
     {
         file_put_contents($this->file, '<?php return [];');
         $logger = new RecordingLogger();
+        $this->skipWithoutOpcache();
         OpcacheStub::$restricted = self::RESTRICTED;
 
         $this->assertTrue(Router::clearRouteCache($this->file, $logger));
@@ -658,6 +659,7 @@ class RouteCacheTest extends TestCase
     {
         $this->logToFile();
         file_put_contents($this->file, '<?php return [];');
+        $this->skipWithoutOpcache();
         OpcacheStub::$restricted = self::RESTRICTED;
 
         $this->assertTrue(Router::clearRouteCache($this->file));
@@ -695,6 +697,7 @@ class RouteCacheTest extends TestCase
         $router->setLogger($logger);
         $router->useRouteCache($this->file);
         $router->respond('GET', '/a', [UserController::class, 'show']);
+        $this->skipWithoutOpcache();
         OpcacheStub::$restricted = self::RESTRICTED;
 
         $router->match('/a', 'GET');
@@ -723,6 +726,7 @@ class RouteCacheTest extends TestCase
         $router->useRouteCache($this->file);
         $router->respond('GET', '/a', [UserController::class, 'show']);
         $router->match('/a', 'GET');
+        $this->skipWithoutOpcache();
         OpcacheStub::$restricted = self::RESTRICTED;
 
         $router->respond('GET', '/b', [UserController::class, 'show']);
@@ -2854,6 +2858,17 @@ class RouteCacheTest extends TestCase
                 throw new RuntimeException('logger down');
             }
         };
+    }
+
+    /**
+     * The route cache calls opcache_invalidate() only when the OPcache extension defines it, so the stand-in of
+     * tests/opcache-stub.php is never reached without the extension
+     */
+    private function skipWithoutOpcache(): void
+    {
+        if (!function_exists('opcache_invalidate')) {
+            $this->markTestSkipped('the OPcache extension is not loaded');
+        }
     }
 
     /**
