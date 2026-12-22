@@ -818,9 +818,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     public function testAnErrorTheHandlerDoesNotHandleLeavesTheRouter(string $method): void
     {
         $error = new RuntimeException('failed');
-        $seen = null;
+        $seen = [];
         $this->router->onError(function (Router $router, string $message, string $class, Throwable $e) use (&$seen) {
-            $seen = $e;
+            $seen[] = $e;
         });
         $this->router->respond(callback: fn() => throw $error);
 
@@ -831,7 +831,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             $this->assertSame($error, $e->getPrevious());
         }
 
-        $this->assertSame($error, $seen);
+        $this->assertSame([$error], $seen);
         $this->assertSame(500, $this->router->response()->code());
     }
 
