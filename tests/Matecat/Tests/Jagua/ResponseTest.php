@@ -800,4 +800,30 @@ class ResponseTest extends AbstractJaguaTestCase
             $this->router->response()->headers()->get('Content-Type')
         );
     }
+
+    /**
+     * Each value of a list gets its own line, added to the lines before it and not in place of them
+     *
+     * @throws LockedResponseException
+     */
+    #[RunInSeparateProcess]
+    public function testAListHeaderIsSentOneLinePerValue(): void
+    {
+        require_once __DIR__ . '/../../../fixtures/record-sent-headers.php';
+        $response = new Response();
+        $response->header('Set-Cookie', ['a=1', "b=2\r\nX-Evil: 1"]);
+        $response->header('X-One', '1');
+
+        $response->sendHeaders(false, true);
+
+        $this->assertSame(
+            [
+                ['HTTP/1.1 200 OK', true],
+                ['Set-Cookie: a=1', false],
+                ['Set-Cookie: b=2%0D%0AX-Evil: 1', false],
+                ['X-One: 1', false],
+            ],
+            $GLOBALS['jagua_sent_headers']
+        );
+    }
 }

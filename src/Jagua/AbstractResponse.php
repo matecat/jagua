@@ -139,9 +139,9 @@ abstract class AbstractResponse
     private static bool $streamingAllowedInDispatch = true;
 
     /**
-     * The headers at the first chunk() call, which are the ones the response sends; null before
+     * The header lines at the first chunk() call, which are the ones the response sends; null before
      *
-     * @var array<string, string>|null
+     * @var list<string>|null
      */
     private ?array $chunkedHeaders = null;
 
@@ -171,7 +171,7 @@ abstract class AbstractResponse
      *
      * @param ?string $body The response body's content
      * @param int $status_code The status code
-     * @param array<string, string> $headers The response header "hash"
+     * @param array<string, string|array<string>> $headers The response header "hash"
      * @throws LockedResponseException If the response is locked
      */
     public function __construct(?string $body = null, int $status_code = 200, array $headers = [])
@@ -417,6 +417,30 @@ abstract class AbstractResponse
     }
 
     /**
+     * The header lines to send, each safe to pass to header()
+     *
+     * A list value (two Set-Cookie headers, say) gives one line per value. A chunked response sends the
+     * headers it had at its first chunk, whether it streamed then or not.
+     *
+     * @return list<string>
+     */
+    private function headerLines(): array
+    {
+        if ($this->chunkedHeaders !== null) {
+            return $this->chunkedHeaders;
+        }
+
+        $lines = [];
+        foreach ($this->headers as $key => $value) {
+            foreach (is_array($value) ? $value : [$value] as $one) {
+                $lines[] = $this->headerLine($key, $one);
+            }
+        }
+
+        return $lines;
+    }
+
+    /**
      * Send our HTTP headers
      *
      * @param boolean $cookies_also Whether to also send the cookies after sending the normal headers
@@ -446,10 +470,8 @@ abstract class AbstractResponse
             header($this->httpStatusLine());
         }
 
-        // Iterate through our Headers data collection and send each header. A chunked response sends
-        // the ones it had at its first chunk, whether it streamed then or not.
-        foreach ($this->chunkedHeaders ?? $this->headers as $key => $value) {
-            header($this->headerLine($key, $value), false);
+        foreach ($this->headerLines() as $line) {
+            header($line, false);
         }
 
         if ($cookies_also) {
@@ -653,7 +675,7 @@ abstract class AbstractResponse
             // A streamed response sends its headers now. One that cannot stream keeps these, so it
             // sends the same ones later.
             // As strings: a Stringable value changed later must not change what is sent
-            $this->chunkedHeaders = array_map(static fn(mixed $value): string => (string)$value, $this->headers->all());
+            $this->chunkedHeaders = $this->headerLines();
             $this->chunkedCookies = array_values(
                 array_map(static fn(ResponseCookie $cookie) => clone $cookie, $this->cookies->all())
             );
@@ -759,8 +781,10 @@ abstract class AbstractResponse
     /**
      * Sets a response header
      *
+     * Example: header('Set-Cookie', ['a=1', 'b=2']) sends two Set-Cookie lines.
+     *
      * @param string $key The name of the HTTP response header
-     * @param mixed $value The value to set the header with
+     * @param mixed $value The value to set the header with; a list sends one header line per value
      *
      * @return static
      */

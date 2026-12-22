@@ -18,7 +18,10 @@ use Matecat\Jagua\Exceptions\UnstreamableOutputException;
 use Matecat\Jagua\AbstractResponse;
 use Matecat\Jagua\Response;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use ReflectionException;
+use ReflectionMethod;
 use ReflectionProperty;
+use Stringable;
 
 /**
  * Response::chunk() in the test process, so the coverage report counts it.
@@ -319,5 +322,38 @@ final class StreamingInProcessTest extends AbstractJaguaTestCase
 
         $this->assertTrue($this->router->response()->isChunked());
         $this->assertSame('', $this->router->response()->body());
+    }
+
+    /**
+     * A chunked response sends the headers it had at its first chunk: a value of a list changed later does not
+     * change what is sent
+     *
+     * @throws LockedResponseException
+     * @throws UnstreamableOutputException
+     * @throws ReflectionException
+     */
+    public function testAChunkedResponseKeepsTheValuesOfAListHeader(): void
+    {
+        $value = new class implements Stringable {
+            public string $text = 'a=1';
+
+            public function __toString(): string
+            {
+                return $this->text;
+            }
+        };
+        $response = (new Response())->allowStreaming(false);
+        $response->header('Set-Cookie', [$value, 'b=2']);
+        $response->header('X-One', $value);
+
+        ob_start();
+        $response->chunk();
+        ob_end_clean();
+        $value->text = 'changed';
+
+        $this->assertSame(
+            ['Set-Cookie: a=1', 'Set-Cookie: b=2', 'X-One: a=1'],
+            (new ReflectionMethod(AbstractResponse::class, 'headerLines'))->invoke($response)
+        );
     }
 }
