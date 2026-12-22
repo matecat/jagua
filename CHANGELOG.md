@@ -2,6 +2,31 @@
 
 ## 4.0.2 (unreleased)
 
+### Breaking
+
+- The `$callback` parameter of `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()`
+  is now `callable|array|string|null`. A `Router` subclass that overrides one of them must add `string` to the type:
+  until then PHP stops with a fatal error. See UPGRADING.md.
+
+### Features
+
+- Those methods take a string that is not callable and has no `::`, such as `ShowUser::class` alone. `match()` finds the
+  route, the route cache stores it and `routeSource()` gives the string, and no class is loaded. It is for
+  `matecat/jagua-psr-http`, which runs the PSR-15 handler the route names. `dispatch()` and `handle()` cannot run such
+  a string: the route throws `InvalidCallableException` when it runs.
+
+### Changes
+
+- A mistyped function name given to those methods throws `InvalidCallableException` when the route runs, and
+  the `onError()` handlers get it. Before, the registration threw `TypeError`.
+- A `'Class::method'` string that is not callable, given to those methods, throws `InvalidCallableException` at
+  registration, in place of `TypeError`. When a loaded route cache holds the route, `match()` throws
+  `RouteCacheException` instead.
+- In a file without `strict_types`, PHP turns a number, a boolean or a `Stringable` object given as the callback into
+  a string, so the error comes when the route runs. Before, the registration threw `TypeError`.
+- A function name in the route cache whose function no longer exists throws `InvalidCallableException` when the route
+  runs. Before, `match()` threw `RouteCacheException`; it still does for a `'Class::method'` string.
+
 ### Bug fixes
 
 - A response header set to a list, such as `$response->header('Set-Cookie', ['a=1', 'b=2'])`, is sent as one header

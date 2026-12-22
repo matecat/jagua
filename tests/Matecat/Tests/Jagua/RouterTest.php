@@ -1757,6 +1757,120 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
+     * respond() and each HTTP method helper take a string that is not callable, such as a class name, and load no
+     * class for it, nor does match(); routeSource() gives the string
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('methodsThatRegisterARoute')]
+    public function testABareStringCallbackLoadsNoClass(string $helper): void
+    {
+        $loaded = [];
+        $recorder = static function (string $class) use (&$loaded): void {
+            $loaded[] = $class;
+        };
+        spl_autoload_register($recorder, prepend: true);
+        try {
+            $this->router->$helper(path: '/a', callback: 'App\\NoSuchHandler');
+            $method = $helper === 'respond' ? 'GET' : strtoupper($helper);
+            $ordinal = array_key_first($this->router->match('/a', $method)->routes);
+        } finally {
+            spl_autoload_unregister($recorder);
+        }
+
+        $this->assertNotNull($ordinal);
+        $this->assertSame('App\\NoSuchHandler', $this->router->routeSource($ordinal));
+        $this->assertNotContains('App\\NoSuchHandler', $loaded);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function methodsThatRegisterARoute(): array
+    {
+        return [
+            'respond' => ['respond'],
+            'get' => ['get'],
+            'post' => ['post'],
+            'put' => ['put'],
+            'delete' => ['delete'],
+            'patch' => ['patch'],
+            'options' => ['options'],
+            'head' => ['head'],
+        ];
+    }
+
+    /**
+     * The Router cannot run a bare string: the onError() handlers get an exception that names it
+     *
+     * @throws Throwable
+     */
+    public function testABareStringThrowsWhenTheRouteRuns(): void
+    {
+        $this->router->get('/a', 'App\\NoSuchHandler');
+        $caught = [];
+        $this->router->onError(static function (Router $router, string $message, string $class, Throwable $e) use (
+            &$caught
+        ): void {
+            $caught[] = $e;
+        });
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/a'));
+
+        $this->assertCount(1, $caught);
+        $this->assertInstanceOf(InvalidCallableException::class, $caught[0]);
+        $this->assertSame(
+            'Expected a callable. Got an uncallable route callback App\NoSuchHandler',
+            $caught[0]->getMessage()
+        );
+    }
+
+    /**
+     * Only the route that runs throws: a bare string route for another method leaves a plain 405
+     *
+     * @throws Throwable
+     */
+    public function testABareStringOnAnotherMethodGives405(): void
+    {
+        $this->router->post('/a', 'App\\NoSuchHandler');
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/a'));
+
+        $this->assertSame(405, $this->router->response()->code());
+    }
+
+    /**
+     * A string that is callable is a function, as before, and not a bare string
+     *
+     * @throws Throwable
+     */
+    public function testACallableStringStillRunsAsAFunction(): void
+    {
+        $this->router->get('/v', 'phpversion');
+
+        $routes = $this->router->match('/v', 'GET')->routes;
+
+        $ordinal = array_key_first($routes);
+        $this->assertNotNull($ordinal);
+        $this->assertSame(PHP_VERSION, ($routes[$ordinal]->callback)());
+    }
+
+    /**
+     * A "Class::method" string names no class alone, so it is checked when it is registered
+     *
+     * @throws Throwable
+     */
+    public function testAnUncallableMethodStringIsRefusedAtRegistration(): void
+    {
+        $this->expectException(InvalidCallableException::class);
+        $this->expectExceptionMessage(
+            'Expected a callable. Got an uncallable route callback App\NoSuchHandler::handle'
+        );
+
+        $this->router->get('/a', 'App\\NoSuchHandler::handle');
+    }
+
+    /**
      * A closure route has no source the route cache can store, so routeSource() gives null
      *
      * @throws Throwable

@@ -2489,7 +2489,7 @@ class RouteCacheTest extends TestCase
     }
 
     /**
-     * A stored callback that is no longer callable (a function removed by a deploy that kept the cache file)
+     * A stored callback that is no longer callable (a method removed by a deploy that kept the cache file)
      * throws a RouteCacheException that names the route and the callback
      *
      * @throws Throwable
@@ -2501,7 +2501,7 @@ class RouteCacheTest extends TestCase
         $router->respond('GET', '/a', 'phpversion');
         $router->match('/', 'GET');
         $data = $this->cached();
-        $data['entries'][0]['source'] = 'jagua_no_such_function';
+        $data['entries'][0]['source'] = 'JaguaNoSuchClass::method';
         $this->writeCached($data);
         $warm = new Router();
         $warm->useRouteCache($this->file);
@@ -2511,7 +2511,7 @@ class RouteCacheTest extends TestCase
             $this->fail('match() must throw');
         } catch (RouteCacheException $e) {
             $this->assertSame(
-                'The cached route #0 ("/a") has a callback that is no longer callable: \'jagua_no_such_function\'',
+                'The cached route #0 ("/a") has a callback that is no longer callable: \'JaguaNoSuchClass::method\'',
                 $e->getMessage()
             );
             $this->assertInstanceOf(InvalidCallableException::class, $e->getPrevious());
@@ -2737,6 +2737,46 @@ class RouteCacheTest extends TestCase
         $ordinal = array_key_first($router->match('/a', 'GET')->routes);
         $this->assertNotNull($ordinal);
         $this->assertSame([UserController::class, 'show'], $router->routeSource($ordinal));
+    }
+
+    /**
+     * The route cache stores a bare string and stays warm: the class it names is never looked for
+     *
+     * @throws Throwable
+     */
+    public function testABareStringComesFromTheCache(): void
+    {
+        $this->record(static fn(Router $router) => $router->get('/a', 'App\\NoSuchHandler'));
+        $router = new Router();
+
+        $this->assertTrue($router->useRouteCache($this->file));
+        $this->assertSame(RouteCacheState::Warm, $router->routeCacheState());
+        $ordinal = array_key_first($router->match('/a', 'GET')->routes);
+        $this->assertNotNull($ordinal);
+        $this->assertSame('App\\NoSuchHandler', $router->routeSource($ordinal));
+    }
+
+    /**
+     * A function a deploy removed reads as a bare string: match() finds its route, which throws when it runs
+     *
+     * @throws Throwable
+     */
+    public function testARemovedFunctionInTheCacheThrowsWhenTheRouteRuns(): void
+    {
+        $this->record(static fn(Router $router) => $router->get('/a', 'phpversion'));
+        $data = $this->cached();
+        $data['entries'][0]['source'] = 'jagua_no_such_function';
+        $this->writeCached($data);
+        $router = new Router();
+        $router->useRouteCache($this->file);
+
+        $routes = $router->match('/a', 'GET')->routes;
+
+        $ordinal = array_key_first($routes);
+        $this->assertNotNull($ordinal);
+        $this->expectException(InvalidCallableException::class);
+        $this->expectExceptionMessage('route callback jagua_no_such_function');
+        ($routes[$ordinal]->callback)();
     }
 
     /**

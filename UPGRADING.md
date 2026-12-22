@@ -1,5 +1,26 @@
 # Jagua Upgrade Guide
 
+## 4.0.1 to 4.0.2
+
+`respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()` take a string that is not
+callable and has no `::`, such as a class name.
+
+- A `Router` subclass that overrides one of these methods must add `string` to the type of `$callback`. Without it PHP
+  stops with a fatal error when it loads the class:
+
+  ```php
+  // 4.0.1
+  public function get(string $path = '*', callable|array|null $callback = null, ?string $name = null): void
+
+  // 4.0.2
+  public function get(string $path = '*', callable|array|string|null $callback = null, ?string $name = null): void
+  ```
+
+- A mistyped function name no longer fails at registration: the route throws `InvalidCallableException` when it runs.
+- A `'Class::method'` string that is not callable throws `InvalidCallableException` at registration, not `TypeError`:
+  change a `catch (TypeError)` around these calls.
+- A function name in the route cache whose function no longer exists fails when the route runs, not in `match()`.
+
 ## 4.0.0-alpha2 to 4.0.0
 
 4.0.0 checks every callback as code outside any class would, when it is registered: route callbacks,

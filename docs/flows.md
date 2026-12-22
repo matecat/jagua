@@ -169,7 +169,9 @@ flowchart TD
     B -- yes --> C["Wrap it in a closure:<br/>no autoload, no instance"]
     B -- no --> D{"Callable?"}
     D -- yes --> E["Use it as a closure"]
-    D -- no --> ERR["InvalidCallableException"]
+    D -- no --> P{"A string with no ::?"}
+    P -- "yes, when the route runs" --> ERR["InvalidCallableException"]
+    P -- "no, at registration" --> ERR
     C --> F["The route matches a request"]
     F --> G["The closure gets the five callback args:<br/>request, response, service, app, router"]
     G --> H{"setLazyCallbackFactory() set a factory?"}

@@ -324,8 +324,8 @@ class Router implements LoggerAwareInterface
      * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
      * @throws LogicException When a route is already registered, or the method was already called
      * @throws RouteCacheException When the route factory builds a stored middleware or custom regex route with
-     *                             another path or name than the cache holds, or its stored callback is no longer
-     *                             callable
+     *                             another path or name than the cache holds, or its stored "Class::method" is no
+     *                             longer callable
      */
     public function useRouteCache(string $file): bool
     {
@@ -365,7 +365,7 @@ class Router implements LoggerAwareInterface
      * @param RouteCache $cache The loaded cache
      *
      * @throws RouteCacheException When the route factory builds a route with another path or name than the
-     *                             cache holds, or a stored callback is no longer callable
+     *                             cache holds, or a stored "Class::method" is no longer callable
      */
     private function loadRoutes(RouteCache $cache): void
     {
@@ -557,11 +557,14 @@ class Router implements LoggerAwareInterface
      * A lazy callback, [SomeClass::class, 'method'], gives its class by name: the class is not loaded
      * here, but only when the route runs, by the factory of setLazyCallbackFactory().
      *
+     * A string that is not callable and has no "::", such as SomeClass::class alone, is taken too, but this
+     * Router cannot run it: the route throws InvalidCallableException when it runs.
+     *
      * @param HttpMethod|string|array<HttpMethod|string>|null $method HTTP Method to match: an HttpMethod
      *                                                                case or an uppercase name, or a list of them
      * @param string|null $path Route URI path to match
-     * @param callable|array<mixed>|null $callback Callable callback method to execute on route match,
-     *                                             or a lazy callback: [SomeClass::class, 'method']
+     * @param callable|array<mixed>|string|null $callback Callable callback method to execute on route match,
+     *                                                    or a lazy callback: [SomeClass::class, 'method']
      * @param string|null $name Route name, for getPathFor(). Every per-route option is an argument,
      *                          never a setter on a returned Route: a route served by the route cache
      *                          is not built when it is registered
@@ -575,7 +578,7 @@ class Router implements LoggerAwareInterface
     public function respond(
         HttpMethod|string|array|null $method = null,
         ?string $path = Route::STAR_PATH,
-        callable|array|null $callback = null,
+        callable|array|string|null $callback = null,
         ?string $name = null
     ): void {
         // A custom AbstractRouteFactory keeps its string signature
@@ -625,7 +628,7 @@ class Router implements LoggerAwareInterface
      * @param RouteCache $cache The loaded cache
      * @param string|array<string>|null $method The method or methods given to respond(), as names
      * @param string $path The path given to respond(), or "*" when it was null
-     * @param callable|array<mixed>|null $callback The callback given to respond()
+     * @param callable|array<mixed>|string|null $callback The callback given to respond()
      * @param string|null $name The name given to respond()
      *
      * @throws RouteCacheStaleException When the call differs from the route the cache holds at its position,
@@ -638,7 +641,7 @@ class Router implements LoggerAwareInterface
         RouteCache $cache,
         string|array|null $method,
         string $path,
-        callable|array|null $callback,
+        callable|array|string|null $callback,
         ?string $name
     ): void {
         $source = RouteCache::sourceOf($callback);
@@ -660,6 +663,11 @@ class Router implements LoggerAwareInterface
      * argument) after the Router that registered it was freed, a lazy callback builds the class with
      * CallableResolver::callLazy(), not with that Router's lazy callback factory.
      *
+     * A string that is not callable and has no "::" becomes a Closure that throws. It may be a class name or a
+     * mistyped function: telling them apart here would run the autoloader for every route.
+     *
+     * YAGNI ignored: needed by the PSR-7/15/17 package because its routes name a RequestHandlerInterface class.
+     *
      * Static, so that the CachedRouteBuilder of a loaded cache can call it without holding the Router.
      *
      * @param callable|string|array<mixed>|null $callback The callback given to respond(), or the one a route cache
@@ -670,8 +678,8 @@ class Router implements LoggerAwareInterface
      *                                         cycle, which only the cycle collector frees
      *
      * @return Closure
-     * @throws InvalidCallableException When the callback is not callable, or is a method that is not public
-     *                                  and no __call() or __callStatic() takes the call
+     * @throws InvalidCallableException When the callback is neither callable nor a string with no "::", or is a
+     *                                  method that is not public and no __call() or __callStatic() takes the call
      */
     private static function wrapCallback(callable|string|array|null $callback, self|WeakReference $router): Closure
     {
@@ -697,8 +705,14 @@ class Router implements LoggerAwareInterface
         if (is_callable($callback)) {
             return CallableResolver::closureOrThrow($callback, 'route callback');
         }
+        if (!is_string($callback)) {
+            throw new InvalidCallableException(gettype($callback));
+        }
+        if (str_contains($callback, '::')) {
+            throw new InvalidCallableException('route callback ' . $callback);
+        }
 
-        throw new InvalidCallableException(gettype($callback));
+        return static fn(): never => throw new InvalidCallableException('route callback ' . $callback);
     }
 
     /**
@@ -858,9 +872,10 @@ class Router implements LoggerAwareInterface
     /**
      * The callback a route was registered with, in the form the route cache stores
      *
-     * It gives [SomeClass::class, 'method'] for a lazy callback, the string for a "SomeClass::method" callable or a
-     * function name, and null for a closure, an [$object, 'method'] array or an invokable object. With a loaded
-     * route cache it reads the cache entry, so a closure route that the route file registered again gives null too.
+     * It gives [SomeClass::class, 'method'] for a lazy callback, the string for a "SomeClass::method" callable, a
+     * function name or a class name, and null for a closure, an [$object, 'method'] array or an invokable object.
+     * With a loaded route cache it reads the cache entry, so a closure route that the route file registered again
+     * gives null too.
      *
      * YAGNI ignored: needed by the PSR-7/15/17 package because its request handler must find the
      * RequestHandlerInterface class a matched route names.
@@ -1422,7 +1437,7 @@ class Router implements LoggerAwareInterface
      * OPTIONS alias for "respond()"
      *
      * @param string $path
-     * @param callable|array<mixed>|null $callback
+     * @param callable|array<mixed>|string|null $callback
      * @param string|null $name Route name, for getPathFor()
      *
      * @throws InvalidCallableException
@@ -1431,7 +1446,7 @@ class Router implements LoggerAwareInterface
      */
     public function options(
         string $path = Route::STAR_PATH,
-        callable|array|null $callback = null,
+        callable|array|string|null $callback = null,
         ?string $name = null
     ): void {
         $this->respond(HttpMethod::OPTIONS->name, $path, $callback, $name);
@@ -1441,7 +1456,7 @@ class Router implements LoggerAwareInterface
      * HEAD alias for "respond()"
      *
      * @param string $path
-     * @param callable|array<mixed>|null $callback
+     * @param callable|array<mixed>|string|null $callback
      * @param string|null $name Route name, for getPathFor()
      *
      * @throws InvalidCallableException
@@ -1450,7 +1465,7 @@ class Router implements LoggerAwareInterface
      */
     public function head(
         string $path = Route::STAR_PATH,
-        callable|array|null $callback = null,
+        callable|array|string|null $callback = null,
         ?string $name = null
     ): void {
         $this->respond(HttpMethod::HEAD->name, $path, $callback, $name);
@@ -1460,7 +1475,7 @@ class Router implements LoggerAwareInterface
      * GET alias for "respond()"
      *
      * @param string $path
-     * @param callable|array<mixed>|null $callback
+     * @param callable|array<mixed>|string|null $callback
      * @param string|null $name Route name, for getPathFor()
      *
      * @throws InvalidCallableException
@@ -1469,7 +1484,7 @@ class Router implements LoggerAwareInterface
      */
     public function get(
         string $path = Route::STAR_PATH,
-        callable|array|null $callback = null,
+        callable|array|string|null $callback = null,
         ?string $name = null
     ): void {
         $this->respond(HttpMethod::GET->name, $path, $callback, $name);
@@ -1479,7 +1494,7 @@ class Router implements LoggerAwareInterface
      * POST alias for "respond()"
      *
      * @param string $path
-     * @param callable|array<mixed>|null $callback
+     * @param callable|array<mixed>|string|null $callback
      * @param string|null $name Route name, for getPathFor()
      *
      * @throws InvalidCallableException
@@ -1488,7 +1503,7 @@ class Router implements LoggerAwareInterface
      */
     public function post(
         string $path = Route::STAR_PATH,
-        callable|array|null $callback = null,
+        callable|array|string|null $callback = null,
         ?string $name = null
     ): void {
         $this->respond(HttpMethod::POST->name, $path, $callback, $name);
@@ -1498,7 +1513,7 @@ class Router implements LoggerAwareInterface
      * PUT alias for "respond()"
      *
      * @param string $path
-     * @param callable|array<mixed>|null $callback
+     * @param callable|array<mixed>|string|null $callback
      * @param string|null $name Route name, for getPathFor()
      *
      * @throws InvalidCallableException
@@ -1507,7 +1522,7 @@ class Router implements LoggerAwareInterface
      */
     public function put(
         string $path = Route::STAR_PATH,
-        callable|array|null $callback = null,
+        callable|array|string|null $callback = null,
         ?string $name = null
     ): void {
         $this->respond(HttpMethod::PUT->name, $path, $callback, $name);
@@ -1517,7 +1532,7 @@ class Router implements LoggerAwareInterface
      * DELETE alias for "respond()"
      *
      * @param string $path
-     * @param callable|array<mixed>|null $callback
+     * @param callable|array<mixed>|string|null $callback
      * @param string|null $name Route name, for getPathFor()
      *
      * @throws InvalidCallableException
@@ -1526,7 +1541,7 @@ class Router implements LoggerAwareInterface
      */
     public function delete(
         string $path = Route::STAR_PATH,
-        callable|array|null $callback = null,
+        callable|array|string|null $callback = null,
         ?string $name = null
     ): void {
         $this->respond(HttpMethod::DELETE->name, $path, $callback, $name);
@@ -1541,7 +1556,7 @@ class Router implements LoggerAwareInterface
      * @see  Router::respond()
      *
      * @param string $path
-     * @param callable|array<mixed>|null $callback
+     * @param callable|array<mixed>|string|null $callback
      * @param string|null $name Route name, for getPathFor()
      *
      * @throws InvalidCallableException
@@ -1549,7 +1564,7 @@ class Router implements LoggerAwareInterface
      */
     public function patch(
         string $path = Route::STAR_PATH,
-        callable|array|null $callback = null,
+        callable|array|string|null $callback = null,
         ?string $name = null
     ): void {
         $this->respond(HttpMethod::PATCH->name, $path, $callback, $name);

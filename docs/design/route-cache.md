@@ -237,9 +237,9 @@ callback; no method as `*`; several methods joined with `|`. The path shown is t
 
 ### Cacheable callbacks
 
-Cacheable: `[Class::class, 'method']` (lazy), `'Class::method'`, a function name. Not cacheable: a Closure,
-`[$object, 'method']`, an invokable object. The source is what the app passed to `respond()`, before the wrap into
-a Closure; on the first hit `wrapCallback($source)` rebuilds the same Closure `respond()` would have built.
+Cacheable: `[Class::class, 'method']` (lazy), `'Class::method'`, a function name, a class name. Not cacheable: a
+Closure, `[$object, 'method']`, an invokable object. The source is what the app passed to `respond()`, before the
+wrap into a Closure; on the first hit `wrapCallback($source)` rebuilds the same Closure `respond()` would have built.
 
 ### Index
 
@@ -271,8 +271,9 @@ file has not registered yet (a `getPathFor()` before the replay is over) throws 
 A factory that rewrites paths the same way every time (for example a `/v1` prefix) works, because the
 index holds the recorded output and the rebuild gives it again; only a factory whose output changes between
 requests throws, and that factory is a bug with or without the cache. The default `RouteFactory` always passes.
-A stored callback that is no longer callable (a function a deploy removed while the cache file stayed) throws
-`RouteCacheException` too, with the route and the callback in the message.
+A stored `'Class::method'` that is no longer callable (a method a deploy removed while the cache file stayed) throws
+`RouteCacheException` too, with the route and the callback in the message. A stored function name whose function is
+gone throws `InvalidCallableException` when the route runs.
 
 ### Named routes and `routes()`
 
@@ -300,7 +301,7 @@ A stored callback that is no longer callable (a function a deploy removed while 
 
 ### Route names and the `respond()` signature
 
-- `respond(HttpMethod|string|array|null $method = null, ?string $path = '*', callable|array|null $callback = null,
+- `respond(HttpMethod|string|array|null $method = null, ?string $path = '*', callable|array|string|null $callback = null,
   ?string $name = null): void`. The name goes to `AbstractRouteFactory::build()`, which already takes `$name`.
 - `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()`, `head()` gain `?string $name = null` and return
   `void`. `middleware()` returns `void` and takes no name: a middleware has no URL to generate.

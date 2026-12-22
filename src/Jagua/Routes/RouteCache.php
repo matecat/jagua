@@ -501,8 +501,9 @@ final class RouteCache implements LoggerAwareInterface
      * The form of a route callback the cache can store, or null when it cannot store it
      *
      * The cache stores a lazy callback, [SomeClass::class, 'method'] (as a two-item list), and a string: a
-     * "SomeClass::method" callable or a function name. It cannot store a closure, an [$object, 'method'] array
-     * or an invokable object: a route with one of those is registered again by the route file on each request.
+     * "SomeClass::method" callable, a function name or a class name. It cannot store a closure, an
+     * [$object, 'method'] array or an invokable object: a route with one of those is registered again by the
+     * route file on each request.
      *
      * @param mixed $callback The callback as the app gave it to respond(), before Router wraps it in a Closure
      *

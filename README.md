@@ -353,7 +353,9 @@ Jagua checks visibility as code outside any class would, for every callback it t
 callbacks, middleware, `with()`, `onError()`, `onHttpError()`, `afterDispatch()` and the lazy
 callback factory. A method that is not public goes to `__call()` or `__callStatic()` when the class
 has one. Otherwise the registration throws `InvalidCallableException`; a lazy callback throws when the
-route runs. A protected method is not public even when a `Router` subclass registers it:
+route runs. So does a route callback given to `respond()` or a method helper as a string that names no
+function and has no `::`, such as a mistyped function name or `UserController::class` alone. A protected
+method is not public even when a `Router` subclass registers it:
 `[$this, 'handler']` or `[self::class, 'handler']` with a protected `handler()` throws. Hand it over
 as a closure from inside the class: `$this->handler(...)`.
 
@@ -456,7 +458,7 @@ first `match()` throws instead.
 ### Cacheable callbacks
 
 A route is cacheable when its callback is a lazy callback (`[UserController::class, 'show']`), a
-`'Class::method'` string or a function name. A closure, `[$object, 'method']` or an invokable object
+`'Class::method'` string, a function name or a class name. A closure, `[$object, 'method']` or an invokable object
 cannot be stored in the file. One such route, middleware included, makes every request run the route
 file (the replay column above). Use lazy callbacks to keep the skip.
 
