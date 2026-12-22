@@ -300,7 +300,7 @@ routes(): RouteCollection                // Every route, named ones keyed by nam
 
 // Route cache (PHP-FPM): see "Route cache" in the README
 useRouteCache(file): bool                // Load the cache file; true when the route file can be skipped
-routeCacheState(): RouteCacheState       // Off, Record, Warm, ReplayClosures or ReplaySetup
+routeCacheState(): RouteCacheState       // Off, Record, Warm, CacheWithClosures or CacheWithSetup
 Router::clearRouteCache(file): bool      // Delete the cache file and drop it from OPcache
 setLogger(logger): void                  // PSR-3 logger for the route cache warnings and notices
 

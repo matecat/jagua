@@ -165,7 +165,7 @@ class RouteCacheTest extends TestCase
     public function testRouteCacheStateValues(): void
     {
         $this->assertSame(
-            ['off', 'record', 'warm', 'replay_closures', 'replay_setup'],
+            ['off', 'record', 'warm', 'cache_with_closures', 'cache_with_setup'],
             array_map(fn(RouteCacheState $state) => $state->value, RouteCacheState::cases())
         );
     }
@@ -1971,7 +1971,7 @@ class RouteCacheTest extends TestCase
         $router = new Router();
 
         $this->assertFalse($router->useRouteCache($this->file));
-        $this->assertSame(RouteCacheState::ReplayClosures, $router->routeCacheState());
+        $this->assertSame(RouteCacheState::CacheWithClosures, $router->routeCacheState());
         $register($router);
         $router->match('/a', 'GET');
         $this->assertSame($before, (string)file_get_contents($this->file));
@@ -1994,7 +1994,7 @@ class RouteCacheTest extends TestCase
         $router = new Router();
 
         $this->assertFalse($router->useRouteCache($this->file));
-        $this->assertSame(RouteCacheState::ReplaySetup, $router->routeCacheState());
+        $this->assertSame(RouteCacheState::CacheWithSetup, $router->routeCacheState());
         $register($router);
         $this->assertSame([[], ['"GET" /a'], [[]]], self::described($router->match('/a', 'GET')));
     }
@@ -2011,7 +2011,7 @@ class RouteCacheTest extends TestCase
         $router = new Router();
 
         $this->assertFalse($router->useRouteCache($this->file));
-        $this->assertSame(RouteCacheState::ReplaySetup, $router->routeCacheState());
+        $this->assertSame(RouteCacheState::CacheWithSetup, $router->routeCacheState());
     }
 
     /**
@@ -2032,7 +2032,7 @@ class RouteCacheTest extends TestCase
         $router = new Router(routeFactory: $factory);
 
         $this->assertFalse($router->useRouteCache($this->file));
-        $this->assertSame(RouteCacheState::ReplayClosures, $router->routeCacheState());
+        $this->assertSame(RouteCacheState::CacheWithClosures, $router->routeCacheState());
         $this->assertSame([], $factory->built);
         $register($router);
         $this->assertSame(['*', '/ping'], $factory->built);
@@ -2754,7 +2754,7 @@ class RouteCacheTest extends TestCase
         $router = new Router();
 
         $this->assertFalse($router->useRouteCache($this->file));
-        $this->assertSame(RouteCacheState::ReplayClosures, $router->routeCacheState());
+        $this->assertSame(RouteCacheState::CacheWithClosures, $router->routeCacheState());
         $register($router);
         $lazy = array_key_first($router->match('/a', 'GET')->routes);
         $closure = array_key_first($router->match('/b', 'GET')->routes);

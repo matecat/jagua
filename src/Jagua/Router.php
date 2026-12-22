@@ -346,8 +346,8 @@ class Router implements LoggerAwareInterface
 
         $this->loadRoutes($cache);
         $this->routeCacheState = match (true) {
-            $cache->hasSetup() => RouteCacheState::ReplaySetup,
-            $cache->hasClosures() => RouteCacheState::ReplayClosures,
+            $cache->hasSetup() => RouteCacheState::CacheWithSetup,
+            $cache->hasClosures() => RouteCacheState::CacheWithClosures,
             default => RouteCacheState::Warm,
         };
 
@@ -391,8 +391,8 @@ class Router implements LoggerAwareInterface
      *
      * Off without useRouteCache(); Record when this request registers the routes and its first match() writes
      * the cache file (the state stays Record after the write); Warm when the routes come from the cache file and
-     * the app skips its route file; ReplayClosures or ReplaySetup when the routes come from the cache file but
-     * the route file runs again for its closure routes or its setup calls (ReplaySetup when it has both). It
+     * the app skips its route file; CacheWithClosures or CacheWithSetup when the routes come from the cache file but
+     * the route file runs again for its closure routes or its setup calls (CacheWithSetup when it has both). It
      * shows, for example in a health check, a route file that runs on every request although a cache is in use.
      *
      * @return RouteCacheState

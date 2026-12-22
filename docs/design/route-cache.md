@@ -291,8 +291,8 @@ A stored callback that is no longer callable (a function a deploy removed while 
 ### Cache state and clearing
 
 - `Router::routeCacheState(): RouteCacheState`, a backed enum: `Off` (no `useRouteCache()`), `Record`, `Warm`
-  (route file skipped), `ReplayClosures`, `ReplaySetup` (the setup flag forced the replay). It makes a silent replay
-  visible to a health check or a log line.
+  (route file skipped), `CacheWithClosures`, `CacheWithSetup` (the setup flag forced the replay). It makes a silent
+  replay visible to a health check or a log line.
 - `Router::clearRouteCache(string $file): bool` (static): removes the file and calls `opcache_invalidate()`. It
   checks the path as `useRouteCache()` does, and returns `false` when the file is still there. OPcache
   memory belongs to the PHP-FPM pool: from the CLI it clears only the CLI's own OPcache, so the README says to call
