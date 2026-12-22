@@ -1,8 +1,8 @@
 # Jagua Upgrade Guide
 
-## 4.0.0-alpha2 to 4.0.0-alpha3
+## 4.0.0-alpha2 to 4.0.0
 
-4.0.0-alpha3 checks every callback as code outside any class would, when it is registered: route callbacks,
+4.0.0 checks every callback as code outside any class would, when it is registered: route callbacks,
 middleware, `with()`, `onError()`, `onHttpError()` and `afterDispatch()`. Before, Jagua called them
 from inside `Router`, so a protected method of a `Router` subclass ran.
 
@@ -14,7 +14,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   // 4.0.0-alpha2
   $this->onError([$this, 'handleError']);
 
-  // 4.0.0-alpha3
+  // 4.0.0
   $this->onError($this->handleError(...));
   ```
 
@@ -28,7 +28,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   // 4.0.0-alpha2: the footer is middleware registered after the routes
   $router->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
 
-  // 4.0.0-alpha3
+  // 4.0.0
   $router->afterDispatch(function (Router $router) { $router->service()->render('footer.phtml'); });
   ```
 
@@ -52,7 +52,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
       $router->response()->json(['allowed' => $methods_matched]);
   });
 
-  // 4.0.0-alpha3
+  // 4.0.0
   $router->onHttpError(function ($code, $router, $exception) {
       $router->response()->json(['allowed' => $exception->getAllowedMethods()]);
   });
@@ -72,7 +72,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   // 4.0.0-alpha2
   new Route($callback, '/users', 'GET', '', true, 'users');
 
-  // 4.0.0-alpha3
+  // 4.0.0
   new Route($callback, '/users', 'GET', '', 'users');
   ```
 
@@ -90,7 +90,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   $request->paramsNamed()->set('skip_layout', true);
   if ($request->param('skip_layout')) { /* ... */ }
 
-  // 4.0.0-alpha3
+  // 4.0.0
   $request->attributes()->set('skip_layout', true);
   if ($request->attributes()->get('skip_layout')) { /* ... */ }
   ```
@@ -103,10 +103,10 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   // 4.0.0-alpha2
   $request->paramsNamed()->set('id', 7);
 
-  // 4.0.0-alpha3
+  // 4.0.0
   $request = $request->withParamsNamed(['id' => 7]);
 
-  // 4.0.0-alpha3: the array replaces every named param, so pass the ones to keep
+  // 4.0.0: the array replaces every named param, so pass the ones to keep
   $request = $request->withParamsNamed(['id' => 7] + $request->paramsNamed()->all());
   ```
 
@@ -132,7 +132,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   $headers->method('get')->willReturn('application/json');
   $request->method('headers')->willReturn($headers);
 
-  // 4.0.0-alpha3
+  // 4.0.0
   $request->method('headers')->willReturn(new ReadOnlyDataCollection(['Content-Type' => 'application/json']));
   ```
 
@@ -149,7 +149,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   // 4.0.0-alpha2
   $request->method('server')->willReturn(new ServerDataCollection(['REQUEST_URI' => '/ping']));
 
-  // 4.0.0-alpha3
+  // 4.0.0
   $request->method('server')->willReturn(new ReadOnlyDataCollection(['REQUEST_URI' => '/ping']));
   ```
 
@@ -160,7 +160,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   // 4.0.0-alpha2
   $headers = new HeaderDataCollection($_SERVER);
 
-  // 4.0.0-alpha3
+  // 4.0.0
   $headers = new HeaderDataCollection(HeaderDataCollection::normalize($_SERVER));
   ```
 
@@ -189,7 +189,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   $status->expects($this->once())->method('setCode')->with(500);
   $response->method('status')->willReturn($status);
 
-  // 4.0.0-alpha3
+  // 4.0.0
   class V1RouteFactory extends AbstractRouteFactory
   {
       public function build(callable $callback, ?string $path = Route::STAR_PATH,
@@ -226,7 +226,7 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   // 4.0.0-alpha2
   $router->dispatch();
 
-  // 4.0.0-alpha3, for routes that echo before they set the status code, a header or a cookie
+  // 4.0.0, for routes that echo before they set the status code, a header or a cookie
   $router->dispatch(capture: Router::DISPATCH_CAPTURE_AND_PREPEND);
   ```
 
@@ -238,6 +238,22 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   public function handle(Request $request, ?AbstractResponse $response = null): AbstractResponse
   public function routeSource(int $ordinal): string|array|null
   ```
+
+- `respond()`, the HTTP method helpers such as `get()` and `post()`, and `middleware()` return `void`.
+  Before, they returned the `Route` they built. A route loaded from the route cache is never built, so
+  a returned `Route` would exist without the cache and be missing with it. Give the name with the
+  `name:` argument, and read the routes through `routes()` or `match()`:
+
+  ```php
+  // 4.0.0-alpha2
+  $router->get('/posts/[i:id]', $callback)->setName('post');
+
+  // 4.0.0
+  $router->get('/posts/[i:id]', $callback, name: 'post');
+  ```
+
+  A `Router` subclass that overrides one of these methods declares `: void`, for example
+  `middleware(callable|array $callback, HttpMethod|string|array|null $method = null): void`.
 
 ## 4.0.0-alpha1 to 4.0.0-alpha2
 
@@ -399,7 +415,7 @@ dispatch must call `prepareNamed()` on it first. `routes()` and `getPathFor()` n
 `DuplicateRouteNameException`, so two routes with one name fail at the first name lookup, often
 inside a request. To fail at startup, call `$router->routes()` once after registering the routes.
 A `routes()` call keys only the routes added since the last call, so `routes()` and `getPathFor()`
-may run between `respond()` calls at little cost. Since 4.0.0-alpha3 a route is named when it is built,
+may run between `respond()` calls at little cost. Since 4.0.0 a route is named when it is built,
 with the `name:` argument of `respond()`, and its name cannot change.
 
 A key given by `RouteCollection::set()`, `replace()`, `merge()` with string keys or a hard
