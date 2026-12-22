@@ -12,61 +12,45 @@
 [![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=matecat_jagua&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=matecat_jagua)
 
+> **4.0 has breaking changes.** Read [UPGRADING.md](UPGRADING.md) before you update from 3.x.
+
 ```php
 $router->get('/posts/[i:id]', [PostController::class, 'show']);
 $router->respond(path: '!@^/api', callback: [SessionMiddleware::class, 'start']); // every path except /api
 ```
 
-With its [route cache](#route-cache), Jagua builds the router and dispatches a PHP-FPM request in about 10 µs,
-even with 1,000 routes. Without the cache, the same request takes 805 µs. The route cache is a PHP file that
-holds the whole route table. OPcache keeps it in memory, so each request loads the routes and skips the route
-file.
+## Why Jagua
 
-On PHP-FPM, this puts Jagua within 0.06 ms of FastRoute's cache, the fastest PHP-FPM router in
-[benchmark tests 3 to 7](BENCHMARKS.md#router-dispatch-performance-test-dynamic-routes), measured with
-[php-router-benchmark](https://github.com/follestad/php-router-benchmark).
+- **Fast.** With its [route cache](#route-cache) and OPcache, Jagua builds the router and dispatches a PHP-FPM
+  request in about 10 µs, even with 1,000 routes. See [Performance](#performance).
+- **Expressive routes.** Typed parameters (`[i:id]`), and paths matched by exclusion or by a full regular
+  expression: `!@^/api` matches every path except `/api`; `@\.(json|csv)$` matches every path that ends in `.json`
+  or `.csv`.
+- **Lazy callbacks.** `[PostController::class, 'show']` loads the class only when the route runs, and keeps the
+  route cache at full speed.
+- **PSR-15 ready.** The [`matecat/jagua-psr-http`](https://github.com/matecat/jagua-psr-http) package turns Jagua
+  into a PSR-15 request handler. See [Related package](#related-package).
+- **Maintained.** Jagua is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP
+  8.3+, formerly published as `matecat/klein`. It keeps klein's API where possible, and it runs MateCat in
+  production.
 
-Jagua routes can also match a path by exclusion or by a full regular expression:
+## Requirements
 
-- `!@^/api` matches every path except `/api`;
-- `@\.(json|csv)$` matches every path that ends in `.json` or `.csv`.
+- PHP 8.3 or later.
+- [URL rewriting](https://gist.github.com/874000), so that the web server sends every request to your
+  `index.php`.
+- Optional: [OPcache](https://www.php.net/manual/en/book.opcache.php). The [route cache](#route-cache) needs it
+  to pay off.
 
-Closures work as callbacks too. One closure route, middleware included, makes the cache run the route file on
-every request. A request with 1,000 routes then takes 347 µs, still about 2x faster than without the cache. For
-the full speed, give every route a `[Class::class, 'method']` or `'Class::method'` callback.
+## Installation
 
-Jagua runs on its own or inside a PSR-15 middleware stack. PSR-15 is the PHP standard for request handlers and
-middleware. The [`matecat/jagua-psr-http`](https://github.com/matecat/jagua-psr-http) package turns Jagua into a
-PSR-15 request handler. It takes a PSR-7 request, returns a PSR-7 response, and builds it with any PSR-17
-factory. PSR-7 defines the request and response objects; PSR-17 defines the factories that create them. Its
-routes point at handler classes by name, so the route cache skips the route file. A route that wraps a closure
-loses that: the route file runs again on every request.
+```bash
+composer require matecat/jagua
+```
 
-Jagua is the maintained successor of [klein/klein](https://github.com/klein/klein.php) for PHP 8.3+, formerly
-published as `matecat/klein`. It runs MateCat in production.
+Then load Composer's autoloader in your application's main PHP file: `require 'vendor/autoload.php';`
 
-## Overview
-
-This repository is a fork of the original project, created to restore active maintenance and modernize the codebase.
-We use this library in production and have committed to keeping it up to date and compatible with current PHP versions.
-The primary goal of this fork is to enable and support PHP 8.3 while preserving the original project's spirit and API where possible.
-
-## Getting started
-
-1. PHP >= 8.3 is required
-2. Install Jagua using [Composer](#composer-installation) (recommended) or manually
-3. Setup [URL rewriting](https://gist.github.com/874000) so that all requests are handled by **index.php**
-4. (Optional) Enable [OPcache](https://www.php.net/manual/en/book.opcache.php) for good measure
-5. (Optional) For the fastest PHP-FPM setup, turn on the [route cache](#route-cache) and give every route a
-   [cacheable callback](#cacheable-callbacks). The examples below use closures to stay short.
-
-## Composer Installation
-
-1. Get [Composer](http://getcomposer.org/)
-2. Require Jagua with `php composer.phar require matecat/jagua`
-3. Add the following to your application's main PHP file: `require 'vendor/autoload.php';`
-
-## Example
+## Quick start
 
 *Hello World* - Obligatory hello world example
 
@@ -82,6 +66,86 @@ $router->respond('GET', '/hello-world', function () {
 
 $router->dispatch();
 ```
+
+The examples in this README use closures to stay short. For the fastest PHP-FPM setup, turn on the
+[route cache](#route-cache) and give every route a [cacheable callback](#cacheable-callbacks). More examples:
+[Routing examples](#examples).
+
+## Routing
+
+**[** *match_type* **:** *param_name* **]**
+
+Some examples
+
+    *                    // Match all request URIs
+    [i]                  // Match an integer
+    [i:id]               // Match an integer as 'id'
+    [a:action]           // Match alphanumeric characters as 'action'
+    [h:key]              // Match hexadecimal characters as 'key'
+    [:action]            // Match anything up to the next / or end of the URI as 'action'
+    [create|edit:action] // Match either 'create' or 'edit' as 'action'
+    [*]                  // Catch all (lazy)
+    [*:trailing]         // Catch all as 'trailing' (lazy)
+    [**:trailing]        // Catch all (possessive - will match the rest of the URI)
+    .[:format]?          // Match an optional parameter 'format' - a / or . before the block is also optional
+
+Some more complicated examples
+
+    /posts/[*:title][i:id]     // Matches "/posts/this-is-a-title-123"
+    /output.[xml|json:format]? // Matches "/output", "output.xml", "output.json"
+    /[:controller]?/[:action]? // Matches the typical /controller/action format
+
+**Note** - one route answers a request: the first one, in registration
+order, whose path and method match. Register the more specific route first
+(`/users/new` before `/users/[:name]`). A route can hand the request to the
+next matching route with `$router->skipThis()`.
+
+Middleware is different: it runs on every request it matches, before the
+route, wherever it is registered. Among middleware, the registration order
+holds. Use it for logic shared by many routes, such as user authentication or
+view layouts. A negated route (the `!` operator, described just below) is
+middleware too. Middleware never answers the request: a URI that only
+middleware matches, `*` or negated, answers 404 after it ran.
+To run code after the route, use `afterDispatch()`. As a basic example, the
+following code wraps the other routes with a header and a footer:
+
+```php
+$router->middleware(function ($request, $response, $service) { $service->render('header.phtml'); });
+$router->afterDispatch(function (Router $router) { $router->service()->render('footer.phtml'); });
+//other routes
+```
+
+`middleware($callback)` is the same as `respond(path: '*', callback: $callback)`.
+
+```php
+// A guard for every URI under /admin
+$router->with('/admin', function ($router) {
+    $router->middleware(function ($request, $response) { /* check the session */ });
+    $router->respond('GET', '/users', $callback);
+});
+```
+
+Routes automatically match the entire request URI. If you need to match
+only a part of the request URI or use a custom regular expression, use the `@` operator. If you need to
+negate a route, use the `!` operator
+
+```php
+// Match all requests that end with '.json' or '.csv'
+$router->respond(path: '@\.(json|csv)$', ...
+
+// Match all requests that _don't_ start with /admin
+$router->respond(path: '!@^/admin/', ...
+```
+
+A custom regex route (`@...`) is a plain route, so it answers only when it is
+the first route that matches; a negated route (`!...`) is middleware.
+
+`Router::match()`, `MatchResult` and `Router::routeSource()` are public for
+[matecat/jagua-psr-http](https://github.com/matecat/jagua-psr-http) only: they
+are marked `@internal` and are not part of the API for Jagua applications,
+which get the same information from `dispatch()` and `$request->paramsNamed()`.
+
+### Examples
 
 *Example 1* - Respond to all requests
 
@@ -232,128 +296,6 @@ $this->respond('GET', '/?', function ($request, $response) {
     // Show all projects
 });
 ```
-
-## Lazy services
-
-Services can be stored **lazily**, meaning that they are only instantiated on
-first use.
-
-``` php
-<?php
-$router->app()->register('lazyDb', function () {
-    $db = new stdClass();
-    $db->name = 'foo';
-    return $db;
-});
-
-$router->respond('GET', '/posts', function ($request, $response, $service, $app) {
-    // $db is initialised on first use
-    // all subsequent calls will use the same instance
-    return $app->lazyDb->name;
-});
-```
-
-## Validators
-
-To add a custom validator use `addValidator($method, $callback)`
-
-```php
-$service->addValidator('hex', function ($str) {
-    return preg_match('/^[0-9a-f]++$/i', $str);
-});
-```
-
-You can validate parameters using `is<$method>()` or `not<$method>()`, e.g.
-
-```php
-$service->validateParam('key')->isHex();
-```
-
-Or you can validate any string using the same flow..
-
-```php
-$service->validate($username)->isLen(4,16);
-```
-
-Validation methods are chainable, and a custom exception message can be specified for if/when validation fails
-
-```php
-$service->validateParam('key', 'The key was invalid')->isHex()->isLen(32);
-```
-
-## Routing
-
-**[** *match_type* **:** *param_name* **]**
-
-Some examples
-
-    *                    // Match all request URIs
-    [i]                  // Match an integer
-    [i:id]               // Match an integer as 'id'
-    [a:action]           // Match alphanumeric characters as 'action'
-    [h:key]              // Match hexadecimal characters as 'key'
-    [:action]            // Match anything up to the next / or end of the URI as 'action'
-    [create|edit:action] // Match either 'create' or 'edit' as 'action'
-    [*]                  // Catch all (lazy)
-    [*:trailing]         // Catch all as 'trailing' (lazy)
-    [**:trailing]        // Catch all (possessive - will match the rest of the URI)
-    .[:format]?          // Match an optional parameter 'format' - a / or . before the block is also optional
-
-Some more complicated examples
-
-    /posts/[*:title][i:id]     // Matches "/posts/this-is-a-title-123"
-    /output.[xml|json:format]? // Matches "/output", "output.xml", "output.json"
-    /[:controller]?/[:action]? // Matches the typical /controller/action format
-
-**Note** - one route answers a request: the first one, in registration
-order, whose path and method match. Register the more specific route first
-(`/users/new` before `/users/[:name]`). A route can hand the request to the
-next matching route with `$router->skipThis()`.
-
-Middleware is different: it runs on every request it matches, before the
-route, wherever it is registered. Among middleware, the registration order
-holds. Use it for logic shared by many routes, such as user authentication or
-view layouts. A negated route (the `!` operator, described just below) is
-middleware too. Middleware never answers the request: a URI that only
-middleware matches, `*` or negated, answers 404 after it ran.
-To run code after the route, use `afterDispatch()`. As a basic example, the
-following code wraps the other routes with a header and a footer:
-
-```php
-$router->middleware(function ($request, $response, $service) { $service->render('header.phtml'); });
-$router->afterDispatch(function (Router $router) { $router->service()->render('footer.phtml'); });
-//other routes
-```
-
-`middleware($callback)` is the same as `respond(path: '*', callback: $callback)`.
-
-```php
-// A guard for every URI under /admin
-$router->with('/admin', function ($router) {
-    $router->middleware(function ($request, $response) { /* check the session */ });
-    $router->respond('GET', '/users', $callback);
-});
-```
-
-Routes automatically match the entire request URI. If you need to match
-only a part of the request URI or use a custom regular expression, use the `@` operator. If you need to
-negate a route, use the `!` operator
-
-```php
-// Match all requests that end with '.json' or '.csv'
-$router->respond(path: '@\.(json|csv)$', ...
-
-// Match all requests that _don't_ start with /admin
-$router->respond(path: '!@^/admin/', ...
-```
-
-A custom regex route (`@...`) is a plain route, so it answers only when it is
-the first route that matches; a negated route (`!...`) is middleware.
-
-`Router::match()`, `MatchResult` and `Router::routeSource()` are public for
-[matecat/jagua-psr-http](https://github.com/matecat/jagua-psr-http) only: they
-are marked `@internal` and are not part of the API for Jagua applications,
-which get the same information from `dispatch()` and `$request->paramsNamed()`.
 
 ## Lazy callbacks
 
@@ -525,7 +467,7 @@ the file remembers it, and `useRouteCache()` returns `false` so that the route f
 replay). Make these calls before `useRouteCache()` to keep the skip.
 
 `routeCacheState()` says what the cache did for the request, as a `RouteCacheState` case: `Off` (no
-`useRouteCache()`), `Record`, `Warm` (route file skipped), `ReplayClosures` or `ReplaySetup`. Log it or
+`useRouteCache()`), `Record`, `Warm` (route file skipped), `CacheWithClosures` or `CacheWithSetup`. Log it or
 check it in a health check to see a replay you did not expect.
 
 ### Errors
@@ -575,6 +517,54 @@ cache. `dispatch()` and `getPathFor()` do not call it.
 - In worker mode (RoadRunner, Swoole, FrankenPHP) the `Router` is built once, and the cache brings
   nothing.
 
+## Lazy services
+
+Services can be stored **lazily**, meaning that they are only instantiated on
+first use.
+
+``` php
+<?php
+$router->app()->register('lazyDb', function () {
+    $db = new stdClass();
+    $db->name = 'foo';
+    return $db;
+});
+
+$router->respond('GET', '/posts', function ($request, $response, $service, $app) {
+    // $db is initialised on first use
+    // all subsequent calls will use the same instance
+    return $app->lazyDb->name;
+});
+```
+
+## Validators
+
+To add a custom validator use `addValidator($method, $callback)`
+
+```php
+$service->addValidator('hex', function ($str) {
+    return preg_match('/^[0-9a-f]++$/i', $str);
+});
+```
+
+You can validate parameters using `is<$method>()` or `not<$method>()`, e.g.
+
+```php
+$service->validateParam('key')->isHex();
+```
+
+Or you can validate any string using the same flow..
+
+```php
+$service->validate($username)->isLen(4,16);
+```
+
+Validation methods are chainable, and a custom exception message can be specified for if/when validation fails
+
+```php
+$service->validateParam('key', 'The key was invalid')->isHex()->isLen(32);
+```
+
 ## Views
 
 You can send properties to the view by assigning them
@@ -600,174 +590,64 @@ $this->sharedData()->get('myvar')       // Access stored service variables
 echo $this->request->query(array('page' => 2))   // The current URI with a modified query string
 ```
 
-## API
+## Performance
 
-Below is a list of the public methods in the common classes you will most likely use. For the full signatures and
-the exceptions they throw, see the docblocks in `src/Jagua/`.
+With its [route cache](#route-cache), Jagua builds the router and dispatches a PHP-FPM request in about 10 µs,
+even with 1,000 routes. Without the cache, the same request takes 805 µs. The route cache is a PHP file that
+holds the whole route table. OPcache keeps it in memory, so each request loads the routes and skips the route
+file.
 
-```php
-$router->
-    respond($method = null, $path = '*', $callback = null, $name = null)  // Add a route; returns nothing
-                                                    // $method: an HttpMethod case, an uppercase name, or a list of them
-                                                    // $callback: a callable, or a lazy callback: [SomeClass::class, 'method']
-                                                    // $name: the route name, for getPathFor()
-    setLazyCallbackFactory($factory)                // Build and call the lazy callbacks: $factory($class, $method, $args); null for the default
-    get($path = '*', $callback = null, $name = null) // Same as respond('GET', ...); also post, put, delete, head, options, patch
-    middleware($callback, $method = null)           // Add a callback that runs before the route, on every request it matches (respond($method, '*', $callback))
-    with($namespace, $routes)                       // Add the routes of a callable or of a file under a namespace
-    match($uri, $method)                            // Return the MatchResult of a request: middleware, routes, params; runs nothing
-    dispatch($request = null, $response = null, $send_response = true, $capture = Router::DISPATCH_NO_CAPTURE) // Run the matching routes
-    handle($request, $response = null)              // Run the matching routes and return the response; sends nothing,
-                                                    // unless a callback calls send() or file()
-    routes()                                        // Return the route collection, named routes keyed by name
-    getPathFor($route_name, $params = null, $flatten_regex = true) // Build the path of a named route
-    useRouteCache($file)                            // Load the route cache file; true: skip the route file (see Route cache)
-    routeCacheState()                               // What the route cache did: a RouteCacheState case
-    Router::clearRouteCache($file, $logger = null)  // Delete the route cache file; false when it is still there
-    setLogger($logger)                              // The PSR-3 logger for the route cache warnings and notices
-    request()                                       // Return the request
-    response()                                      // Return the response
-    service()                                       // Return the service provider
-    app()                                           // Return the app
-    onError($callback)                              // Handle an exception: callback($router, $message, $exception_class, $exception)
-    onHttpError($callback)                          // Handle an HTTP error: callback($code, $router, $http_exception)
-    afterDispatch($callback)                        // Run a callback after the dispatch: callback($router)
-    skipThis()                                      // Hand the request to the next matching route
-    skipRemaining()                                 // Run no more routes for this request
-    abort($code = null)                             // Stop the dispatch; with $code, answer with that HTTP error
+On PHP-FPM, this puts Jagua within 0.06 ms of FastRoute's cache, the fastest PHP-FPM router in
+[benchmark tests 3 to 7](BENCHMARKS.md#router-dispatch-performance-test-dynamic-routes), measured with
+[php-router-benchmark](https://github.com/follestad/php-router-benchmark).
 
-// Route callbacks receive, in order:
-//     $request, $response, $service, $app, $router
-// A Route passed to onHttpError() gets the same args, and no exception. On a 405 the Allow header is set.
-// dispatch() capture modes, for the route output (echo):
-//     Router::DISPATCH_NO_CAPTURE (default; no buffer: the output goes out before the headers),
-//     DISPATCH_CAPTURE_AND_RETURN, DISPATCH_CAPTURE_AND_REPLACE,
-//     DISPATCH_CAPTURE_AND_PREPEND (the output goes out after the headers), DISPATCH_CAPTURE_AND_APPEND
+Closures work as callbacks too. One closure route, middleware included, makes the cache run the route file on
+every request. A request with 1,000 routes then takes 347 µs, still about 2x faster than without the cache. For
+the full speed, give every route a `[Class::class, 'method']` or `'Class::method'` callback.
 
-$request->
-    Request::createFromGlobals()        // Build a request from $_GET, $_POST, $_COOKIE, $_SERVER and $_FILES
-    id($hash = true)                    // Get a unique ID for the request
-    paramsGet()                         // Return the GET parameter collection (read-only, like the six below)
-    paramsPost()                        // Return the POST parameter collection
-    paramsNamed()                       // Return the named parameter collection
-    withParamsNamed($params)            // Return a copy of the request whose named params are $params
-    cookies()                           // Return the cookies collection
-    server()                            // Return the server collection
-    headers()                           // Return the headers collection
-    files()                             // Return the files collection
-    attributes()                        // Return the mutable bag for values computed while handling the request
-    body()                              // Get the request body
-    params()                            // Return all parameters (cookies, GET, POST, named; the last one wins)
-    params($mask = null, $fill_with_nulls = true)   // Return the parameters in the mask array - extract() friendly
-    param($key, $default = null)        // Get a request parameter (named, post, get, cookie)
-    isSecure()                          // Was the request sent via HTTPS?
-    ip()                                // Get the request IP
-    userAgent()                         // Get the request user agent
-    uri()                               // Get the request URI
-    pathname()                          // Get the request pathname
-    httpMethod()                        // Get the request method
-    httpMethod($is)                     // Check the request method, i.e. httpMethod('post') => true (case-insensitive)
-    query($key, $value = null)          // Return the current URI with $key set to $value in its query string
-    query($arr)                         // Return the current URI with the entries of $arr set in its query string
-    <param>                             // Get a request parameter; assigning one throws ReadOnlyCollectionException
+## Documentation
 
-$response->
-    protocolVersion($protocol_version = null)       // Get the protocol version, or set it to the passed value
-    body($body = null)                              // Get the response body's content, or set it to the passed value
-    status()                                        // Get the response's status object
-    headers()                                       // Return the headers collection
-    cookies()                                       // Return the cookies collection
-    code($code = null)                              // Return the HTTP response code, or set it to the passed value
-    prepend($content)                               // Prepend a string to the response body
-    append($content)                                // Append a string to the response body
-    isLocked()                                      // Check if the response is locked
-    requireUnlocked()                               // Require that a response is unlocked
-    lock()                                          // Lock the response from further modification
-    unlock()                                        // Unlock the response
-    sendHeaders($cookies_also = true, $override = false)  // Send the HTTP response headers (and the cookies)
-    sendCookies($override = false)                  // Send the HTTP response cookies
-    sendBody()                                      // Send the response body's content
-    send($override = false)                         // Send the response and lock it
-    isSent()                                        // Check if the response has been sent
-    chunk($str = null)                              // Stream: the first call sends the headers and locks the response; each call sends the body and $str now
-    isChunked()                                     // Check if chunk() has started streaming
-    header($key, $value)                            // Set a response header
-    cookie($key, $value = null, $expiry = 0)        // Set a cookie ($expiry 0: session cookie; null: 30 days); also $path, $domain, $secure, $httponly, $samesite
-    cookie($key, '', time() - 3600)                 // Remove a cookie
-    noCache()                                       // Tell the browser not to cache the response
-    redirect($url, $code = 302)                     // Redirect to the specified URL and lock the response
-    dump($obj)                                      // Dump an object
-    file($path, $filename = null, $mimetype = null) // Send a file
-    json($object, $jsonp_prefix = null)             // Send an object as JSON or JSONP by providing padding prefix
+- [API reference](docs/api.md): the public methods of the classes you will most likely use.
+- [Flow diagrams](docs/flows.md): how a request finds and runs its routes, the route cache, and lazy callbacks.
+- [Routing architecture](docs/routing-architecture.md): the route index and the matcher.
+- Design notes: [route cache](docs/design/route-cache.md) and [lazy callbacks](docs/design/lazy-callbacks.md).
+- [Benchmarks](BENCHMARKS.md).
+- The original project's [wiki](https://github.com/klein/klein.php/wiki), written for klein 2.x: parts of it are
+  out of date.
 
-$service->
-    sharedData()                                    // Return the shared data collection
-    startSession()                                  // Start a session and return its ID
-    flash($msg, $type = 'info', $params = array())  // Set a flash message
-    flashInfo($msg, $params = array())              // Set an 'info' flash message
-    flashes($type = null)                           // Retrieve and clears all flashes of $type
-    markdown($str, $args = array())                 // Return a string formatted with markdown (the input is HTML-escaped)
-    escape($str, $flags = ENT_QUOTES)               // Escape a string
-    refresh()                                       // Redirect to the current URL
-    back()                                          // Redirect to the referer
-    layout($layout = null)                          // Get the view layout, or set it to the passed value
-    yieldView()                                     // Call inside the layout to render the view content
-    render($view, $data = array())                  // Render a view or partial (in the scope of $service)
-    partial($view, $data = array())                 // Render a partial without a layout (in the scope of $service)
-    addValidator($method, $callback)                // Add a custom validator method
-    validate($string, $err = null)                  // Validate a string (with a custom error message)
-    validateParam($param, $err = null)              // Validate a param
-    <property>                                      // Get / Set a shared data value
+### Related package
 
-$app->
-    register($name, $closure)                       // Register a lazy service: built on first use, then shared
-    <name>                                          // Get a registered service
-    <name>($arg1, ...)                              // Same, the first time builds it with the args (passed as one array)
+Jagua runs on its own or inside a PSR-15 middleware stack. PSR-15 is the PHP standard for request handlers and
+middleware. The [`matecat/jagua-psr-http`](https://github.com/matecat/jagua-psr-http) package turns Jagua into a
+PSR-15 request handler. It takes a PSR-7 request, returns a PSR-7 response, and builds it with any PSR-17
+factory. PSR-7 defines the request and response objects; PSR-17 defines the factories that create them. Its
+routes point at handler classes by name, so the route cache skips the route file. A route that wraps a closure
+loses that: the route file runs again on every request.
 
-$validator->
-    notNull()                           // The string must not be null or empty
-    isLen($length)                      // The string must be the exact length
-    isLen($min, $max)                   // The string must be between $min and $max length (inclusive)
-    isInt()                             // Check for a valid integer
-    isFloat()                           // Check for a valid float/decimal
-    isEmail()                           // Check for a valid email
-    isUrl()                             // Check for a valid URL
-    isIp()                              // Check for a valid IP
-    isRemoteIp()                        // Check for a valid public IP (no private or reserved range)
-    isAlpha()                           // Check for a-z (case insensitive)
-    isAlnum()                           // Check for alphanumeric characters
-    contains($needle)                   // Check if the string contains $needle
-    isChars($chars)                     // Validate against a character list
-    isRegex($pattern)                   // Validate against a regular expression, delimiters and modifiers included: isRegex('/^a/i')
-    notRegex($pattern)                  // The string must not match the regular expression
-    is<Validator>()                     // Validate against a custom validator
-    not<Validator>()                    // The validator can't match
-    <Validator>()                       // Alias for is<Validator>()
-```
+## Upgrading
 
-## Unit Testing
-
-Unit tests are a crucial part of developing a routing engine such as Jagua.
-Added features or bug-fixes can have adverse effects that are hard to find
-without a lot of testing, hence the importance of unit testing.
-
-This project uses [PHPUnit](https://github.com/sebastianbergmann/phpunit/) as
-its unit testing framework.
-
-The tests all live in `/tests` and each test extends an abstract class
-`AbstractJaguaTestCase`
-
-To test the project, simply run `php composer.phar install` to download
-a common version of PHPUnit with composer and run the tests from the main
-directory with `./vendor/bin/phpunit`
+- 4.0 has breaking changes. [UPGRADING.md](UPGRADING.md) lists each one, with the change to make.
+- [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
 ## Contributing
 
-See the [contributing guide](CONTRIBUTING.md) for more info
+See the [contributing guide](CONTRIBUTING.md).
 
-## More information
+### Unit testing
 
-See the original project's [wiki](https://github.com/klein/klein.php/wiki) for more information (written for klein 2.x)
+The tests use [PHPUnit](https://github.com/sebastianbergmann/phpunit/) and live in `tests/`. Each test extends
+the abstract class `AbstractJaguaTestCase`. Run them, and the static analysis, from the main directory:
+
+```bash
+composer install
+vendor/bin/phpunit
+vendor/bin/phpstan analyse
+```
+
+## Security
+
+Do not report a security problem in a public issue. Email the maintainer,
+[Domenico Lupinetti](mailto:ostico@gmail.com), instead.
 
 ## Maintainer
 
