@@ -1,9 +1,137 @@
 # Jagua Upgrade Guide
 
-## 4.0.1 to 4.0.2
+## 4.0.2 to 4.0.3
 
-4.0.1 was withdrawn: 4.0.2 is the first stable 4.x release. This section also applies when you come from 3.x or from
-a 4.0.0 alpha.
+4.0.1 and 4.0.2 were withdrawn: 4.0.3 is the first stable 4.x release. This whole section also applies when you come
+from 3.x, from a 4.0.0 alpha or from 4.0.1. From 4.0.2, the last two parts are already done.
+
+### `json()` prepares the response and does not send it
+
+`dispatch()` sends the response after the routes. Two cases fail without an error. Search for them first.
+
+**1. `exit` or `die` after `json()`.** The script stops before `dispatch()` sends anything, and the client gets an
+empty 200.
+
+```php
+// Before
+$response->code(404)->json(['error' => 'Not found']);
+exit;
+
+// 4.0.3
+$response->code(404)->json(['error' => 'Not found'])->send();
+exit;
+```
+
+**2. Middleware that refuses a request with `json()` and returns.** The matching route still runs, as before, but its
+answer now replaces the refusal: the client gets the protected data, with the 401 code. Before, the refusal was already
+sent. Throw an exception, so that the route does not run:
+
+```php
+// Before
+$router->respond(callback: function ($request, $response) {
+    if (!isLoggedIn($request)) {
+        $response->code(401)->json(['error' => 'Log in first']);
+    }
+});
+
+// 4.0.3: an onHttpError() handler writes the JSON
+$router->respond(callback: function ($request, $response) {
+    if (!isLoggedIn($request)) {
+        throw HttpException::createFromCode(401);
+    }
+});
+```
+
+Then check these cases:
+
+- `json()` followed by `skipRemaining()` or `abort()`: the code can become a 404, as after `body()`. In a route, use
+  `return`. In middleware, throw.
+- Code that calls `json()` outside `dispatch()`, on the response `handle()` returns, or in a `dispatch()` called with
+  `send_response: false`, calls `send()` after it.
+- An `onError()` handler that calls `json()` and does not return `true` sends nothing: the exception leaves.
+- `isSent()` and `isLocked()` are `false` after `json()`. A check such as `if (!$response->isLocked())` no longer
+  tells that something answered already: throw an exception there, or call `send()` or `lock()` after `json()`.
+- A second `json()` replaces the first, and the status code stays. With several `onHttpError()` handlers that call
+  `json()`, the one added first answers, because it runs last.
+- A string a route returns after `json()` is added to the JSON.
+- The capture modes treat the JSON as any other body. `DISPATCH_CAPTURE_AND_REPLACE` replaces it with the output, even
+  an empty one; `DISPATCH_CAPTURE_AND_APPEND` puts the output after it; `DISPATCH_CAPTURE_AND_RETURN` returns the
+  output without it. By default, what a route writes with `echo` goes out before it.
+- Under PHP-FPM the client now waits for the code that runs after `json()`. Call `send()` after `json()` to answer
+  before that work.
+
+### Exceptions leave without the `UnhandledException` wrapper
+
+An exception that no `onError()` handler handled leaves `dispatch()` or `handle()` with its own type and code. The
+class `UnhandledException` is removed.
+
+```php
+// Before
+try {
+    $router->dispatch();
+} catch (UnhandledException $e) {
+    report($e->getPrevious());
+}
+
+// 4.0.3
+try {
+    $router->dispatch();
+} catch (Throwable $e) {
+    report($e);
+}
+```
+
+PHP does not check the class name in a `catch`: a `catch (UnhandledException $e)` left in the code catches nothing.
+
+With a router that runs inside a route of another router, the exceptions of the inner one reach the outer one with
+their type: an HTTP exception goes to the outer `onHttpError()` handlers, and a `skipThis()` or `skipRemaining()` called
+in an inner `onHttpError()` handler or `afterDispatch()` callback acts on the outer routes.
+
+### `onError()` takes a callable only
+
+A string that is not callable throws `TypeError` at registration. Define a function before you give its name to
+`onError()`. For a redirect, use a closure:
+
+```php
+// Before
+$router->onError('/error-page');
+
+// 4.0.3
+$router->onError(function ($router, $message) {
+    $router->service()->flash($message);
+    $router->response()->redirect('/error-page');
+
+    return true;
+});
+```
+
+### An `onError()` handler returns `true` when it handled the exception
+
+With any other value, or none, the exception leaves `dispatch()` or `handle()` after the handler: a handler that only
+logs no longer hides it.
+
+```php
+// Before
+$router->onError(function ($router, $message) {
+    $router->response()->code(503)->json(['error' => $message]);
+});
+
+// 4.0.3
+$router->onError(function ($router, $message) {
+    $router->response()->code(503)->json(['error' => $message]);
+
+    return true;
+});
+```
+
+- Add `return true;` to each handler that answers the request, also after `back()` or `redirect()`. 4.0.1 and older
+  ignore the returned value, so you can do it before the update.
+- To let another exception leave, throw it from the handler, as before.
+- The after dispatch callbacks run after the handler only when the exception is handled.
+- The response code is 500 when the handler starts, unless the response is locked. A handler that sets no code now
+  sends a 500, not a 200. To send another code, set it in the handler.
+
+### Route methods take a class name
 
 `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()` take a string that is not
 callable and has no `::`, such as a class name.
@@ -12,10 +140,10 @@ callable and has no `::`, such as a class name.
   stops with a fatal error when it loads the class:
 
   ```php
-  // 4.0.1
+  // Before
   public function get(string $path = '*', callable|array|null $callback = null, ?string $name = null): void
 
-  // 4.0.2
+  // 4.0.3
   public function get(string $path = '*', callable|array|string|null $callback = null, ?string $name = null): void
   ```
 
@@ -23,34 +151,6 @@ callable and has no `::`, such as a class name.
 - A `'Class::method'` string that is not callable throws `InvalidCallableException` at registration, not `TypeError`:
   change a `catch (TypeError)` around these calls.
 - A function name in the route cache whose function no longer exists fails when the route runs, not in `match()`.
-
-An `onError()` handler returns `true` when it handled the exception. With any other value, or none, the exception
-leaves `dispatch()` or `handle()` after the handler: a handler that only logs no longer hides it.
-
-```php
-// 4.0.1
-$router->onError(function ($router, $message) {
-    $router->response()->code(503)->json(['error' => $message]);
-});
-
-// 4.0.2
-$router->onError(function ($router, $message) {
-    $router->response()->code(503)->json(['error' => $message]);
-
-    return true;
-});
-```
-
-- Add `return true;` to each handler that answers the request, also after `back()` or `redirect()`. 4.0.1 ignores the
-  returned value, so you can do it before the update.
-- What leaves is an `UnhandledException`, with the original exception as `getPrevious()`; a
-  `RoutePathCompilationException` leaves as it is. To let the original type leave, throw it from the handler, as before.
-- `json()` and `send()` send the response at once. Without `return true` the client still gets that answer, then the
-  exception leaves and the output of your exception handler can follow it. With a `DISPATCH_CAPTURE_*` mode other than
-  the default, the body can be dropped with the output buffer.
-- The after dispatch callbacks run after the handler only when the exception is handled.
-- The response code is 500 when the handler starts, unless the response is locked. A handler that sets no code now
-  sends a 500, not a 200. To send another code, set it in the handler.
 
 ## 4.0.0-alpha2 to 4.0.0
 

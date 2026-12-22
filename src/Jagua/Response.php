@@ -145,7 +145,10 @@ class Response extends AbstractResponse
     }
 
     /**
-     * Sends an object as JSON or jsonp by providing the padding prefix
+     * Sets an object as the JSON body, or as JSONP with a padding prefix
+     *
+     * It does not send the response: dispatch() sends it after the routes. Call send() after it to answer at
+     * once, or when no dispatch() runs.
      *
      * It should be noted that this method disables caching
      * of the response by default, as JSON responses are usually
@@ -158,7 +161,6 @@ class Response extends AbstractResponse
      * @param mixed $object The data to encode as JSON
      * @param string|null $jsonp_prefix The name of the JSON-P function prefix
      * @return static
-     * @throws ResponseAlreadySentException If the response has already been sent
      * @throws LockedResponseException If the response is locked
      * @throws InvalidArgumentException If the JSON-P prefix is not a JavaScript identifier path
      */
@@ -187,8 +189,6 @@ class Response extends AbstractResponse
             $this->header('Content-Type', 'application/json');
             $this->body($json);
         }
-
-        $this->send();
 
         return $this;
     }

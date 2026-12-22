@@ -107,7 +107,7 @@ $response->
     redirect($url, $code = 302)                     // Redirect to the specified URL and lock the response
     dump($obj)                                      // Dump an object
     file($path, $filename = null, $mimetype = null) // Send a file
-    json($object, $jsonp_prefix = null)             // Send an object as JSON or JSONP by providing padding prefix
+    json($object, $jsonp_prefix = null)             // Set the body to JSON, or JSONP with a prefix; dispatch() sends it
 
 $service->
     sharedData()                                    // Return the shared data collection

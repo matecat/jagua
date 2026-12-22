@@ -13,7 +13,6 @@ namespace Matecat\Jagua\Tests;
 
 use Matecat\Jagua\AbstractResponse;
 use Matecat\Jagua\Exceptions\HttpExceptionInterface;
-use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
 use Matecat\Jagua\Router;
@@ -215,7 +214,7 @@ final class HandleTest extends AbstractJaguaTestCase
         try {
             $this->router->handle(MockRequestFactory::create('/page'));
             $this->fail('handle() should rethrow the exception of the route');
-        } catch (UnhandledException $e) {
+        } catch (RuntimeException $e) {
             $this->assertSame('route failed', $e->getMessage());
         }
 

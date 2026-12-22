@@ -20,7 +20,6 @@ use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
 use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
 use Matecat\Jagua\Exceptions\HttpExceptionInterface;
-use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
@@ -383,59 +382,6 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
     }
 
-    /**
-     * A function defined after onError() is still an error callback: onError() cannot tell it from a
-     * redirect target, so error() decides when the error happens
-     *
-     * @throws InvalidArgumentException
-     * @throws InvalidCallableException
-     */
-    public function testAnErrorCallbackDefinedAfterOnErrorRuns(): void
-    {
-        $this->assertFalse(function_exists('jagua_late_error_handler'));
-        $this->router->onError('jagua_late_error_handler');
-        require_once __DIR__ . '/../../../fixtures/late-error-handler.php';
-
-        $this->router->respond(
-            callback: function (): void {
-                throw new Exception('testing');
-            }
-        );
-
-        $this->assertSame('late:testing', $this->dispatchAndReturnOutput());
-        $this->assertEmpty($this->router->service()->flashes());
-    }
-
-    /**
-     * @throws Throwable
-     */
-    public function testANonPublicErrorCallbackDefinedAfterOnErrorThrows(): void
-    {
-        $this->assertFalse(class_exists('JaguaLateProtectedErrorRouter', false));
-        $this->router->onError('JaguaLateProtectedErrorRouter::handler');
-        require_once __DIR__ . '/../../../fixtures/late-protected-error-handler.php';
-
-        $this->router->respond(
-            callback: function (): void {
-                throw new Exception('testing');
-            }
-        );
-
-        try {
-            $this->dispatchAndReturnOutput();
-            $this->fail('dispatch() should throw');
-        } catch (InvalidCallableException $e) {
-            $this->assertSame(
-                'Expected a callable. Got an uncallable error callback JaguaLateProtectedErrorRouter::handler'
-                . ' (method not public)',
-                $e->getMessage()
-            );
-        }
-        // Not a redirect target: no flash, no redirect
-        $this->assertEmpty($this->router->service()->flashes());
-        $this->assertNull($this->router->response()->headers()->get('Location'));
-    }
-
     public function out(mixed $a, mixed $b, mixed $c, mixed $d): void
     {
         echo $b;
@@ -446,25 +392,8 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testOnErrorWithBadCallables(): void
     {
-        $this->router->onError('this_function_doesnt_exist');
-
-        $this->router->respond(
-            callback: function ($request, $response, $service) {
-                throw new Exception('testing');
-            }
-        );
-
-        $this->assertEmpty($this->router->service()->flashes());
-
-        $this->assertSame(
-            '',
-            $this->dispatchAndReturnOutput()
-        );
-
-        $this->assertNotEmpty($this->router->service()->flashes());
-
-        // Clean up
-        session_destroy();
+        $this->expectException(TypeError::class);
+        $this->router->onError('this_function_doesnt_exist'); // @phpstan-ignore argument.type
     }
 
     /**
@@ -578,12 +507,8 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testOnHttpErrorWithBadCallables(): void
     {
-        $this->router->onError('this_function_doesnt_exist');
-
-        $this->assertSame(
-            '',
-            $this->dispatchAndReturnOutput()
-        );
+        $this->expectException(TypeError::class);
+        $this->router->onHttpError('this_function_doesnt_exist'); // @phpstan-ignore argument.type
     }
 
     /**
@@ -664,7 +589,8 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testAfterDispatchWithCallableThatThrowsException(): void
     {
-        $this->expectException(UnhandledException::class);
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('testing');
         $this->router->afterDispatch(
             function ($router) {
                 throw new Exception('testing');
@@ -721,7 +647,8 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testErrorsWithNoCallbacks(): void
     {
-        $this->expectException(UnhandledException::class);
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('testing');
         $this->router->respond(
             callback: function ($request, $response, $service) {
                 throw new Exception('testing');
@@ -827,8 +754,8 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         try {
             $this->router->$method(MockRequestFactory::create('/'));
             $this->fail($method . '() did not throw');
-        } catch (UnhandledException $e) {
-            $this->assertSame($error, $e->getPrevious());
+        } catch (RuntimeException $e) {
+            $this->assertSame($error, $e);
         }
 
         $this->assertSame([$error], $seen);
@@ -858,30 +785,52 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $this->assertSame(500, $this->router->handle(MockRequestFactory::create('/'))->code());
 
         $handled = false;
-        $this->expectException(UnhandledException::class);
+        $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('after failed');
         $this->router->handle(MockRequestFactory::create('/'));
     }
 
     /**
-     * json() sends the response at once: the client has the answer when the exception leaves
+     * json() only prepares the response: a handler that does not return true sends nothing
      *
      * @throws Throwable
      */
-    public function testAnAnswerSentByAHandlerThatDoesNotReturnTrueStaysSent(): void
+    public function testAnAnswerPreparedByAHandlerThatDoesNotReturnTrueIsNotSent(): void
     {
         $this->router->onError(function (Router $router, string $message): void {
             $router->response()->code(503)->json(['error' => $message]);
         });
         $this->router->respond(callback: fn() => throw new RuntimeException('failed'));
 
-        $this->expectOutputString('{"error":"failed"}');
+        $this->expectOutputString('');
         try {
             $this->router->dispatch(MockRequestFactory::create('/'));
             $this->fail('dispatch() did not throw');
-        } catch (UnhandledException $e) {
+        } catch (RuntimeException $e) {
             $this->assertSame('failed', $e->getMessage());
         }
+
+        $this->assertSame(500, $this->router->response()->code());
+        $this->assertFalse($this->router->response()->isSent());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAnErrorAfterJsonIsAnsweredByTheHandlerAlone(): void
+    {
+        $this->router->onError(function (Router $router, string $message): bool {
+            $router->response()->code(503)->json(['error' => $message]);
+
+            return true;
+        });
+        $this->router->respond(callback: function (Request $request, Response $response): void {
+            $response->json(['ok' => 1]);
+            throw new RuntimeException('late');
+        });
+
+        $this->expectOutputString('{"error":"late"}');
+        $this->router->dispatch(MockRequestFactory::create('/'));
 
         $this->assertSame(503, $this->router->response()->code());
         $this->assertTrue($this->router->response()->isSent());
@@ -955,12 +904,12 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
-     * With no onError() handler, the exception of an onHttpError() handler leaves dispatch() as an
-     * UnhandledException, with a 500 code and the dispatch buffers closed, as the exception of a route does.
+     * With no onError() handler, the exception of an onHttpError() handler leaves dispatch() as
+     * it is, with a 500 code and the dispatch buffers closed, as the exception of a route does.
      *
      * @throws Throwable
      */
-    public function testAnHttpErrorHandlerThatThrowsWithNoErrorHandlerIsUnhandled(): void
+    public function testAnHttpErrorHandlerThatThrowsWithNoErrorHandlerLeavesDispatch(): void
     {
         $this->router->onHttpError(function (int $code): void {
             echo 'dropped';
@@ -972,11 +921,8 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         try {
             $this->router->dispatch(MockRequestFactory::create('/missing'), null, false);
             $this->fail('dispatch() did not throw');
-        } catch (UnhandledException $e) {
+        } catch (RuntimeException $e) {
             $this->assertSame('handler failed on 404', $e->getMessage());
-            $this->assertInstanceOf(RuntimeException::class, $e->getPrevious());
-            // The wrapper keeps the code of the exception it wraps: 500 is the response code only
-            $this->assertSame(0, $e->getCode());
         }
 
         $this->assertSame(500, $this->router->response()->code());
@@ -1464,14 +1410,13 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             throw new RuntimeException('failed');
         });
 
-        $thrown = null;
         try {
             $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
-        } catch (UnhandledException $exception) {
-            $thrown = $exception;
+            $this->fail('dispatch() did not throw');
+        } catch (RuntimeException $e) {
+            $this->assertSame('failed', $e->getMessage());
         }
 
-        $this->assertInstanceOf(UnhandledException::class, $thrown);
         $this->assertTrue((new Response())->isStreamingAllowed());
     }
 

@@ -660,7 +660,7 @@ loses that: the route file runs again on every request.
 ### Versioning
 
 Jagua follows [Semantic Versioning](https://semver.org). A major release (5.0.0) can break your code, a minor
-release (4.1.0) adds features, and a patch release (4.0.3) fixes bugs. With `"matecat/jagua": "^4.0"` in
+release (4.1.0) adds features, and a patch release (4.0.4) fixes bugs. With `"matecat/jagua": "^4.0"` in
 `composer.json`, Composer installs every 4.x release and never 5.0.
 
 A release can raise the minimum PHP version when the code needs a newer PHP feature. If the change breaks code

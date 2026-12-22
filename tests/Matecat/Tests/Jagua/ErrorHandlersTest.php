@@ -11,28 +11,27 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua\Tests;
 
+use InvalidArgumentException;
 use Matecat\Jagua\Dispatch\ErrorHandlers;
 use Matecat\Jagua\Exceptions\HttpException;
 use Matecat\Jagua\Exceptions\HttpExceptionInterface;
 use Matecat\Jagua\Exceptions\RouteCacheException;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
-use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\Response;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\Route;
-use Matecat\Jagua\ServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use stdClass;
 use Throwable;
+use TypeError;
 
 final class ErrorHandlersTest extends TestCase
 {
     private ErrorHandlers $handlers;
     private Router $router;
     private Response $response;
-    private ServiceProvider $service;
 
     /**
      * @throws Throwable
@@ -40,19 +39,8 @@ final class ErrorHandlersTest extends TestCase
     protected function setUp(): void
     {
         $this->handlers = new ErrorHandlers();
-        $this->service = new ServiceProvider();
-        $this->router = new Router($this->service);
+        $this->router = new Router();
         $this->response = new Response();
-    }
-
-    /**
-     * Ends the session that a redirect test opens to flash its message
-     */
-    protected function tearDown(): void
-    {
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_destroy();
-        }
     }
 
     /**
@@ -68,60 +56,47 @@ final class ErrorHandlersTest extends TestCase
     /**
      * @throws Throwable
      */
-    private function assertLeavesAsUnhandled(RuntimeException $error): void
+    private function assertLeavesAsItIs(Throwable $error): void
     {
         try {
             $this->raise($error);
             $this->fail('error() should throw');
-        } catch (UnhandledException $e) {
-            $this->assertSame($error->getMessage(), $e->getMessage());
-            $this->assertSame($error->getCode(), $e->getCode());
-            $this->assertSame($error, $e->getPrevious());
+        } catch (Throwable $e) {
+            $this->assertSame($error, $e);
         }
     }
 
     /**
      * @throws Throwable
      */
-    public function testAnErrorWithNoHandlerThrowsUnhandledExceptionAndMarksTheResponseAs500(): void
+    #[DataProvider('errors')]
+    public function testAnErrorWithNoHandlerLeavesAsItIsAndMarksTheResponseAs500(Throwable $error): void
     {
-        $this->assertLeavesAsUnhandled(new RuntimeException('failed', 7));
+        $this->assertLeavesAsItIs($error);
 
         $this->assertSame(500, $this->response->code());
     }
 
     /**
-     * The code can be a string: a PDOException has the SQLSTATE, such as '42S02'. PDO may not be installed,
-     * so the test uses its own exception.
+     * The code of an exception can be a string: a PDOException has the SQLSTATE, such as '42S02'. PDO may not
+     * be installed, so the test uses its own exception.
      *
-     * @throws Throwable
+     * @return array<string, array{Throwable}>
+     * @throws InvalidArgumentException
      */
-    public function testAnErrorWithACodeThatIsNotAnIntegerLeavesWithTheCode0(): void
+    public static function errors(): array
     {
-        $error = new class ('no such table') extends RuntimeException {
-            /** @var int|string */
-            protected $code = '42S02';
-        };
-
-        try {
-            $this->raise($error);
-            $this->fail('error() should throw');
-        } catch (UnhandledException $e) {
-            $this->assertSame('no such table', $e->getMessage());
-            $this->assertSame(0, $e->getCode());
-            $this->assertSame($error, $e->getPrevious());
-        }
-    }
-
-    /**
-     * @throws Throwable
-     */
-    public function testARoutePathCompilationErrorWithNoHandlerLeavesAsItIs(): void
-    {
-        $error = RoutePathCompilationException::createFromRoute(new Route(fn() => null, '/a'));
-
-        $this->expectExceptionObject($error);
-        $this->raise($error);
+        return [
+            'an exception' => [new RuntimeException('failed', 7)],
+            'a PHP error' => [new TypeError('failed')],
+            'a string code' => [new class ('no such table') extends RuntimeException {
+                /** @var int|string */
+                protected $code = '42S02';
+            }],
+            'a route path error' => [
+                RoutePathCompilationException::createFromRoute(new Route(fn() => null, '/a')),
+            ],
+        ];
     }
 
     /**
@@ -179,7 +154,7 @@ final class ErrorHandlersTest extends TestCase
 
             return $result;
         });
-        $this->assertLeavesAsUnhandled(new RuntimeException('failed', 7));
+        $this->assertLeavesAsItIs(new RuntimeException('failed', 7));
 
         $this->assertSame(500, $this->response->code());
         $this->assertFalse($this->response->isLocked());
@@ -223,18 +198,6 @@ final class ErrorHandlersTest extends TestCase
     /**
      * @throws Throwable
      */
-    public function testARoutePathCompilationErrorThatIsNotHandledLeavesAsItIs(): void
-    {
-        $this->handlers->onError(fn() => null);
-        $error = RoutePathCompilationException::createFromRoute(new Route(fn() => null, '/a'));
-
-        $this->expectExceptionObject($error);
-        $this->raise($error);
-    }
-
-    /**
-     * @throws Throwable
-     */
     public function testALockedResponseKeepsItsCode(): void
     {
         $locked = (new Response('', 403))->lock();
@@ -247,42 +210,10 @@ final class ErrorHandlersTest extends TestCase
         try {
             $this->raise(response: $locked);
             $this->fail('error() should throw');
-        } catch (UnhandledException $e) {
+        } catch (RuntimeException $e) {
             $this->assertSame('failed', $e->getMessage());
         }
         $this->assertSame(403, $locked->code());
-    }
-
-    /**
-     * @throws Throwable
-     */
-    public function testAStringThatIsNotCallableRedirectsThere(): void
-    {
-        $this->handlers->onError('/error-page');
-
-        $this->raise();
-
-        $this->assertSame(302, $this->response->code());
-        $this->assertSame('/error-page', $this->response->headers()->get('Location'));
-        $this->assertTrue($this->response->isLocked());
-        $this->assertSame(['info' => ['failed']], $this->service->flashes());
-    }
-
-    /**
-     * @throws Throwable
-     */
-    public function testAStringThatBecameCallableIsCalledAsAFunction(): void
-    {
-        $function = 'jagua_error_handlers_test_late_function';
-        $this->handlers->onError($function);
-        if (!function_exists($function)) {
-            eval('function ' . $function . '(): bool { return $GLOBALS["jagua_late_called"] = true; }');
-        }
-
-        $this->raise();
-
-        $this->assertTrue($GLOBALS['jagua_late_called']);
-        $this->assertSame(500, $this->response->code());
     }
 
     /**
