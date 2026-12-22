@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua;
 
+use InvalidArgumentException;
 use Matecat\Jagua\Routes\Route;
 
 /**
@@ -98,7 +99,6 @@ abstract class AbstractRouteFactory
      * @param callable $callback Callable callback method to execute on route match
      * @param string $path Route URI path to match
      * @param string|array<string>|null $method HTTP Method to match
-     * @param boolean $count_match Whether to count the route as a match when counting total matches
      * @param string|null $name The name of the route
      *
      * @return Route
@@ -107,7 +107,26 @@ abstract class AbstractRouteFactory
         callable $callback,
         string $path = '',
         string|array|null $method = null,
-        bool $count_match = true,
         ?string $name = null
     ): Route;
+
+    /**
+     * Builds a route in the namespace of this factory. A build() that changes the path or the name calls it
+     * with the changed values, so it does not have to pass the namespace to the Route constructor itself.
+     *
+     * @param callable $callback The callback to run when the route matches
+     * @param string|null $path The path to match
+     * @param string|array<string>|null $method The HTTP method or methods to match
+     * @param string|null $name The name of the route
+     *
+     * @throws InvalidArgumentException If the HTTP method is not valid, the path is "!*", or the name is empty
+     */
+    protected function newRoute(
+        callable $callback,
+        ?string $path,
+        string|array|null $method,
+        ?string $name
+    ): Route {
+        return new Route($callback, $path, $method, $this->namespace, $name);
+    }
 }

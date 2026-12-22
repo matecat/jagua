@@ -16,7 +16,6 @@ use Closure;
 use Exception;
 use InvalidArgumentException;
 use Matecat\Jagua\App;
-use Matecat\Jagua\DataCollection\DataCollection;
 use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
 use Matecat\Jagua\Exceptions\DuplicateRouteNameException;
@@ -34,8 +33,14 @@ use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use Throwable;
 use TypeError;
 use Matecat\Jagua\Exceptions\LockedResponseException;
+use ReflectionClass;
+use ReflectionException;
+use ReflectionMethod;
+use ReflectionProperty;
 use RuntimeException;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
+use Matecat\Jagua\Exceptions\InvalidRouteOrdinalException;
+use Matecat\Jagua\Tests\Mocks\UserController;
 
 /**
  * RouterTest
@@ -117,16 +122,15 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
-     * @throws DuplicateRouteNameException
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testRespond(): void
     {
-        $route = $this->router->respond(callback: $this->getTestCallable());
+        $this->router->respond(callback: $this->getTestCallable());
+        $route = $this->lastRoute();
 
         $object_id = spl_object_hash($route);
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertTrue($this->router->routes()->exists($object_id));
         $this->assertSame($route, $this->router->routes()->get($object_id));
     }
@@ -141,23 +145,26 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     {
         $routes = new RouteCollection();
         $router = new Router(routes: $routes);
-        $route = $router->respond('GET', '/users', $this->getTestCallable());
+        $router->respond('GET', '/users', $this->getTestCallable());
 
-        $this->assertSame([], $routes->all());
-        $this->assertSame([spl_object_hash($route) => $route], $router->routes()->all());
+        $this->assertCount(0, $routes);
+        $router->routes();
+        $paths = array_map(fn(Route $route) => $route->originalPath, array_values($routes->all()));
+        $this->assertSame(['/users'], $paths);
     }
 
     /**
      * A route registered after routes() was called is keyed like the others at the next call.
      *
-     * @throws DuplicateRouteNameException
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testRouteRegisteredAfterRoutesIsKeyedByItsHash(): void
     {
-        $first = $this->router->respond('GET', '/a', $this->getTestCallable());
-        $this->router->routes();
-        $second = $this->router->respond('GET', '/b', $this->getTestCallable());
+        $this->router->respond('GET', '/a', $this->getTestCallable());
+        // lastRoute() calls routes(): /b is registered after it
+        $first = $this->lastRoute();
+        $this->router->respond('GET', '/b', $this->getTestCallable());
+        $second = $this->lastRoute();
 
         $this->assertSame(
             [spl_object_hash($first) => $first, spl_object_hash($second) => $second],
@@ -168,8 +175,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     /**
      * Injected routes, routes added through routes() and respond() routes keep the order they came in.
      *
-     * @throws DuplicateRouteNameException
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testRoutesKeepsTheRegistrationOrder(): void
     {
@@ -178,38 +184,50 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $routes->addRoute($injected);
         $router = new Router(routes: $routes);
 
-        $a = $router->respond('GET', '/a', $this->getTestCallable());
+        $router->respond('GET', '/a', $this->getTestCallable());
+        $a = $this->lastRoute($router);
         $added = new Route($this->getTestCallable(), '/added');
         $router->routes()->addRoute($added);
-        $b = $router->respond('GET', '/b', $this->getTestCallable());
+        $router->respond('GET', '/b', $this->getTestCallable());
+        $b = $this->lastRoute($router);
 
         $this->assertSame([$injected, $a, $added, $b], array_values($router->routes()->all()));
     }
 
     /**
-     * Routes named as they are registered between routes() calls are keyed by name, and a later rename is keyed too.
+     * Routes named as they are registered between routes() calls are keyed by name.
      *
-     * @throws DuplicateRouteNameException
-     * @throws InvalidArgumentException
-     * @throws RuntimeException
+     * @throws Throwable
      */
     public function testRoutesNamedBetweenRoutesCallsAreKeyedByName(): void
     {
-        $a = $this->router->respond('GET', '/a/[i:id]', $this->getTestCallable())->setName('a');
-        $this->router->routes();
-        $b = $this->router->respond('GET', '/b/[i:id]', $this->getTestCallable())->setName('b');
+        $this->router->respond('GET', '/a/[i:id]', $this->getTestCallable(), name: 'a');
+        // lastRoute() calls routes(): /b is registered after it
+        $a = $this->lastRoute();
+        $this->router->respond('GET', '/b/[i:id]', $this->getTestCallable(), name: 'b');
+        $b = $this->lastRoute();
 
         $this->assertSame(['a' => $a, 'b' => $b], $this->router->routes()->all());
+        $this->assertSame('/a/7', $this->router->getPathFor('a', ['id' => '7']));
+    }
 
-        $a->setName('renamed');
+    /**
+     * A named route registered after routes() built the name keys is found by its name.
+     *
+     * @throws Throwable
+     */
+    public function testRouteNamedAtRegistrationAfterTheNameKeysWereBuiltIsFound(): void
+    {
+        $this->router->respond('GET', '/a', $this->getTestCallable(), name: 'a');
+        $this->router->routes();
+        $this->router->respond('GET', '/users/[i:id]', $this->getTestCallable(), name: 'profile');
 
-        $this->assertSame(['renamed' => $a, 'b' => $b], $this->router->routes()->all());
-        $this->assertSame('/a/7', $this->router->getPathFor('renamed', ['id' => '7']));
+        $this->assertSame('/users/7', $this->router->getPathFor('profile', ['id' => '7']));
     }
 
     /**
      * A name registered again between routes() calls is reported by the next routes() call, and by
-     * every later one until the name is changed.
+     * every later one.
      *
      * @throws DuplicateRouteNameException
      * @throws InvalidArgumentException
@@ -217,9 +235,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testRoutesReportsANameRegisteredAgainBetweenRoutesCalls(): void
     {
-        $this->router->respond('GET', '/a', $this->getTestCallable())->setName('a');
+        $this->router->respond('GET', '/a', $this->getTestCallable(), name: 'a');
         $this->router->routes();
-        $this->router->respond('GET', '/other', $this->getTestCallable())->setName('a');
+        $this->router->respond('GET', '/other', $this->getTestCallable(), name: 'a');
 
         try {
             $this->router->routes();
@@ -234,13 +252,12 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     /**
      * getPathFor() finds a route by its name only: the object hash that keys an unnamed route is no name.
      *
-     * @throws DuplicateRouteNameException
-     * @throws InvalidArgumentException
-     * @throws RuntimeException
+     * @throws Throwable
      */
     public function testGetPathForRefusesTheObjectHashOfAnUnnamedRoute(): void
     {
-        $route = $this->router->respond('GET', '/unnamed', $this->getTestCallable());
+        $this->router->respond('GET', '/unnamed', $this->getTestCallable());
+        $route = $this->lastRoute();
         $hash = spl_object_hash($route);
         $this->assertSame($route, $this->router->routes()->get($hash));
 
@@ -336,8 +353,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $test_path = '/test';
         $test_name = 'Test Route Thing';
 
-        $route = new Route($this->getTestCallable(), $test_path);
-        $route->setName($test_name);
+        $route = new Route($this->getTestCallable(), $test_path, name: $test_name);
 
         $this->router->routes()->addRoute($route);
 
@@ -462,8 +478,6 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $expected_arguments = [
             'code' => null,
             'router' => null,
-            'matched' => null,
-            'methods_matched' => null,
         ];
 
         $this->router->onHttpError(
@@ -473,9 +487,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
                     Response $response,
                     ServiceProvider $serviceProvider,
                     App $app,
-                    Router $router,
-                    DataCollection $matched,
-                    array $methods_matched
+                    Router $router
                 ) use (
                     &$num_of_args,
                     &$expected_arguments
@@ -484,8 +496,6 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
                     $num_of_args = func_num_args();
                     $expected_arguments['code'] = $response->code();
                     $expected_arguments['router'] = $router;
-                    $expected_arguments['matched'] = $matched;
-                    $expected_arguments['methods_matched'] = $methods_matched;
                     $router->response()->body($expected_arguments['code'] . ' error');
                 }
             )
@@ -498,13 +508,11 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             $this->router->response()->body()
         );
 
-        $this->assertEquals(7, $num_of_args);
-        $this->assertEquals(4, count($expected_arguments));
+        // A Route handler gets the route callback args, and no more
+        $this->assertSame(5, $num_of_args);
 
         $this->assertTrue(is_int($expected_arguments['code']));
         $this->assertInstanceOf(Router::class, $expected_arguments['router']);
-        $this->assertInstanceOf(RouteCollection::class, $expected_arguments['matched']);
-        $this->assertTrue(is_array($expected_arguments['methods_matched']));
 
         $this->assertSame($expected_arguments['router'], $this->router);
     }
@@ -520,19 +528,15 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $expected_arguments = [
             'code' => null,
             'router' => null,
-            'matched' => null,
-            'methods_matched' => null,
             'exception' => null,
         ];
 
         $this->router->onHttpError(
-            function ($code, $router, $matched, $methods_matched, $exception) use (&$num_of_args, &$expected_arguments) {
+            function ($code, $router, $exception) use (&$num_of_args, &$expected_arguments) {
                 // Keep track of our arguments
                 $num_of_args = func_num_args();
                 $expected_arguments['code'] = $code;
                 $expected_arguments['router'] = $router;
-                $expected_arguments['matched'] = $matched;
-                $expected_arguments['methods_matched'] = $methods_matched;
                 $expected_arguments['exception'] = $exception;
 
                 $router->response()->body($code . ' error');
@@ -550,8 +554,6 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->assertTrue(is_int($expected_arguments['code']));
         $this->assertInstanceOf(Router::class, $expected_arguments['router']);
-        $this->assertInstanceOf(RouteCollection::class, $expected_arguments['matched']);
-        $this->assertTrue(is_array($expected_arguments['methods_matched']));
         $this->assertInstanceOf(HttpExceptionInterface::class, $expected_arguments['exception']);
 
         $this->assertSame($expected_arguments['router'], $this->router);
@@ -564,8 +566,9 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     {
         $this->router->onHttpError('test_num_args_wrapper');
 
+        // A callable gets ($code, $router, $http_exception)
         $this->assertSame(
-            '5',
+            '3',
             $this->dispatchAndReturnOutput()
         );
     }
@@ -903,79 +906,79 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testOptions(): void
     {
-        $route = $this->router->options('*', $this->getTestCallable());
+        $this->router->options('*', $this->getTestCallable());
+        $route = $this->lastRoute();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('OPTIONS', $route->method);
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testHead(): void
     {
-        $route = $this->router->head(callback: $this->getTestCallable());
+        $this->router->head(callback: $this->getTestCallable());
+        $route = $this->lastRoute();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('HEAD', $route->method);
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testGet(): void
     {
-        $route = $this->router->get(callback: $this->getTestCallable());
+        $this->router->get(callback: $this->getTestCallable());
+        $route = $this->lastRoute();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('GET', $route->method);
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testPost(): void
     {
-        $route = $this->router->post(callback: $this->getTestCallable());
+        $this->router->post(callback: $this->getTestCallable());
+        $route = $this->lastRoute();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('POST', $route->method);
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testPut(): void
     {
-        $route = $this->router->put(callback: $this->getTestCallable());
+        $this->router->put(callback: $this->getTestCallable());
+        $route = $this->lastRoute();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('PUT', $route->method);
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testDelete(): void
     {
-        $route = $this->router->delete(callback: $this->getTestCallable());
+        $this->router->delete(callback: $this->getTestCallable());
+        $route = $this->lastRoute();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('DELETE', $route->method);
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testPatch(): void
     {
-        $route = $this->router->patch(callback: $this->getTestCallable());
+        $this->router->patch(callback: $this->getTestCallable());
+        $route = $this->lastRoute();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('PATCH', $route->method);
     }
 
@@ -1153,8 +1156,17 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public static function keepingCaptureProvider(): array
     {
+        return ['no capture' => [Router::DISPATCH_NO_CAPTURE], ...self::bufferingCaptureProvider()];
+    }
+
+    /**
+     * The modes that keep the output in a buffer when dispatch() sends the response
+     *
+     * @return array<string, array{int}>
+     */
+    public static function bufferingCaptureProvider(): array
+    {
         return [
-            'no capture' => [Router::DISPATCH_NO_CAPTURE],
             'prepend' => [Router::DISPATCH_CAPTURE_AND_PREPEND],
             'replace' => [Router::DISPATCH_CAPTURE_AND_REPLACE],
             'append' => [Router::DISPATCH_CAPTURE_AND_APPEND],
@@ -1168,7 +1180,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      * @throws InvalidArgumentException
      * @throws Throwable
      */
-    #[DataProvider('keepingCaptureProvider')]
+    #[DataProvider('bufferingCaptureProvider')]
     public function testTheOutputOfALockedResponseGoesAfterItsBodyBeforeSendEndsTheRequest(int $capture): void
     {
         $response = new class extends Response {
@@ -1191,6 +1203,27 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         $this->assertSame('body;echo;', $response->body());
         $this->assertTrue($response->isLocked());
+    }
+
+    /**
+     * Without a capture mode, a dispatch that sends the response has no buffer: the output of a locked
+     * response goes out as the route writes it, before the body
+     *
+     * @throws InvalidArgumentException
+     * @throws Throwable
+     */
+    public function testTheOutputOfALockedResponseGoesOutAtOnceWithoutACaptureMode(): void
+    {
+        $this->router->respond(callback: function ($request, Response $response): void {
+            echo 'echo;';
+            $response->body('body;')->lock();
+        });
+
+        $this->expectOutputString('echo;body;');
+        $this->router->dispatch();
+
+        $this->assertSame('body;', $this->router->response()->body());
+        $this->assertTrue($this->router->response()->isLocked());
     }
 
     /**
@@ -1492,7 +1525,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         // The handler runs on the output and the body as one stream, as ob_gzhandler must
         $this->expectOutputString('ECHO;BODY;');
-        $this->router->dispatch();
+        $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_PREPEND);
 
         $this->assertSame('ECHO;BODY;', $this->router->response()->body());
     }
@@ -1531,7 +1564,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         });
 
         $this->expectOutputString('direct;body;');
-        $this->router->dispatch();
+        $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_PREPEND);
 
         $this->assertSame('body;', $this->router->response()->body());
     }
@@ -1551,5 +1584,219 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $returned = $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
 
         $this->assertSame('', $returned);
+    }
+
+    /**
+     * match() finds the routes of a URI and runs none of them.
+     *
+     * @throws Throwable
+     */
+    public function testMatchFindsTheRoutesOfAUriAndRunsNone(): void
+    {
+        $ran = false;
+        $run = function () use (&$ran): void {
+            $ran = true;
+        };
+        $this->router->middleware($run);
+        $middleware = $this->lastRoute();
+        $this->router->respond('GET', '/users/[i:id]', $run);
+        $route = $this->lastRoute();
+
+        $result = $this->router->match('/users/7', 'GET');
+
+        $this->assertSame([0 => $middleware], $result->middleware);
+        $this->assertSame([1 => $route], $result->routes);
+        $this->assertSame('7', $result->params[1]['id']);
+        $this->assertFalse($ran);
+    }
+
+    /**
+     * match() rejects a NUL byte as dispatch() does: with a 400.
+     *
+     * @throws Throwable
+     */
+    public function testMatchRejectsANulByte(): void
+    {
+        $this->router->respond('GET', '/[:name]', $this->getTestCallable());
+
+        try {
+            $this->router->match('/a%00b', 'GET');
+            $this->fail('match() accepted a NUL byte');
+        } catch (HttpExceptionInterface $e) {
+            $this->assertSame(400, $e->getCode());
+        }
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testRespondNameArgumentNamesTheRoute(): void
+    {
+        $this->router->respond('GET', '/users/[i:id]', $this->getTestCallable(), name: 'user');
+        $this->assertSame('/users/5', $this->router->getPathFor('user', ['id' => '5']));
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testMethodHelpersTakeAName(): void
+    {
+        foreach (['get', 'post', 'put', 'delete', 'patch', 'options', 'head'] as $helper) {
+            $this->router->$helper('/' . $helper, $this->getTestCallable(), name: $helper);
+            $this->assertSame('/' . $helper, $this->router->getPathFor($helper));
+        }
+    }
+
+    /**
+     * @throws ReflectionException
+     */
+    public function testRegistrationMethodsReturnVoid(): void
+    {
+        foreach (['respond', 'middleware', 'get', 'post', 'put', 'delete', 'patch', 'options', 'head'] as $m) {
+            $this->assertSame('void', (string)(new ReflectionMethod(Router::class, $m))->getReturnType(), $m);
+        }
+    }
+
+    /**
+     * The name is fixed when the route is built: nothing can change it, so the name keys never go stale.
+     *
+     * @throws ReflectionException
+     */
+    public function testRouteHasNoSetName(): void
+    {
+        $route = new ReflectionClass(Route::class);
+        $this->assertFalse($route->hasMethod('setName'));
+        $this->assertFalse($route->hasMethod('nameChanges'));
+        $this->assertFalse($route->hasMethod('markNameIndexed'));
+        $this->assertTrue((new ReflectionProperty(Route::class, 'name'))->isReadOnly());
+        $this->assertTrue($route->isFinal());
+    }
+
+    /**
+     * An empty name would key the route by '' and be reversed by getPathFor(''): it is refused.
+     *
+     * @throws Throwable
+     */
+    public function testEmptyRouteNameIsRefused(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->router->get('/e', $this->getTestCallable(), name: '');
+    }
+
+    /**
+     * getPathFor() builds the path the route matches: the namespace of its with() block comes first.
+     *
+     * @throws Throwable
+     */
+    public function testGetPathForPrefixesTheNamespaceOfTheWithBlock(): void
+    {
+        $this->router->with('/api', function (Router $router): void {
+            $router->get('/users/[i:id]', $this->getTestCallable(), name: 'api_user');
+        });
+
+        $this->assertSame('/api/users/7', $this->router->getPathFor('api_user', ['id' => '7']));
+        $this->assertCount(1, $this->router->match('/api/users/7', 'GET')->routes);
+    }
+
+    /**
+     * The params of the namespace are filled like the params of the path.
+     *
+     * @throws Throwable
+     */
+    public function testGetPathForFillsTheParamsOfTheNamespace(): void
+    {
+        $this->router->with('/org/[i:org]', function (Router $router): void {
+            $router->get('/users/[i:id]', $this->getTestCallable(), name: 'org_user');
+        });
+
+        $this->assertSame('/org/3/users/7', $this->router->getPathFor('org_user', ['org' => '3', 'id' => '7']));
+    }
+
+    /**
+     * A custom regex route in a namespace has no path to rebuild: it still flattens to "/", and gives
+     * back its own regex when not flattened.
+     *
+     * @throws Throwable
+     */
+    public function testGetPathForKeepsANamespacedCustomRegexRouteAsItWas(): void
+    {
+        $this->router->with('/api', function (Router $router): void {
+            $router->respond(path: '@/x$', callback: $this->getTestCallable(), name: 'api_regex');
+        });
+
+        $this->assertSame('/', $this->router->getPathFor('api_regex'));
+        $this->assertSame('@/x$', $this->router->getPathFor('api_regex', null, false));
+    }
+
+    /**
+     * routeSource() gives the lazy callback a matched route was registered with
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceGivesTheLazyCallbackOfAMatchedRoute(): void
+    {
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+        $ordinal = array_key_first($this->router->match('/users/7', 'GET')->routes);
+
+        $this->assertNotNull($ordinal);
+        $this->assertSame([UserController::class, 'show'], $this->router->routeSource($ordinal));
+    }
+
+    /**
+     * routeSource() gives a "Class::method" string as it was registered
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceGivesAStringCallbackAsRegistered(): void
+    {
+        $this->router->respond('GET', '/a', UserController::class . '::list');
+        $ordinal = array_key_first($this->router->match('/a', 'GET')->routes);
+
+        $this->assertNotNull($ordinal);
+        $this->assertSame(UserController::class . '::list', $this->router->routeSource($ordinal));
+    }
+
+    /**
+     * A closure route has no source the route cache can store, so routeSource() gives null
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceIsNullForAClosureRoute(): void
+    {
+        $this->router->respond('GET', '/a', fn() => '');
+        $ordinal = array_key_first($this->router->match('/a', 'GET')->routes);
+
+        $this->assertNotNull($ordinal);
+        $this->assertNull($this->router->routeSource($ordinal));
+    }
+
+    /**
+     * The namespace of a with() block changes the path, not the source
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceIgnoresTheNamespace(): void
+    {
+        $this->router->with('/api', function (Router $router): void {
+            $router->respond('GET', '/users', [UserController::class, 'show']);
+        });
+        $ordinal = array_key_first($this->router->match('/api/users', 'GET')->routes);
+
+        $this->assertNotNull($ordinal);
+        $this->assertSame([UserController::class, 'show'], $this->router->routeSource($ordinal));
+    }
+
+    /**
+     * An ordinal no route has throws InvalidRouteOrdinalException
+     *
+     * @throws Throwable
+     */
+    public function testRouteSourceRejectsAnUnknownOrdinal(): void
+    {
+        $this->router->respond('GET', '/a', [UserController::class, 'show']);
+
+        $this->expectException(InvalidRouteOrdinalException::class);
+        $this->expectExceptionMessage('No route has the ordinal 5');
+        $this->router->routeSource(5);
     }
 }

@@ -1,8 +1,8 @@
 # Jagua Upgrade Guide
 
-## 4.1.x to 4.2.0
+## 4.0.0-alpha2 to 4.0.0-alpha3
 
-4.2.0 checks every callback as code outside any class would, when it is registered: route callbacks,
+4.0.0-alpha3 checks every callback as code outside any class would, when it is registered: route callbacks,
 middleware, `with()`, `onError()`, `onHttpError()` and `afterDispatch()`. Before, Jagua called them
 from inside `Router`, so a protected method of a `Router` subclass ran.
 
@@ -11,19 +11,237 @@ from inside `Router`, so a protected method of a `Router` subclass ran.
   `__callStatic()`, the callback goes there instead. Hand the method over as a closure:
 
   ```php
-  // 4.1.x
+  // 4.0.0-alpha2
   $this->onError([$this, 'handleError']);
 
-  // 4.2.0
+  // 4.0.0-alpha3
   $this->onError($this->handleError(...));
   ```
 
 - `$route->callback` is a closure for every callback, not only for lazy callbacks, and a custom
   `AbstractRouteFactory::build()` gets that closure. A closure passed in stays the same object.
+- Middleware runs before every other route, wherever it is registered. Before, it ran in
+  registration order with the routes, so middleware registered after the routes ran after the
+  route. Code that must run after the route moves to `afterDispatch()`:
 
-## 4.0.x to 4.1.0
+  ```php
+  // 4.0.0-alpha2: the footer is middleware registered after the routes
+  $router->middleware(function ($request, $response, $service) { $service->render('footer.phtml'); });
 
-4.1.0 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.
+  // 4.0.0-alpha3
+  $router->afterDispatch(function (Router $router) { $router->service()->render('footer.phtml'); });
+  ```
+
+  `afterDispatch()` callbacks also run on a 404 or a 405, after the error handlers.
+
+  Two more effects of the new order:
+
+  - Middleware no longer sees the params a route captured, or what the route wrote to the response.
+    Code that reads them, such as an output filter or a header that depends on the body, moves to
+    `afterDispatch()`.
+  - `skipRemaining()` in a route no longer stops middleware registered after it: that middleware has
+    already run. `skipRemaining()` in middleware stops every route, wherever the route is registered.
+
+- Route callbacks, middleware, lazy callbacks and a `Route` passed to `onHttpError()` get five args.
+  `$matched` and `$methods_matched` are gone. An `onHttpError()` callable gets the exception third,
+  and on a 405 it holds the methods the URI allows:
+
+  ```php
+  // 4.0.0-alpha2
+  $router->onHttpError(function ($code, $router, $matched, $methods_matched, $exception) {
+      $router->response()->json(['allowed' => $methods_matched]);
+  });
+
+  // 4.0.0-alpha3
+  $router->onHttpError(function ($code, $router, $exception) {
+      $router->response()->json(['allowed' => $exception->getAllowedMethods()]);
+  });
+  ```
+
+  `getAllowedMethods()` is on `HttpExceptionInterface`; it returns `[]` for any HTTP error but a 405
+  the router built. The `Allow` header of a 405 is set before the handlers run, as before.
+- A negated route no longer answers the request. A URI that only negated routes match answers 404
+  after they ran, as with `*` middleware. Before, it answered 200. To answer such URIs, add a real
+  route, such as a catch-all `[*:path]` registered last.
+- `count_match` is gone. Drop the `$count_match` param from a custom `AbstractRouteFactory::build()`
+  and from every `new Route(...)` call: `$name` is now the fifth param. Read `!$route->isMiddleware`
+  where you read `$route->countMatch`. Middleware is a route whose path is `*` or negated; for
+  middleware limited to a path prefix, register `middleware()` inside `with()`:
+
+  ```php
+  // 4.0.0-alpha2
+  new Route($callback, '/users', 'GET', '', true, 'users');
+
+  // 4.0.0-alpha3
+  new Route($callback, '/users', 'GET', '', 'users');
+  ```
+
+- The data a request arrives with is read-only. `paramsGet()`, `paramsPost()`, `paramsNamed()`,
+  `cookies()`, `server()`, `headers()` and `files()` return a `ReadOnlyDataCollection`: `get()`,
+  `exists()`, `all()`, `keys()`, iteration, `count()` and array or property reads work as before, and
+  the public `values` array holds every value. `set()`, `replace()`, `merge()`, `remove()` and `clear()`
+  are gone, and an array or property write throws `ReadOnlyCollectionException`. Assigning or unsetting
+  a param on the request (`$request->name = 'x'`, `unset($request->name)`) throws it too. A value that
+  code computes while it handles the request, such as a flag a middleware sets for a later one, goes
+  into the new `attributes()` bag. `param()` and `params()` do not read it:
+
+  ```php
+  // 4.0.0-alpha2
+  $request->paramsNamed()->set('skip_layout', true);
+  if ($request->param('skip_layout')) { /* ... */ }
+
+  // 4.0.0-alpha3
+  $request->attributes()->set('skip_layout', true);
+  if ($request->attributes()->get('skip_layout')) { /* ... */ }
+  ```
+
+  To build a request with other data, such as in a test, pass the data to the constructor:
+  `new Request($get, $post, $cookies, $server, $files, $body)`, and add named params with
+  `withParamsNamed()`, which returns a copy:
+
+  ```php
+  // 4.0.0-alpha2
+  $request->paramsNamed()->set('id', 7);
+
+  // 4.0.0-alpha3
+  $request = $request->withParamsNamed(['id' => 7]);
+
+  // 4.0.0-alpha3: the array replaces every named param, so pass the ones to keep
+  $request = $request->withParamsNamed(['id' => 7] + $request->paramsNamed()->all());
+  ```
+
+  The headers of a request come from the server vars (`HTTP_*` and `CONTENT_*`); `userAgent()` reads
+  only the `User-Agent` header, so the `USER_AGENT` key that code could set on `headers()` is no
+  longer read. A subclass of `Request` that reads its collection properties gets a
+  `ReadOnlyDataCollection`, and the private `$headerSource` property is gone. A subclass that
+  overrides `__set()` or `__unset()` declares `: void`, and one that declares its
+  own `$attributes` property renames it: `Request` now has a protected `$attributes` property. A
+  subclass that overrides `__clone()` declares `: void` and calls `parent::__clone()`, which gives the
+  clone its own `attributes()` bag.
+
+- The router gives the request a new named params collection for each matching route. Code that keeps
+  the collection of `paramsNamed()` across routes, such as middleware, reads `paramsNamed()` again to
+  see the params of a later route.
+- `ReadOnlyDataCollection` is `final`, so a test cannot mock it. A test that stubs `headers()`, or any
+  other collection of the request, returns a real collection. A `HeaderDataCollection` no longer fits:
+  `headers()` returns a `ReadOnlyDataCollection`, and its keys are header names (`Content-Type`):
+
+  ```php
+  // 4.0.0-alpha2
+  $headers = $this->createMock(HeaderDataCollection::class);
+  $headers->method('get')->willReturn('application/json');
+  $request->method('headers')->willReturn($headers);
+
+  // 4.0.0-alpha3
+  $request->method('headers')->willReturn(new ReadOnlyDataCollection(['Content-Type' => 'application/json']));
+  ```
+
+- `DataCollection::keys()` with a mask returns a list. Code that read the indexes of the result, which
+  were the indexes of `array_keys()`, reads the keys as a list.
+- `json_encode()` of a `DataCollection` gives its values as a JSON object, not `{}`. An empty collection still gives
+  `{}`, and keys 0 to n give `{"0":"a","1":"b"}`, never a JSON array.
+- `ServerDataCollection` is removed. Code that built one to stand for the server vars, such as a test
+  that stubs `server()`, builds a `ReadOnlyDataCollection` instead, or passes the vars to the `Request`
+  constructor. Replace `ServerDataCollection::hasPrefix($string, $prefix)` with
+  `str_starts_with($string, $prefix)`:
+
+  ```php
+  // 4.0.0-alpha2
+  $request->method('server')->willReturn(new ServerDataCollection(['REQUEST_URI' => '/ping']));
+
+  // 4.0.0-alpha3
+  $request->method('server')->willReturn(new ReadOnlyDataCollection(['REQUEST_URI' => '/ping']));
+  ```
+
+- `new HeaderDataCollection($array)` keeps the keys as given. Code that built one from server vars
+  passes them through `normalize()` first:
+
+  ```php
+  // 4.0.0-alpha2
+  $headers = new HeaderDataCollection($_SERVER);
+
+  // 4.0.0-alpha3
+  $headers = new HeaderDataCollection(HeaderDataCollection::normalize($_SERVER));
+  ```
+
+- A subclass of `Request` that read the protected `$id` property calls `id()`: the property is gone. One
+  that overrides `id()` declares the return type `string`, not `?string`.
+  `id(false)` gives the last 13 hex chars of `id()`, so code that calls `id(false)` and later `id()`
+  gets 40 chars from the second call; it calls `id(false)` again for the short form.
+- `App`, `HttpStatus`, `ResponseCookie`, `ServiceProvider`, `Validator`, `Route`, `RouteFactory`,
+  `RouteRegexCompiler`, `HeaderDataCollection`, `ResponseCookieDataCollection`, `RouteCollection` and
+  every exception except `HttpException` and `RouteCacheException` are `final`. A class that extended
+  one of them wraps it instead. A route factory extends `AbstractRouteFactory`, an `App` subclass that
+  held state registers it as a service, and a test that mocked `HttpStatus` passes a real one:
+
+  ```php
+  // 4.0.0-alpha2
+  class V1RouteFactory extends RouteFactory
+  {
+      public function build(callable $callback, ?string $path = Route::STAR_PATH,
+          string|array|null $method = null, ?string $name = null): Route
+      {
+          return parent::build($callback, '/v1' . $path, $method, $name);
+      }
+  }
+
+  $status = $this->createMock(HttpStatus::class);
+  $status->expects($this->once())->method('setCode')->with(500);
+  $response->method('status')->willReturn($status);
+
+  // 4.0.0-alpha3
+  class V1RouteFactory extends AbstractRouteFactory
+  {
+      public function build(callable $callback, ?string $path = Route::STAR_PATH,
+          string|array|null $method = null, ?string $name = null): Route
+      {
+          return $this->newRoute($callback, '/v1' . $path, $method, $name);
+      }
+  }
+
+  $status = new HttpStatus(200);
+  $response->method('status')->willReturn($status);
+  // ... run the controller ...
+  $this->assertSame(500, $status->getCode());
+  ```
+
+- `dispatch()` with `DISPATCH_NO_CAPTURE`, the default, opens no output buffer when it sends the
+  response and the request is not HEAD: what a route or an `afterDispatch()` callback writes with
+  `echo` goes out at once, before the status code, the headers and the body of the response. In
+  4.0.0-alpha2 the default kept that output and sent it after the headers, as
+  `DISPATCH_CAPTURE_AND_PREPEND` does. What changes when a route echoes:
+
+  - unless the server keeps the output in its buffer (`output_buffering` in `php.ini`), PHP sends
+    its own headers with the first byte, and `send()` then skips the status code, the headers and
+    the cookies of the response without an error;
+  - an exception that leaves `dispatch()` no longer discards the output: the client has it already;
+  - a buffer the route leaves open stays open after `dispatch()`; the body goes into it, and PHP
+    closes it at the end of the request.
+
+  With `send_response` false, or for a HEAD request, nothing changes. An application whose routes
+  echo before they set the status code, a header or a cookie passes
+  `DISPATCH_CAPTURE_AND_PREPEND`, which keeps the 4.0.0-alpha2 behavior:
+
+  ```php
+  // 4.0.0-alpha2
+  $router->dispatch();
+
+  // 4.0.0-alpha3, for routes that echo before they set the status code, a header or a cookie
+  $router->dispatch(capture: Router::DISPATCH_CAPTURE_AND_PREPEND);
+  ```
+
+- `Router` has three new public methods. A `Router` subclass that defines its own `match()`,
+  `handle()` or `routeSource()` method must rename it, or match the new signature:
+
+  ```php
+  public function match(string $uri, string $method): MatchResult
+  public function handle(Request $request, ?AbstractResponse $response = null): AbstractResponse
+  public function routeSource(int $ordinal): string|array|null
+  ```
+
+## 4.0.0-alpha1 to 4.0.0-alpha2
+
+4.0.0-alpha2 adds lazy callbacks (`[SomeClass::class, 'method']`) and `Router::setLazyCallbackFactory()`.
 Two changes can break code that extends or inspects the router:
 
 - `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `head()` and `options()` declare
@@ -32,10 +250,10 @@ Two changes can break code that extends or inspects the router:
   a parameter type narrower than the parent's. Widen the override to the new type:
 
   ```php
-  // 4.0.x
+  // 4.0.0-alpha1
   public function get(string $path = Route::STAR_PATH, ?callable $callback = null): Route
 
-  // 4.1.0
+  // 4.0.0-alpha2
   public function get(string $path = Route::STAR_PATH, callable|array|null $callback = null): Route
   ```
 
@@ -43,13 +261,13 @@ Two changes can break code that extends or inspects the router:
   `$route->callback` is a closure, not the array. Code that reads the array back from the route must
   keep its own copy. With the default factory the static method runs as before.
 
-## 3.x to 4.0.0
+## 3.x to 4.0.0-alpha1
 
 ### Rename to Jagua
 
 The project is renamed to Jagua. It is the same router under new names:
 
-| 3.x | 4.0.0 |
+| 3.x | 4.0.0-alpha1 |
 |---|---|
 | Package `matecat/klein` | Package `matecat/jagua` |
 | Namespace `Klein\` | Namespace `Matecat\Jagua\` |
@@ -181,14 +399,13 @@ dispatch must call `prepareNamed()` on it first. `routes()` and `getPathFor()` n
 `DuplicateRouteNameException`, so two routes with one name fail at the first name lookup, often
 inside a request. To fail at startup, call `$router->routes()` once after registering the routes.
 A `routes()` call keys only the routes added since the last call, so `routes()` and `getPathFor()`
-may run between `respond()` calls at little cost. Renaming a route after a `routes()` call makes the
-next call rebuild every key. A `Route` subclass must change the name only through
-`parent::setName()`: a direct write to `$name` leaves the route under its old key.
+may run between `respond()` calls at little cost. Since 4.0.0-alpha3 a route is named when it is built,
+with the `name:` argument of `respond()`, and its name cannot change.
 
 A key given by `RouteCollection::set()`, `replace()`, `merge()` with string keys or a hard
 `merge()` now lasts only until the next `routes()` or `prepareNamed()` call, which keys every
 route by its name, or by its object hash when unnamed. Before, such a key could survive that
-call. Name the route with `setName()` and look it up by that name. `getPathFor()` now finds a
+call. Name the route with the `name:` argument of `respond()` and look it up by that name. `getPathFor()` now finds a
 route by its name only and throws `OutOfBoundsException` for the object hash of an unnamed route.
 `merge()` and `replace()` now convert a callable into a `Route`, as `set()` does, and throw a
 `TypeError` for any other value. A `RouteCollection` subclass that overrides `set()` or
@@ -228,7 +445,7 @@ position, or the route that should answer. Replace it:
 - to stop the routes and middleware registered after, call `skipRemaining()`;
 - to answer an error, call `abort($code)`;
 - to skip one later middleware, set a flag the middleware reads, for example
-  `$request->paramsNamed()->set('skip_layout', true)`.
+  `$request->attributes()->set('skip_layout', true)`.
 
 An `onHttpError()` handler that calls `redirect()`, `send()` or `lock()` now leaves the
 response locked. Before, `dispatch()` unlocked it after the handlers. Code that runs later,
@@ -396,7 +613,7 @@ Give each `Router` its own index: two routers that share one also share their ro
   - The method override (`X-HTTP-Method-Override` header, `_method` param) runs only when the
     request method is exactly `POST`. The override value itself is uppercased.
   - In 3.x the method given to `respond()` is still uppercased: `respond('get', ...)` registers a
-    `GET` route. 4.0.0 refuses it (see "3.x to 4.0.0").
+    `GET` route. 4.0.0-alpha1 refuses it (see "3.x to 4.0.0-alpha1").
   - Apache answers 501 and nginx 400 to a lowercase method, so PHP never sees it behind them. A Go
     server such as FrankenPHP or RoadRunner passes it through: uppercase it before `dispatch()`
     if your clients send it, for example

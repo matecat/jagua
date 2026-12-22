@@ -29,6 +29,12 @@ use InvalidArgumentException;
  */
 class ValidationsTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 {
+    /**
+     * The validators of Validator with its defaults, put back after each test, since a test may change them.
+     *
+     * @var array<string, callable>
+     */
+    private array $savedValidators;
 
     /**
      * @throws LockedResponseException
@@ -38,11 +44,21 @@ class ValidationsTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     {
         parent::setUp();
 
+        new Validator();
+        $this->savedValidators = Validator::$methods;
+
         // Bind objects to our service
         $this->router->service()->bind(new Request(), new Response());
 
         // Setup our error handler
         $this->router->onError([$this, 'errorHandler']);
+    }
+
+    protected function tearDown(): void
+    {
+        Validator::$methods = $this->savedValidators;
+
+        parent::tearDown();
     }
 
     public function errorHandler(mixed $response, mixed $message, mixed $type, mixed $exception): void
@@ -924,5 +940,33 @@ class ValidationsTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $this->expectException(BadMethodCallException::class);
         $this->router->service()->validateParam('12')
             ->isALongNameOfAThingThatDoesntExist(); // @phpstan-ignore method.notFound
+    }
+
+    /**
+     * Checks that addDefault() is public and adds every default validator.
+     */
+    public function testAddDefaultAddsTheDefaultValidators(): void
+    {
+        Validator::$methods = [];
+        Validator::addDefault();
+
+        $this->assertEqualsCanonicalizing(
+            ['alnum', 'alpha', 'chars', 'contains', 'email', 'float', 'int', 'ip', 'len', 'null', 'regex', 'remoteip',
+                'url'],
+            array_keys(Validator::$methods)
+        );
+    }
+
+    /**
+     * Checks that the defaults are added once, so a default validator replaced through addValidator() stays
+     * replaced when the next Validator is built.
+     */
+    public function testADefaultValidatorReplacedThroughAddValidatorStaysReplaced(): void
+    {
+        $custom = static fn(?string $str): bool => $str === 'seven';
+        Validator::addValidator('int', $custom);
+        new Validator('seven');
+
+        $this->assertSame($custom, Validator::$methods['int']);
     }
 }

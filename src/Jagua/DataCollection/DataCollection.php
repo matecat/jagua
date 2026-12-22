@@ -15,11 +15,9 @@ declare(strict_types=1);
 
 namespace Matecat\Jagua\DataCollection;
 
-use ArrayAccess;
 use ArrayIterator;
-use Countable;
-use IteratorAggregate;
 use OutOfBoundsException;
+use TypeError;
 
 /**
  * DataCollection
@@ -30,11 +28,9 @@ use OutOfBoundsException;
  * Inspired by @fabpot's Symfony 2's HttpFoundation
  * @link https://github.com/symfony/HttpFoundation/blob/master/ParameterBag.php
  *
- * @implements IteratorAggregate<string,mixed>
- * @implements ArrayAccess<string,mixed>
  * @phpstan-consistent-constructor
  */
-class DataCollection implements IteratorAggregate, ArrayAccess, Countable
+class DataCollection implements ReadableDataCollectionInterface
 {
     /**
      * Class properties
@@ -43,7 +39,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
     /**
      * Collection of data attributes
      *
-     * @var array<string, mixed>
+     * @var array<array-key, mixed>
      */
     protected array $attributes = [];
 
@@ -55,7 +51,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
     /**
      * Constructor
      *
-     * @param array<string, mixed> $attributes The data attributes of this collection
+     * @param array<array-key, mixed> $attributes The data attributes of this collection
      *
      */
     public function __construct(array $attributes = [])
@@ -73,35 +69,16 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      * @param boolean $fill_with_nulls Whether to fill the returned array with
      *                                    values to match the given mask, even if they don't exist in the collection
      *
-     * @return string[]
+     * @return list<array-key>
      */
     public function keys(?array $mask = null, bool $fill_with_nulls = true): array
     {
-        if (null !== $mask) {
-            /*
-             * Make sure that the returned array has at least the values
-             * passed into the mask, since the user will expect them to exist
-             */
-            if ($fill_with_nulls) {
-                $keys = $mask;
-            } else {
-                $keys = [];
-            }
-
-            /*
-             * Remove all the values from the keys
-             * that aren't into the passed mask
-             */
-
-            return array_unique(
-                array_intersect(
-                    array_keys($this->attributes),
-                    $mask
-                ) + $keys
-            );
+        // Without a mask, the array as it is
+        if (null === $mask) {
+            return array_keys($this->attributes);
         }
 
-        return array_keys($this->attributes);
+        return CollectionMask::keys($this->attributes, $mask, $fill_with_nulls);
     }
 
     /**
@@ -118,29 +95,12 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      */
     public function all(?array $mask = null, bool $fill_with_nulls = true): array
     {
-        if (null !== $mask) {
-            /*
-             * Make sure that each key in the mask has at least a
-             * null value, since the user will expect the key to exist
-             */
-            if ($fill_with_nulls) {
-                $attributes = array_fill_keys($mask, null);
-            } else {
-                $attributes = [];
-            }
-
-            /*
-             * Remove all the keys from the attributes
-             * that aren't in the mask
-             */
-
-            return array_intersect_key(
-                $this->attributes,
-                array_flip($mask)
-            ) + $attributes;
+        // Without a mask, the array as it is
+        if (null === $mask) {
+            return $this->attributes;
         }
 
-        return $this->attributes;
+        return CollectionMask::values($this->attributes, $mask, $fill_with_nulls);
     }
 
     /**
@@ -383,7 +343,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      *
      * Allows the access of attributes of this instance while treating it like an array
      *
-     * @param string $offset The name of the parameter to return
+     * @param int|string $offset The name of the parameter to return
      *
      * @return mixed
      * @see ArrayAccess::offsetGet
@@ -391,7 +351,8 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      */
     public function offsetGet(mixed $offset): mixed
     {
-        return $this->get($offset);
+        // An int key, such as the 7 of "?7=a", reads as its string, which PHP turns back into the int key
+        return $this->get((string)$offset);
     }
 
     /**
@@ -399,16 +360,21 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      *
      * Allows the access of attributes of this instance while treating it like an array
      *
-     * @param string $offset The name of the parameter to set
+     * @param int|string $offset The name of the parameter to set
      * @param mixed $value The value of the parameter to set
      *
      * @return void
+     * @throws TypeError For a key that is neither a string nor an int, such as the missing key of an append
      * @see set()
      * @see ArrayAccess::offsetSet
      */
     public function offsetSet(mixed $offset, mixed $value): void
     {
-        $this->set($offset, $value);
+        if (!is_int($offset) && !is_string($offset)) {
+            throw new TypeError('A key must be a string or an int; an append ($collection[] = $value) has none.');
+        }
+
+        $this->set((string)$offset, $value);
     }
 
     /**
@@ -416,7 +382,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      *
      * Allows the access of attributes of this instance while treating it like an array
      *
-     * @param string $offset The name of the parameter
+     * @param int|string $offset The name of the parameter
      *
      * @return boolean
      * @see ArrayAccess::offsetExists
@@ -424,7 +390,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      */
     public function offsetExists($offset): bool
     {
-        return $this->exists($offset);
+        return $this->exists((string)$offset);
     }
 
     /**
@@ -432,7 +398,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      *
      * Allows the access of attributes of this instance while treating it like an array
      *
-     * @param string $offset The name of the parameter
+     * @param int|string $offset The name of the parameter
      *
      * @return void
      * @see ArrayAccess::offsetUnset
@@ -440,7 +406,7 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
      */
     public function offsetUnset($offset): void
     {
-        $this->remove($offset);
+        $this->remove((string)$offset);
     }
 
     /**
@@ -455,5 +421,13 @@ class DataCollection implements IteratorAggregate, ArrayAccess, Countable
     public function count(): int
     {
         return count($this->attributes);
+    }
+
+    /**
+     * Returns the values for json_encode() as an object, as ReadableDataCollectionInterface requires
+     */
+    public function jsonSerialize(): object
+    {
+        return (object)$this->attributes;
     }
 }

@@ -15,9 +15,10 @@ namespace Matecat\Jagua\Tests;
 use ArrayObject;
 use Exception;
 use Matecat\Jagua\App;
-use Matecat\Jagua\DataCollection\RouteCollection;
 use Matecat\Jagua\Exceptions\DispatchHaltedException;
+use Matecat\Jagua\Exceptions\DuplicateServiceException;
 use Matecat\Jagua\Exceptions\HttpException;
+use Matecat\Jagua\Exceptions\HttpExceptionInterface;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Exceptions\UnhandledException;
 use Matecat\Jagua\HttpMethod;
@@ -35,6 +36,7 @@ use Error;
 use InvalidArgumentException;
 use RuntimeException;
 use Matecat\Jagua\Exceptions\InvalidCallableException;
+use stdClass;
 
 /**
  * RoutingTest
@@ -97,31 +99,28 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             'service' => null,
             'app' => null,
             'router' => null,
-            'matched' => null,
-            'methods_matched' => null,
         ];
+        $num_of_args = 0;
 
         $this->router->respond(
-            callback: function ($a, $b, $c, $d, $e, $f, $g) use (&$expected_objects) {
+            callback: function ($a, $b, $c, $d, $e) use (&$expected_objects, &$num_of_args) {
+                $num_of_args = func_num_args();
                 $expected_objects['request'] = $a;
                 $expected_objects['response'] = $b;
                 $expected_objects['service'] = $c;
                 $expected_objects['app'] = $d;
                 $expected_objects['router'] = $e;
-                $expected_objects['matched'] = $f;
-                $expected_objects['methods_matched'] = $g;
             }
         );
 
         $this->router->dispatch();
 
+        $this->assertSame(5, $num_of_args);
         $this->assertTrue($expected_objects['request'] instanceof Request);
         $this->assertTrue($expected_objects['response'] instanceof Response);
         $this->assertTrue($expected_objects['service'] instanceof ServiceProvider);
         $this->assertTrue($expected_objects['app'] instanceof App);
         $this->assertTrue($expected_objects['router'] instanceof Router);
-        $this->assertTrue($expected_objects['matched'] instanceof RouteCollection);
-        $this->assertTrue(is_array($expected_objects['methods_matched']));
 
         $this->assertSame($expected_objects['request'], $this->router->request());
         $this->assertSame($expected_objects['response'], $this->router->response());
@@ -132,33 +131,33 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
     /**
      * @throws InvalidArgumentException
+     * @throws DuplicateServiceException
      */
     public function testAppReference(): void
     {
         $this->expectOutputString('ab');
 
-        // create a new app with a defined property state to avoid the php 8 warning: "Creation of dynamic property Matecat\Jagua\App::$state is deprecated"
-        $router_one = new class extends App {
-            public string $state = '';
-        };
+        // App is final and has no properties of its own: the callbacks share their state through a service
+        $router_one = new App();
+        $router_one->register('state', static fn(): stdClass => (object)['value' => '']);
 
         $router = new Router(null, $router_one);
         $router->respond(
             path: '*',
             callback: function ($request, $response, $service, $app) {
-                $app->state = 'a';
+                $app->state->value = 'a';
             }
         );
         $router->respond(
             path: '*',
             callback: function ($request, $response, $service, $app) {
-                $app->state .= 'b';
+                $app->state->value .= 'b';
             }
         );
         $router->respond(
             path: '/',
             callback: function ($request, $response, $service, $app) {
-                print $app->state;
+                print $app->state->value;
             }
         );
 
@@ -389,6 +388,113 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
+     * @return array<string, array{string, int, int, string, string}> request method, capture mode, buffers the
+     *     route runs in, output sent, body of the response
+     */
+    public static function dispatchBufferProvider(): array
+    {
+        return [
+            'no capture' => ['GET', Router::DISPATCH_NO_CAPTURE, 0, 'echoed;body;', 'body;'],
+            'prepend' => ['GET', Router::DISPATCH_CAPTURE_AND_PREPEND, 1, 'echoed;body;', 'echoed;body;'],
+            'unknown mode' => ['GET', 99, 1, 'echoed;body;', 'echoed;body;'],
+            'no capture, HEAD' => ['HEAD', Router::DISPATCH_NO_CAPTURE, 1, '', ''],
+        ];
+    }
+
+    /**
+     * When dispatch() sends the response, only the default mode on a request that is not HEAD opens no
+     * output buffer: what a route writes with echo goes out at once, before the response. Any other
+     * dispatch keeps the output in a buffer, and a HEAD request drops it
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('dispatchBufferProvider')]
+    public function testOnlyTheDefaultModeOnARequestThatIsNotHeadSendsTheOutputWithoutABuffer(
+        string $method,
+        int $capture,
+        int $buffers,
+        string $output,
+        string $body
+    ): void {
+        $level = ob_get_level();
+        $levelInRoute = null;
+        $this->router->respond(callback: function () use (&$levelInRoute) {
+            $levelInRoute = ob_get_level();
+            echo 'echoed;';
+
+            return 'body;';
+        });
+
+        $this->expectOutputString($output);
+        $this->router->dispatch(MockRequestFactory::create('/', $method), null, true, $capture);
+
+        $this->assertSame($level + $buffers, $levelInRoute);
+        $this->assertSame($body, $this->router->response()->body());
+    }
+
+    /**
+     * Without a capture mode, the output of an after dispatch callback goes out at once too, after the output
+     * of the route and before the body of the response
+     *
+     * @throws Throwable
+     */
+    public function testTheAfterDispatchOutputOfADispatchWithoutACaptureModeGoesOutBeforeTheBody(): void
+    {
+        $level = ob_get_level();
+        $levelInCallback = null;
+        $this->router->respond(callback: function () {
+            echo 'route;';
+
+            return 'body;';
+        });
+        $this->router->afterDispatch(function () use (&$levelInCallback) {
+            $levelInCallback = ob_get_level();
+            echo 'after;';
+        });
+
+        $this->expectOutputString('route;after;body;');
+        $this->router->dispatch();
+
+        $this->assertSame($level, $levelInCallback);
+        $this->assertSame('body;', $this->router->response()->body());
+    }
+
+    /**
+     * @return array<string, array{int, string}> capture mode, output sent
+     */
+    public static function exceptionOutputProvider(): array
+    {
+        return [
+            'no capture' => [Router::DISPATCH_NO_CAPTURE, 'partial;'],
+            'prepend' => [Router::DISPATCH_CAPTURE_AND_PREPEND, ''],
+        ];
+    }
+
+    /**
+     * An exception that leaves dispatch() discards the output of the route when a buffer holds it. Without a
+     * buffer the output has gone out already
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('exceptionOutputProvider')]
+    public function testAnExceptionLeavingDispatchDiscardsOnlyTheBufferedOutput(int $capture, string $output): void
+    {
+        $level = ob_get_level();
+        $this->router->respond(callback: function () {
+            echo 'partial;';
+            throw new RuntimeException('failed');
+        });
+
+        $this->expectOutputString($output);
+        try {
+            $this->router->dispatch(null, null, true, $capture);
+            $this->fail('The exception should leave dispatch()');
+        } catch (UnhandledException) {
+            $this->assertSame($level, ob_get_level());
+        }
+    }
+
+    /**
      * @return array<string, array{int, string, ?string}> capture mode, body, value returned by dispatch()
      */
     public static function captureModesProvider(): array
@@ -441,7 +547,7 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             $response->lock();
         });
 
-        $this->router->dispatch();
+        $this->router->dispatch(null, null, true, Router::DISPATCH_CAPTURE_AND_PREPEND);
 
         // The output can no longer join the body: it is written after the response is sent
         $this->expectOutputString('body;echoed;');
@@ -477,7 +583,7 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $expected_body = 'You SHOULD see this';
         $expected_code = 201;
 
-        $expected_append = 'This should be appended?';
+        $expected_append = ' and this is appended';
 
         $this->router->respond(
             path: '*',
@@ -494,16 +600,15 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
                 return new Response($expected_body, $expected_code);
             }
         );
-        $this->router->respond(
-            path: '*',
-            callback: function () use ($expected_append) {
-                return $expected_append;
-            }
-        );
+        // Code that runs after the route goes in afterDispatch(): it sees the replacing response
+        $this->router->afterDispatch(function (Router $router) use ($expected_append) {
+            $router->response()->append($expected_append);
+        });
 
         $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
 
-        // Make sure our response body and code match up
+        // The middleware runs first and writes to the first response; the route then replaces it,
+        // so the code 569 does not survive
         $this->assertSame(
             $expected_body . $expected_append,
             $this->router->response()->body()
@@ -512,47 +617,6 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             $expected_code,
             $this->router->response()->code()
         );
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    public function testRespondReturn(): void
-    {
-        $return_one = $this->router->respond(
-            callback: function () {
-                return 1337;
-            }
-        );
-        $return_two = $this->router->respond(
-            callback: function () {
-                return 'dog';
-            }
-        );
-
-        $this->router->dispatch(null, null, false);
-
-        $this->assertInstanceOf(Route::class, $return_one);
-        $this->assertInstanceOf(Route::class, $return_two);
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
-    public function testRespondReturnChaining(): void
-    {
-        $return_one = $this->router->respond(
-            callback: function () {
-                return 1337;
-            }
-        );
-        $return_two = $this->router->respond(
-            callback: function () {
-                return 1337;
-            }
-        )->path;
-
-        $this->assertSame($return_one->path, $return_two);
     }
 
     /**
@@ -627,10 +691,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
-     * A catch-all registered BEFORE concrete routes must run first, matching
-     * the original klein.php registration-order dispatch. Regression guard: the
-     * index returns its candidates apart from the catch-alls, which would
-     * invert the order and output 'BA' instead of 'AB'.
+     * A catch-all registered BEFORE concrete routes runs first: middleware runs
+     * before every other route.
      *
      * @throws InvalidArgumentException
      */
@@ -657,14 +719,15 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
-     * The converse: a catch-all registered AFTER a concrete route runs last,
-     * confirming dispatch honours registration order in both directions.
+     * The converse: a catch-all registered AFTER a concrete route still runs
+     * first, wherever it is registered.
      *
      * @throws InvalidArgumentException
      */
-    public function testCatchallRegisteredLastRunsAfterConcreteRoute(): void
+    public function testCatchallRegisteredLastRunsBeforeConcreteRoute(): void
     {
-        $this->expectOutputString('BA');
+        // Middleware runs before every other route, wherever it is registered
+        $this->expectOutputString('AB');
 
         $this->router->respond(
             method: 'GET',
@@ -1719,14 +1782,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         );
 
         $this->router->onHttpError(
-            function (
-                int $exception_code,
-                Router $router,
-                RouteCollection $routes_matched,
-                array $methods_matched,
-                Throwable $e
-            ) use (&$result_array) {
-                $result_array = $methods_matched;
+            function (int $exception_code, Router $router, HttpException $e) use (&$result_array) {
+                $result_array = $e->getAllowedMethods();
                 echo ',onHttpError:' . $exception_code;
             }
         );
@@ -1741,9 +1798,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
 
         error_reporting($old_error_val);
 
-        $this->assertCount(2, $result_array);
-        $this->assertContains('GET', $result_array);
-        $this->assertContains('POST', $result_array);
+        $this->assertSame(['GET', 'POST'], $result_array);
+        $this->assertSame('GET, POST', $this->router->response()->headers()->get('Allow'));
         $this->assertSame(405, $this->router->response()->code());
     }
 
@@ -1777,8 +1833,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             }
         );
         $this->router->onHttpError(
-            function ($code, $router, $matched, $methods, $exception) use (&$result_array) {
-                $result_array = $methods;
+            function ($code, $router, $exception) use (&$result_array) {
+                $result_array = $exception->getAllowedMethods();
             }
         );
 
@@ -1786,10 +1842,53 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             MockRequestFactory::create('/sure', 'DELETE')
         );
 
-        $this->assertCount(2, $result_array);
-        $this->assertContains('GET', $result_array);
-        $this->assertContains('POST', $result_array);
+        $this->assertSame(['GET', 'POST'], $result_array);
+        $this->assertSame('GET, POST', $this->router->response()->headers()->get('Allow'));
         $this->assertSame(405, $this->router->response()->code());
+    }
+
+    /**
+     * A route that skipThis() gives up the request: its method is not one the URI allows
+     *
+     * @throws InvalidArgumentException
+     * @throws LockedResponseException
+     */
+    public function test405LeavesOutTheMethodOfARouteThatSkips(): void
+    {
+        $allowed = null;
+        $this->router->respond('GET', '/sure', function () {
+        });
+        $this->router->respond('DELETE', '/sure', function ($request, $response, $service, $app, Router $router) {
+            $router->skipThis();
+        });
+        $this->router->onHttpError(function (int $code, Router $router, HttpExceptionInterface $e) use (&$allowed) {
+            $allowed = $e->getAllowedMethods();
+        });
+
+        $this->router->dispatch(MockRequestFactory::create('/sure', 'DELETE'));
+
+        $this->assertSame(['GET'], $allowed);
+        $this->assertSame('GET', $this->router->response()->headers()->get('Allow'));
+        $this->assertSame(405, $this->router->response()->code());
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     * @throws LockedResponseException
+     */
+    public function test404ExceptionAllowsNoMethod(): void
+    {
+        $allowed = null;
+        $this->router->respond('GET', '/sure', function () {
+        });
+        $this->router->onHttpError(function (int $code, Router $router, HttpExceptionInterface $e) use (&$allowed) {
+            $allowed = $e->getAllowedMethods();
+        });
+
+        $this->router->dispatch(MockRequestFactory::create('/nope', 'GET'));
+
+        $this->assertSame([], $allowed);
+        $this->assertSame(404, $this->router->response()->code());
     }
 
     /**
@@ -1979,56 +2078,65 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $this->router->respond(
             path: '/dogs',
             callback: function () {
-            }
-        )->setName('dogs');
+            },
+            name: 'dogs'
+        );
 
         $this->router->respond(
             path: '/dogs/[i:dog_id]/collars',
             callback: function () {
-            }
-        )->setName('dog-collars');
+            },
+            name: 'dog-collars'
+        );
 
         $this->router->respond(
             path: '/dogs/[i:dog_id]/collars/[a:collar_slug]/?',
             callback: function () {
-            }
-        )->setName('dog-collar-details');
+            },
+            name: 'dog-collar-details'
+        );
 
         $this->router->respond(
             path: '/dog/foo',
             callback: function () {
-            }
-        )->setName('dog-foo');
+            },
+            name: 'dog-foo'
+        );
 
         $this->router->respond(
             path: '/dog/[i:dog_id]?',
             callback: function () {
-            }
-        )->setName('dog-optional-details');
+            },
+            name: 'dog-optional-details'
+        );
 
         $this->router->respond(
             path: '@/dog/regex',
             callback: function () {
-            }
-        )->setName('dog-regex');
+            },
+            name: 'dog-regex'
+        );
 
         $this->router->respond(
             path: '!@/dog/regex',
             callback: function () {
-            }
-        )->setName('dog-neg-regex');
+            },
+            name: 'dog-neg-regex'
+        );
 
         $this->router->respond(
             path: '@\.(json|csv)$',
             callback: function () {
-            }
-        )->setName('complex-regex');
+            },
+            name: 'complex-regex'
+        );
 
         $this->router->respond(
             path: '!@^/admin/',
             callback: function () {
-            }
-        )->setName('complex-neg-regex');
+            },
+            name: 'complex-neg-regex'
+        );
 
         $this->router->dispatch(
             MockRequestFactory::create('/', 'HEAD')
@@ -2348,7 +2456,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testOptionsAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->options(
@@ -2409,7 +2518,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testGetAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->get(
@@ -2436,7 +2546,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testPostAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->post(
@@ -2463,7 +2574,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testPutAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->put(
@@ -2490,7 +2602,8 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
      */
     public function testDeleteAlias(): void
     {
-        $this->expectOutputString('1,2,');
+        // The route without a path is middleware: it runs first
+        $this->expectOutputString('2,1,');
 
         // With path
         $this->router->delete(
@@ -2879,17 +2992,19 @@ class RoutingTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
-     * @throws InvalidArgumentException
+     * @throws Throwable
      */
     public function testRespondAcceptsHttpMethodCases(): void
     {
         $ran = [];
-        $single = $this->router->respond(HttpMethod::GET, '/', function () use (&$ran): void {
+        $this->router->respond(HttpMethod::GET, '/', function () use (&$ran): void {
             $ran[] = 'get';
         });
-        $list = $this->router->respond([HttpMethod::PUT, 'POST'], '/', function () use (&$ran): void {
+        $single = $this->lastRoute();
+        $this->router->respond([HttpMethod::PUT, 'POST'], '/', function () use (&$ran): void {
             $ran[] = 'put-post';
         });
+        $list = $this->lastRoute();
 
         $this->assertSame('GET', $single->method);
         $this->assertSame(['PUT', 'POST'], $list->method);

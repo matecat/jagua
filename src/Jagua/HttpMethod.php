@@ -23,4 +23,21 @@ enum HttpMethod: string
     case TRACE = 'TRACE';
     case CONNECT = 'CONNECT';
 
+    /**
+     * The method names a route factory takes: each case becomes its value (the uppercase name), a string and a
+     * null stay as they are
+     *
+     * @param HttpMethod|string|array<HttpMethod|string>|null $method
+     *
+     * @return ($method is array ? array<string> : string|null)
+     */
+    public static function namesOf(HttpMethod|string|array|null $method): string|array|null
+    {
+        if (is_array($method)) {
+            // A value of another type reaches the route factory as it is, and the factory rejects it
+            return array_map(static fn($m) => $m instanceof self ? $m->value : $m, $method);
+        }
+
+        return $method instanceof self ? $method->value : $method;
+    }
 }

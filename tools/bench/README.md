@@ -7,7 +7,7 @@ off, and compare runs made on the same machine.
 |---|---|---|
 | `suites.php` | php-router-benchmark suites 4, 5, 6 and 8 (register, then dispatch), median of 20 runs | yes |
 | `compete.php <router>` | suite 8 for Jagua and for `fastroute`, `jaunt`, `symfony-compiled`, `symfony-urlmatcher`: registration and dispatch timed apart | yes |
-| `profile-dispatch.php` | suite 8: share of the dispatch time spent in the route lookup (`RouteMatcher::match()`) | yes |
+| `profile-dispatch.php` | suite 8: share of the dispatch time spent in the route lookup (`Router::match()`) | yes |
 | `scale.php` | 10000 generated routes, 100 dispatches, in a random layout and with every route under `/[:lang]` | no |
 | `matecat-timing.php` | the MateCat route table (`tests/fixtures/matecat/routes.json`): registration, then one dispatch per sample request (GET and POST, one POST with `X-HTTP-Method-Override`) | no |
 

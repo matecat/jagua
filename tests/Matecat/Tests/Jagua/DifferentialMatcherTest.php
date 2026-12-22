@@ -7,6 +7,7 @@ namespace Matecat\Jagua\Tests;
 use Closure;
 use InvalidArgumentException;
 use JsonException;
+use Matecat\Jagua\AbstractRouteFactory;
 use Matecat\Jagua\Exceptions\RoutePathCompilationException;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\Route;
@@ -66,8 +67,8 @@ final class DifferentialMatcherTest extends TestCase
     }
 
     /**
-     * The default index finds every route the reference matches, with the same params,
-     * in registration order.
+     * The default index finds every route the reference matches, with the same params, in dispatch
+     * order: the middleware first, then the other routes, each in registration order.
      *
      * @param list<array{string, string}> $table
      * @param list<string>                $uris
@@ -87,11 +88,15 @@ final class DifferentialMatcherTest extends TestCase
         foreach ($uris as $uri) {
             $expected = $reference->match($uri);
             $actual = $match($uri);
+            // Dispatch order: the middleware first, then the other routes, each in registration order
             $ordinals = array_keys($actual);
-            $sorted = $ordinals;
-            sort($sorted);
-            if ($ordinals !== $sorted) {
-                $differences[] = sprintf('%s: routes %s not in registration order', $uri, json_encode($ordinals));
+            $inOrder = $ordinals;
+            usort(
+                $inOrder,
+                static fn(int $a, int $b): int => [!$routes[$a]->isMiddleware, $a] <=> [!$routes[$b]->isMiddleware, $b]
+            );
+            if ($ordinals !== $inOrder) {
+                $differences[] = sprintf('%s: routes %s not in dispatch order', $uri, json_encode($ordinals));
             }
             ksort($actual);
             if ($actual !== $expected) {
@@ -186,6 +191,9 @@ final class DifferentialMatcherTest extends TestCase
     /**
      * Registers the table on a new Router, with no method and a no-op callback.
      *
+     * The routes come from a factory that records each one it builds: routes() is never called, so
+     * every match runs on a Router that holds only pending routes, as in production.
+     *
      * @param list<array{string, string}> $table
      *
      * @return array{Router, list<Route>}
@@ -194,11 +202,24 @@ final class DifferentialMatcherTest extends TestCase
      */
     private static function register(array $table): array
     {
-        $router = new Router();
-        $routes = [];
+        $factory = new class extends AbstractRouteFactory {
+            /** @var list<Route> */
+            public array $built = [];
+
+            /** @throws InvalidArgumentException */
+            public function build(
+                callable $callback,
+                ?string $path = Route::STAR_PATH,
+                string|array|null $method = null,
+                ?string $name = null
+            ): Route {
+                return $this->built[] = $this->newRoute($callback, $path, $method, $name);
+            }
+        };
+        $router = new Router(routeFactory: $factory);
         foreach ($table as [$namespace, $path]) {
-            $register = static function (Router $k) use ($path, &$routes): void {
-                $routes[] = $k->respond(null, $path, static fn() => null);
+            $register = static function (Router $k) use ($path): void {
+                $k->respond(null, $path, static fn() => null);
             };
             if ($namespace === '') {
                 $register($router);
@@ -207,7 +228,7 @@ final class DifferentialMatcherTest extends TestCase
             }
         }
 
-        return [$router, $routes];
+        return [$router, $factory->built];
     }
 
     /**
@@ -244,26 +265,11 @@ final class DifferentialMatcherTest extends TestCase
             $ordinals[spl_object_id($route)] = $ordinal;
         }
 
-        $filter = Closure::bind(
-            /** @return array{array<int, Route>, array<int, array<int|string, string|null>>} */
-            function (string $uri): array {
-                $params = [];
-                $matched = $this->routeMatcher->match($uri, 'GET', $params);
-
-                return [$matched, $params];
-            },
-            $router,
-            Router::class
-        );
-        assert($filter instanceof Closure);
-
-        return static function (string $uri) use ($filter, $ordinals): array {
-            /** @var array{array<int, Route>, array<int, array<int|string, string|null>>} $result */
-            $result = $filter($uri);
-            [$matched, $params] = $result;
+        return static function (string $uri) use ($router, $ordinals): array {
+            $result = $router->match($uri, 'GET');
             $out = [];
-            foreach ($matched as $key => $route) {
-                $out[$ordinals[spl_object_id($route)]] = ReferenceMatcher::namedParams($params[$key] ?? []);
+            foreach ($result->inRunOrder() as $key => $route) {
+                $out[$ordinals[spl_object_id($route)]] = ReferenceMatcher::namedParams($result->params[$key] ?? []);
             }
 
             return $out;

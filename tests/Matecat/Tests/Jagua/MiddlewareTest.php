@@ -8,7 +8,6 @@ use Matecat\Jagua\HttpMethod;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
-use Matecat\Jagua\Routes\Route;
 use Throwable;
 
 /**
@@ -22,19 +21,18 @@ class MiddlewareTest extends AbstractJaguaTestCase
      */
     public function testMiddlewareRegistersACatchAllRoute(): void
     {
-        $route = $this->router->middleware(function (): void {
+        $this->router->middleware(function (): void {
             echo 'mw|';
         });
+        $route = $this->lastRoute();
         $this->router->respond('GET', '/r', function (): void {
             echo 'route';
         });
         $this->registerHttpErrorEcho();
 
-        $this->assertInstanceOf(Route::class, $route);
         $this->assertSame('*', $route->originalPath);
         $this->assertNull($route->method);
         $this->assertTrue($route->isMiddleware);
-        $this->assertFalse($route->countMatch);
         $this->assertDispatch('mw|route', 200, '/r');
         $this->assertDispatch('mw|404', 404, '/nothing');
     }
@@ -44,9 +42,10 @@ class MiddlewareTest extends AbstractJaguaTestCase
      */
     public function testMiddlewareTakesAMethod(): void
     {
-        $route = $this->router->middleware(function (Request $request, Response $response): void {
+        $this->router->middleware(function (Request $request, Response $response): void {
             $response->header('X-Preflight', 'yes');
         }, HttpMethod::OPTIONS);
+        $route = $this->lastRoute();
         $this->router->middleware(function (): void {
             echo 'write|';
         }, ['POST', HttpMethod::PUT]);
@@ -89,22 +88,26 @@ class MiddlewareTest extends AbstractJaguaTestCase
     }
 
     /**
-     * Middleware keeps its place in the registration order.
+     * Middleware runs before every other route, whatever the registration order. Among
+     * themselves, middleware keeps the registration order.
      *
      * @throws Throwable
      */
-    public function testMiddlewareRunsInRegistrationOrder(): void
+    public function testMiddlewareRunsBeforeTheRoutes(): void
     {
         $this->router->middleware(function (): void {
-            echo 'before|';
+            echo 'first|';
         });
         $this->router->respond('GET', '/r', function (): void {
-            echo 'route|';
+            echo 'route';
         });
         $this->router->middleware(function (): void {
-            echo 'after';
+            echo 'second|';
+        });
+        $this->router->respond('GET', '!/admin', function (): void {
+            echo 'not-admin|';
         });
 
-        $this->assertDispatch('before|route|after', 200, '/r');
+        $this->assertDispatch('first|second|not-admin|route', 200, '/r');
     }
 }

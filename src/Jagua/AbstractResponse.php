@@ -42,6 +42,12 @@ abstract class AbstractResponse
     private const array COMPRESSION_BUFFERS = ['ob_gzhandler', 'zlib output compression'];
 
     /**
+     * The status line text of a new response, (string)new HttpStatus(200), written out so that the constructor
+     * does not build it
+     */
+    private const string DEFAULT_STATUS = '200 OK';
+
+    /**
      * Properties
      */
 
@@ -125,7 +131,8 @@ abstract class AbstractResponse
     private bool $streamingAllowed = true;
 
     /**
-     * Whether chunk() may stream on any response while Router::dispatch() runs; see allowStreamingInDispatch()
+     * Whether chunk() may stream on any response while Router::dispatch() or Router::handle() runs; see
+     * allowStreamingInDispatch()
      *
      * @type boolean
      */
@@ -169,12 +176,13 @@ abstract class AbstractResponse
      */
     public function __construct(?string $body = null, int $status_code = 200, array $headers = [])
     {
-        // Set our body and code using our internal methods
-        $this->body($body ?? '');
-        $this->code($status_code);
+        // A new response is never locked, so the fields are set without the checks of body() and code()
+        $this->body = $body ?? '';
+        $this->status = new HttpStatus($status_code);
         // The default status is not a choice, so sendHeaders() may still follow PHP's own
-        $this->ownStatus = $status_code === 200 ? (string)$this->status : null;
+        $this->ownStatus = $status_code === 200 ? self::DEFAULT_STATUS : null;
 
+        // Kept as given, as header() keeps them
         $this->headers = new HeaderDataCollection($headers);
         $this->cookies = new ResponseCookieDataCollection();
     }
@@ -556,7 +564,9 @@ abstract class AbstractResponse
      * DISPATCH_CAPTURE_AND_PREPEND, and the request is not HEAD. When streaming is not allowed,
      * chunk() locks the response and writes its pieces into the output buffers, where dispatch()
      * handles them like any other output: it sends nothing and flushes nothing.
-     * While dispatch() runs, chunk() on any other response follows the same rule (see
+     * Router::handle() calls it too, and never allows streaming. It opens no output buffer, so
+     * chunk() writes its pieces to the buffer the caller opened, or straight to the output.
+     * While dispatch() or handle() runs, chunk() on any other response follows the same rule (see
      * allowStreamingInDispatch()).
      *
      * @internal
@@ -573,8 +583,9 @@ abstract class AbstractResponse
     /**
      * Set whether chunk() may stream on any response, until the next call
      *
-     * Router::dispatch() sets it while it runs, so a response its routes chunk follows the rule of its
-     * response, whenever it was created. A response keeps the rule its first chunk() call followed.
+     * Router::dispatch() and Router::handle() set it while they run, so a response their routes chunk
+     * follows the rule of their response, whenever it was created. A response
+     * keeps the rule its first chunk() call followed.
      *
      * @internal
      * @param bool $allowed

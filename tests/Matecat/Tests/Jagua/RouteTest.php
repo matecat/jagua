@@ -110,25 +110,6 @@ class RouteTest extends AbstractJaguaTestCase
     /**
      * @throws InvalidArgumentException
      */
-    public function testCountMatchGetSet(): void
-    {
-        // Test data
-        $test_callable = $this->getTestCallable();
-
-        // Empty constructor
-        $route = new Route($test_callable);
-
-        $this->assertTrue($route->countMatch);
-
-        // Set in constructor
-        $route = new Route($test_callable, '', null, null, false);
-
-        $this->assertFalse($route->countMatch);
-    }
-
-    /**
-     * @throws InvalidArgumentException
-     */
     public function testNameGetSet(): void
     {
         // Test data
@@ -141,13 +122,7 @@ class RouteTest extends AbstractJaguaTestCase
         $this->assertNull($route->getName());
 
         // Set in constructor
-        $route = new Route($test_callable, '', null, '', true, $test_name);
-
-        $this->assertSame($test_name, $route->getName());
-
-        // Set in method
-        $route = new Route($test_callable);
-        $route->setName($test_name);
+        $route = new Route($test_callable, '', null, '', $test_name);
 
         $this->assertSame($test_name, $route->getName());
     }

@@ -20,4 +20,12 @@ namespace Matecat\Jagua\Exceptions;
  */
 interface HttpExceptionInterface extends JaguaExceptionInterface
 {
+    /**
+     * The methods the URI allows, for the Allow header of a 405 the router throws
+     *
+     * Empty for any other HTTP error, and for a 405 built another way, such as abort(405).
+     *
+     * @return string[]
+     */
+    public function getAllowedMethods(): array;
 }

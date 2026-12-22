@@ -23,7 +23,7 @@ use Matecat\Jagua\ResponseCookie;
  * A DataCollection for HTTP response cookies
  *
  */
-class ResponseCookieDataCollection extends DataCollection
+final class ResponseCookieDataCollection extends DataCollection
 {
 
     /**

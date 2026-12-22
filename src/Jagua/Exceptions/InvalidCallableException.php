@@ -14,7 +14,7 @@ namespace Matecat\Jagua\Exceptions;
 use InvalidArgumentException;
 use Throwable;
 
-class InvalidCallableException extends InvalidArgumentException
+final class InvalidCallableException extends InvalidArgumentException
 {
     public function __construct(string $message = "", int $code = 0, ?Throwable $previous = null)
     {

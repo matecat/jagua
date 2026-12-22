@@ -39,7 +39,7 @@ use Matecat\Jagua\Exceptions\ValidationException;
  * @method static notIp()
  * @method static notRemoteIp()
  */
-class Validator
+final class Validator
 {
 
     /**
@@ -90,8 +90,8 @@ class Validator
         $this->str = $str;
         $this->err = $err;
 
-        if (!static::$default_added) {
-            static::addDefault();
+        if (!self::$default_added) {
+            self::addDefault();
         }
     }
 
@@ -102,49 +102,49 @@ class Validator
      */
     public static function addDefault(): void
     {
-        static::$methods['null'] = function (?string $str) {
+        self::$methods['null'] = function (?string $str) {
             return $str === null || $str === '';
         };
-        static::$methods['len'] = function (?string $str, int $min, ?int $max = null) {
+        self::$methods['len'] = function (?string $str, int $min, ?int $max = null) {
             // Count characters, not bytes: "é" is 1 character (2 bytes in UTF-8).
             $len = mb_strlen($str ?? '', 'UTF-8');
             return null === $max ? $len === $min : $len >= $min && $len <= $max;
         };
-        static::$methods['int'] = function (?string $str) {
+        self::$methods['int'] = function (?string $str) {
             return (string)$str === ((string)(int)$str);
         };
-        static::$methods['float'] = function (?string $str) {
+        self::$methods['float'] = function (?string $str) {
             return (string)$str === ((string)(float)$str);
         };
-        static::$methods['email'] = function (?string $str) {
+        self::$methods['email'] = function (?string $str) {
             return filter_var($str, FILTER_VALIDATE_EMAIL) !== false;
         };
-        static::$methods['url'] = function (?string $str) {
+        self::$methods['url'] = function (?string $str) {
             return filter_var($str, FILTER_VALIDATE_URL) !== false;
         };
-        static::$methods['ip'] = function (?string $str) {
+        self::$methods['ip'] = function (?string $str) {
             return filter_var($str, FILTER_VALIDATE_IP) !== false;
         };
-        static::$methods['remoteip'] = function (?string $str) {
+        self::$methods['remoteip'] = function (?string $str) {
             return filter_var($str, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
         };
-        static::$methods['alnum'] = function (?string $str) {
+        self::$methods['alnum'] = function (?string $str) {
             return ctype_alnum($str);
         };
-        static::$methods['alpha'] = function (?string $str) {
+        self::$methods['alpha'] = function (?string $str) {
             return ctype_alpha($str);
         };
-        static::$methods['contains'] = function (?string $str, string $needle) {
+        self::$methods['contains'] = function (?string $str, string $needle) {
             return str_contains($str ?? '', $needle);
         };
-        static::$methods['regex'] = function (?string $str, string $pattern) {
+        self::$methods['regex'] = function (?string $str, string $pattern) {
             return preg_match($pattern, $str ?? '');
         };
-        static::$methods['chars'] = function (?string $str, string $chars) {
+        self::$methods['chars'] = function (?string $str, string $chars) {
             return preg_match("/^[$chars]++$/i", $str ?? '');
         };
 
-        static::$default_added = true;
+        self::$default_added = true;
     }
 
     /**
@@ -157,7 +157,7 @@ class Validator
      */
     public static function addValidator(string $method, callable $callback): void
     {
-        static::$methods[strtolower($method)] = $callback;
+        self::$methods[strtolower($method)] = $callback;
     }
 
     /**
@@ -189,11 +189,11 @@ class Validator
 
         $validator = strtolower($validator);
 
-        if (!$validator || !isset(static::$methods[$validator])) {
+        if (!$validator || !isset(self::$methods[$validator])) {
             throw new BadMethodCallException('Unknown method ' . $method . '()');
         }
 
-        $validator = static::$methods[$validator];
+        $validator = self::$methods[$validator];
         array_unshift($args, $this->str);
         $result = $validator(...$args);
 

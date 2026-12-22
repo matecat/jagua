@@ -3,6 +3,7 @@ parameters:
     paths:
         - src
         - tests
+        - tools/bench
     scanFiles:
         - tests/functions-bootstrap.php
     excludePaths:
@@ -23,4 +24,16 @@ parameters:
             - PHPUnit\Framework\ExpectationFailedException
             - PHPUnit\Framework\GeneratorNotSupportedException
             - PHPUnit\Framework\InvalidArgumentException
+            # A bug in the code that drives the route index: see the class
+            - Matecat\Jagua\Exceptions\InvalidRouteOrdinalException
+            # A route cache error is a deploy error to fix, not a condition to catch: see the class
+            - Matecat\Jagua\Exceptions\RouteCacheException
+            # A write to a request collection is a bug to fix, not a condition to catch: see the class
+            - Matecat\Jagua\Exceptions\ReadOnlyCollectionException
     treatPhpDocTypesAsCertain: false
+    ignoreErrors:
+        # compete.php measures other routers, which a php-router-benchmark checkout installs, not this repository
+        -
+            identifier: class.notFound
+            message: '#(Jaunt|FastRoute|Symfony)\\#'
+            path: tools/bench/compete.php

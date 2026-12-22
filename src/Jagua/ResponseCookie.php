@@ -21,7 +21,7 @@ use InvalidArgumentException;
  *
  * Class to represent an HTTP response cookie
  */
-class ResponseCookie
+final class ResponseCookie
 {
     /**
      * The characters PHP's setcookie() refuses in a cookie path or domain, plus NUL

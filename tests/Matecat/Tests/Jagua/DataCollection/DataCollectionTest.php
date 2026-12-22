@@ -12,10 +12,12 @@
 
 namespace Matecat\Jagua\Tests\DataCollection;
 
+use JsonException;
 use Matecat\Jagua\DataCollection\DataCollection;
 use Matecat\Jagua\Tests\AbstractJaguaTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
+use TypeError;
 
 /**
  * DataCollectionTest
@@ -401,5 +403,63 @@ class DataCollectionTest extends AbstractJaguaTestCase
     {
         $this->assertSame(count($sample_data), $data_collection->count());
         $this->assertGreaterThan(1, $data_collection->count());
+    }
+
+    /**
+     * Array syntax takes an int key, as an array does: a request with "?7=a" holds the int key 7
+     */
+    public function testArrayAccessTakesAnIntKey(): void
+    {
+        $data_collection = new DataCollection([7 => 'a']);
+
+        $this->assertSame('a', $data_collection[7]);
+        $this->assertTrue(isset($data_collection[7]));
+
+        $data_collection[8] = 'b';
+        $this->assertSame([7 => 'a', 8 => 'b'], $data_collection->all());
+
+        unset($data_collection[7]);
+        $this->assertSame([8 => 'b'], $data_collection->all());
+    }
+
+    /**
+     * An append has no key to set, so it fails with a TypeError that says so, rather than store the value under an
+     * empty key
+     */
+    public function testAnAppendThroughArraySyntaxFails(): void
+    {
+        $data_collection = new DataCollection();
+
+        $this->expectException(TypeError::class);
+        $this->expectExceptionMessage('an append ($collection[] = $value) has none');
+        // @phpstan-ignore offsetAssign.dimType (the append is what this test checks)
+        $data_collection[] = 'a';
+    }
+
+    /**
+     * json_encode() gives the values, not the empty object that a class with no public property encodes to
+     *
+     * @throws JsonException
+     */
+    public function testJsonEncodeGivesTheValues(): void
+    {
+        $values = ['id' => '7', 0 => 'zero'];
+
+        $this->assertSame(
+            json_encode($values, JSON_THROW_ON_ERROR),
+            json_encode(new DataCollection($values), JSON_THROW_ON_ERROR)
+        );
+    }
+
+    /**
+     * json_encode() gives a JSON object even with no value or with keys 0 to n, which PHP encodes as a JSON array,
+     * so a client reads the same shape whatever the collection holds
+     *
+     * @throws JsonException
+     */
+    public function testJsonEncodeGivesAnObjectForAnEmptyOrAListCollection(): void
+    {
+        $this->assertSame('{}', json_encode(new DataCollection(), JSON_THROW_ON_ERROR));
+        $this->assertSame('{"0":"a","1":"b"}', json_encode(new DataCollection(['a', 'b']), JSON_THROW_ON_ERROR));
     }
 }

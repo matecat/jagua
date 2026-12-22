@@ -13,6 +13,7 @@ namespace Matecat\Jagua\Tests;
 
 use Matecat\Jagua\Exceptions\ValidationException;
 use Matecat\Jagua\Router;
+use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
@@ -54,6 +55,23 @@ abstract class AbstractJaguaTestCase extends TestCase
         // Create a new router,
         // since we need one pretty much everywhere
         $this->router = new Router();
+    }
+
+    /**
+     * The last route of routes()->all() on a Router (the shared one by default): respond() returns nothing
+     *
+     * After respond() calls, that is the last route registered. It calls routes(), so the pending
+     * routes join the collection and the name keys are built here
+     *
+     * @throws Throwable
+     */
+    protected function lastRoute(?Router $router = null): Route
+    {
+        $routes = ($router ?? $this->router)->routes()->all();
+        $route = end($routes);
+        $this->assertInstanceOf(Route::class, $route, 'no route registered');
+
+        return $route;
     }
 
     protected static function getTestFile(string $file): string

@@ -20,6 +20,6 @@ use OverflowException;
  *
  * Exception used for when a service is attempted to be registered that already exists
  */
-class DuplicateServiceException extends OverflowException implements JaguaExceptionInterface
+final class DuplicateServiceException extends OverflowException implements JaguaExceptionInterface
 {
 }

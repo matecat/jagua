@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
+use Matecat\Jagua\Exceptions\LockedResponseException;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 
@@ -62,19 +63,30 @@ function generateRoutes(int $count, int $seed, bool $langPrefix): array
 
 /**
  * @param list<array{register: string, path: string, result: string}> $routes
+ *
+ * @throws InvalidArgumentException
+ * @throws LockedResponseException
  */
 function runScaleOnce(array $routes): float
 {
+    // The request data is read-only: one request per path, built before the clock starts
+    $tests = array_slice($routes, 0, 100);
+    $requests = array_map(
+        static fn(array $test): Request => new Request([], [], [], ['REQUEST_URI' => $test['path']]),
+        $tests
+    );
     gc_collect_cycles();
     $start = hrtime(true);
     $router = new Router();
-    $request = Request::createFromGlobals();
     foreach ($routes as $route) {
-        $router->respond('GET', $route['register'], static fn(Request $r): string => $r->one . $r->two);
+        $router->respond(
+            'GET',
+            $route['register'],
+            static fn(Request $r): string => $r->param('one') . $r->param('two')
+        );
     }
-    foreach (array_slice($routes, 0, 100) as $test) {
-        $request->server()->set('REQUEST_URI', $test['path']);
-        $router->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
+    foreach ($tests as $i => $test) {
+        $router->dispatch($requests[$i], capture: Router::DISPATCH_CAPTURE_AND_RETURN);
         // Two random routes can match the same URI; the first registered one answers.
         if ($router->response()->body() === '') {
             fwrite(STDERR, "NO MATCH {$test['path']}\n");

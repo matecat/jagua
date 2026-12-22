@@ -17,9 +17,10 @@ use Matecat\Jagua\Router;
 /**
  * The output buffers of one Router::dispatch() call
  *
- * start() opens the dispatch buffer. What the routes write with echo lands in it, or in the
- * buffers they open above it. At the end of the dispatch, capture() moves that output where the
- * DISPATCH_* mode says, and discard() drops it when an exception leaves dispatch().
+ * open() opens the dispatch buffer, unless the output goes out as the route writes it. What the
+ * routes write with echo lands in it, or in the buffers they open above it. At the end of the
+ * dispatch, capture() moves that output where the DISPATCH_* mode says, and discard() drops it when
+ * an exception leaves dispatch().
  *
  * @internal Router uses it; it is not part of the public API
  */
@@ -42,6 +43,24 @@ final class DispatchOutput
         ob_start();
 
         return new self(ob_get_level());
+    }
+
+    /**
+     * Open the dispatch buffer, unless the capture mode lets the output go out as the route writes it
+     *
+     * Only DISPATCH_NO_CAPTURE opens no buffer, and only when the output can go out at once: dispatch()
+     * sends the response and the request is not HEAD. Any other mode, an unknown one too, needs the
+     * buffer for capture().
+     *
+     * @param int $capture A Router::DISPATCH_* mode
+     * @param bool $streams Whether the output can go out as the route writes it: dispatch() sends the
+     *                      response, the request is not HEAD, and the mode keeps no copy of the output
+     *
+     * @return self|null The dispatch buffer, or null when the dispatch opens none
+     */
+    public static function open(int $capture, bool $streams): ?self
+    {
+        return $capture === Router::DISPATCH_NO_CAPTURE && $streams ? null : self::start();
     }
 
     /**
@@ -80,12 +99,7 @@ final class DispatchOutput
             $captured = $this->closable() ? $this->close($skipUnstartedCompression) : null;
 
             if ($isHead) {
-                // A HEAD response has no body. A locked response (the route or an error handler
-                // locked it) keeps its body, and its output is dropped all the same.
-                if (!$response->isLocked()) {
-                    $response->body('');
-                }
-
+                // A HEAD response has no body: the Router empties it, and the output is dropped
                 return '';
             }
 

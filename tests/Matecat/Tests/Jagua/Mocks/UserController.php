@@ -46,6 +46,11 @@ class UserController
         return $value * 2;
     }
 
+    public function tripled(int $value): int
+    {
+        return $value * 3;
+    }
+
     /**
      * @throws LockedResponseException
      */

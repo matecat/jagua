@@ -20,6 +20,6 @@ use RuntimeException;
  *
  * Exception used for when a response is attempted to be sent after its already been sent
  */
-class ResponseAlreadySentException extends RuntimeException implements JaguaExceptionInterface
+final class ResponseAlreadySentException extends RuntimeException implements JaguaExceptionInterface
 {
 }

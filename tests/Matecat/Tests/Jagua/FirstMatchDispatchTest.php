@@ -7,15 +7,13 @@ namespace Matecat\Jagua\Tests;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Request;
 use Matecat\Jagua\Response;
-use Matecat\Jagua\Routes\Route;
-use Matecat\Jagua\Routes\RouteFactory;
 use Throwable;
 
 /**
  * Dispatch runs one route per request: the first one, in registration order, whose path and
- * method match. Middleware runs on every request it matches, in registration order, before or
- * after that route. A route is middleware when its path is "*" (global or inside a namespace)
- * or negated ("!...").
+ * method match. Middleware runs on every request it matches, before that route, wherever it is
+ * registered; among middleware, the registration order holds. A route is middleware when its
+ * path is "*" (global or inside a namespace) or negated ("!...").
  */
 class FirstMatchDispatchTest extends AbstractJaguaTestCase
 {
@@ -142,15 +140,14 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
     }
 
     /**
-     * Middleware keeps its place in the registration order: one registered after the routes
-     * runs after the route that answered.
+     * Middleware runs before the route that answers, even when it is registered after the routes.
      *
      * @throws Throwable
      */
-    public function testMiddlewareRunsAroundTheFirstMatchingRoute(): void
+    public function testMiddlewareRunsBeforeTheFirstMatchingRoute(): void
     {
         $this->router->respond(null, '*', function (): void {
-            echo 'before|';
+            echo 'first-mw|';
         });
         $this->router->respond('GET', '/users/[:name]', function (): void {
             echo 'profile|';
@@ -159,10 +156,10 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
             echo 'new-form|';
         });
         $this->router->respond(null, '*', function (): void {
-            echo 'after';
+            echo 'second-mw|';
         });
 
-        $this->assertDispatch('before|profile|after', 200, '/users/new');
+        $this->assertDispatch('first-mw|second-mw|profile|', 200, '/users/new');
     }
 
     /**
@@ -220,8 +217,47 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
     }
 
     /**
-     * A negated route is middleware: it runs with the first matching route, and it counts as a
-     * match, so a URI that only a negated route matches answers 200.
+     * A namespaced "*" registered after a route of its namespace still runs before that route.
+     *
+     * @throws Throwable
+     */
+    public function testNamespacedMiddlewareRegisteredLastRunsBeforeTheRoute(): void
+    {
+        $this->router->with('/api', function (Router $router): void {
+            $router->respond('GET', '/users', function (): void {
+                echo 'users';
+            });
+            $router->respond(null, '*', function (): void {
+                echo 'api|';
+            });
+        });
+
+        $this->assertDispatch('api|users', 200, '/api/users');
+    }
+
+    /**
+     * skipRemaining() in a middleware registered after the route stops the route: the middleware
+     * ran first, so no route answers and the request gives 404.
+     *
+     * @throws Throwable
+     */
+    public function testSkipRemainingInMiddlewareRegisteredLastStopsTheRoute(): void
+    {
+        $this->router->respond('GET', '/x', function (): void {
+            echo 'route|';
+        });
+        $this->router->respond(null, '*', function ($rq, $rs, $service, $app, Router $router): void {
+            echo 'mw|';
+            $router->skipRemaining();
+        });
+        $this->registerHttpErrorEcho();
+
+        $this->assertDispatch('mw|404', 404, '/x');
+    }
+
+    /**
+     * A negated route is middleware: it runs with the first matching route, but it does not answer
+     * the request, so a URI that only a negated route matches answers 404, as with a "*" route.
      *
      * @throws Throwable
      */
@@ -243,7 +279,7 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
 
         $this->assertDispatch('not-admin|not-admin-regex|home', 200, '/home');
         $this->assertDispatch('admin', 200, '/admin');
-        $this->assertDispatch('not-admin|not-admin-regex|', 200, '/other');
+        $this->assertDispatch('not-admin|not-admin-regex|404', 404, '/other');
     }
 
     /**
@@ -353,22 +389,23 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
     }
 
     /**
-     * skipThis() in the last plain route still lets the middleware registered after it run.
+     * skipThis() in the only plain route gives 404; the middleware, registered after the route,
+     * ran before it.
      *
      * @throws Throwable
      */
-    public function testSkipThisInTheLastRouteStillRunsTheLaterMiddleware(): void
+    public function testSkipThisInTheOnlyRouteGives404AfterTheMiddleware(): void
     {
         $this->router->respond('GET', '/x', function ($rq, $rs, $service, $app, Router $router): void {
             echo 'first|';
             $router->skipThis();
         });
         $this->router->respond(null, '*', function (): void {
-            echo 'after';
+            echo 'mw|';
         });
         $this->registerHttpErrorEcho();
 
-        $this->assertDispatch('first|after404', 404, '/x');
+        $this->assertDispatch('mw|first|404', 404, '/x');
     }
     /**
      * A declared "/*" is a plain path, as in klein.php: it matches only the URI "/*", and never
@@ -389,39 +426,5 @@ class FirstMatchDispatchTest extends AbstractJaguaTestCase
         $this->assertDispatch('health', 200, '/health');
         $this->assertDispatch('slash-star', 200, '/*');
         $this->assertDispatch('404', 404, '/other');
-    }
-
-    /**
-     * A route that does not count as a match (count_match false, from a custom route factory)
-     * runs like middleware: it does not take the place of the route that answers.
-     *
-     * @throws Throwable
-     */
-    public function testARouteThatDoesNotCountRunsWithoutTakingThePlaceOfTheRouteThatAnswers(): void
-    {
-        $factory = new class extends RouteFactory {
-            public function build(
-                callable $callback,
-                ?string $path = Route::STAR_PATH,
-                string|array|null $method = null,
-                bool $count_match = true,
-                ?string $name = null
-            ): Route {
-                return new Route($callback, $path, $method, $this->namespace, $path !== '/[:page]', $name);
-            }
-        };
-        $this->router = new Router(routeFactory: $factory);
-        $this->router->respond('GET', '/[:page]', function (): void {
-            echo 'log;';
-        });
-        $this->router->respond('GET', '/log', function (): void {
-            echo 'answer;';
-        });
-        $this->router->respond('GET', '/log', function (): void {
-            echo 'second;';
-        });
-        $this->registerHttpErrorEcho();
-
-        $this->assertDispatch('log;answer;', 200, '/log');
     }
 }

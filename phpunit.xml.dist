@@ -24,6 +24,14 @@
         </include>
     </source>
 
+    <php>
+        <!-- Stops a test that loops forever, as a mutant can, after 120 seconds of CPU time. The limit
+             covers the whole run of one PHP process, so it stays well above the full suite with coverage.
+             PHPUnit copies it into the child process of a test that runs in a separate process: a looping
+             child would otherwise outlive the timeout of Infection, which ends only the parent. -->
+        <ini name="max_execution_time" value="120"/>
+    </php>
+
     <testsuites>
         <testsuite name="Jagua Test Suite">
             <directory>./tests/Matecat</directory>

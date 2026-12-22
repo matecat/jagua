@@ -197,6 +197,8 @@ class CallbackScopeTest extends AbstractJaguaTestCase
     {
         $callback = static fn (): string => 'ok';
 
-        $this->assertSame($callback, $this->router->respond('GET', '/x', $callback)->callback);
+        $this->router->respond('GET', '/x', $callback);
+
+        $this->assertSame($callback, $this->lastRoute()->callback);
     }
 }

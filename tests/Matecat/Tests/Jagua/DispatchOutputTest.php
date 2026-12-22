@@ -33,6 +33,41 @@ class DispatchOutputTest extends TestCase
     }
 
     /**
+     * @return array<string, array{int, bool, bool}> capture mode, whether the output can go out as the route
+     *     writes it, whether a buffer opens
+     */
+    public static function openProvider(): array
+    {
+        return [
+            'no capture, streams' => [Router::DISPATCH_NO_CAPTURE, true, false],
+            'no capture, does not stream' => [Router::DISPATCH_NO_CAPTURE, false, true],
+            'return' => [Router::DISPATCH_CAPTURE_AND_RETURN, true, true],
+            'replace' => [Router::DISPATCH_CAPTURE_AND_REPLACE, true, true],
+            'prepend' => [Router::DISPATCH_CAPTURE_AND_PREPEND, true, true],
+            'append' => [Router::DISPATCH_CAPTURE_AND_APPEND, true, true],
+            'unknown mode' => [99, true, true],
+        ];
+    }
+
+    /**
+     * Only DISPATCH_NO_CAPTURE, when the output can go out as the route writes it, opens no buffer
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('openProvider')]
+    public function testOpenStartsABufferUnlessTheOutputGoesOutAtOnce(int $capture, bool $streams, bool $opens): void
+    {
+        $level = ob_get_level();
+        $output = DispatchOutput::open($capture, $streams);
+
+        $this->assertSame($opens, $output !== null);
+        $this->assertSame($level + ($opens ? 1 : 0), ob_get_level());
+
+        $output?->discard();
+        $this->assertSame($level, ob_get_level());
+    }
+
+    /**
      * @throws Throwable
      */
     public function testCaptureAndReturnGivesTheOutputAndClosesTheBuffer(): void
@@ -89,14 +124,14 @@ class DispatchOutputTest extends TestCase
     /**
      * @throws Throwable
      */
-    public function testHeadDropsTheOutputAndTheBody(): void
+    public function testHeadDropsTheOutputAndLeavesTheBody(): void
     {
         $response = new Response('body');
         $output = DispatchOutput::start();
         echo 'echoed';
 
         $this->assertSame('', $output->capture($response, Router::DISPATCH_NO_CAPTURE, true, false));
-        $this->assertSame('', $response->body());
+        $this->assertSame('body', $response->body());
     }
 
     /**

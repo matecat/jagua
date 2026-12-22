@@ -25,7 +25,7 @@ use Matecat\Jagua\Exceptions\LockedResponseException;
  *
  * @property mixed $name
  */
-class ServiceProvider
+final class ServiceProvider
 {
 
     /**
@@ -253,7 +253,7 @@ class ServiceProvider
                     return $text;
                 }
 
-                // Only allow safe URL characters — reject URLs with quotes, spaces, or angle brackets
+                // Only allow safe URL characters; reject URLs with quotes, spaces, or angle brackets
                 if (preg_match('/["\'<>\s]/', $decodedUrl)) {
                     return $text;
                 }

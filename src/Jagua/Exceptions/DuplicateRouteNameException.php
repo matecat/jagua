@@ -21,7 +21,7 @@ use OverflowException;
  *
  * Exception used for when two different routes are registered with the same name
  */
-class DuplicateRouteNameException extends OverflowException implements JaguaExceptionInterface
+final class DuplicateRouteNameException extends OverflowException implements JaguaExceptionInterface
 {
     /**
      * Create an exception for a route name used by two routes

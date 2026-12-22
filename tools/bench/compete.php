@@ -56,6 +56,8 @@ if (is_file("$benchDir/vendor/symfony/deprecation-contracts/function.php")) {
  * @param list<array{path: string, result: string, register: string}> $tests
  *
  * @return callable(string): string
+ *
+ * @throws InvalidArgumentException
  */
 function buildRouter(string $router, array $tests): callable
 {
@@ -66,12 +68,13 @@ function buildRouter(string $router, array $tests): callable
                 $jagua->respond(
                     'GET',
                     $test['register'],
-                    static fn(Request $r): string => $r->one . $r->two
+                    static fn(Request $r): string => $r->param('one') . $r->param('two')
                 );
             }
-            $request = Request::createFromGlobals();
-            return static function (string $path) use ($jagua, $request): string {
-                $request->server()->set('REQUEST_URI', $path);
+            // The request data is read-only, so each dispatch gets a request for its path, as each other router
+            // gets the path
+            return static function (string $path) use ($jagua): string {
+                $request = new Request([], [], [], ['REQUEST_URI' => $path]);
                 $jagua->dispatch($request, capture: Router::DISPATCH_CAPTURE_AND_RETURN);
                 return (string)$jagua->response()->body();
             };
@@ -140,6 +143,8 @@ function buildRouter(string $router, array $tests): callable
  * @param list<array{path: string, result: string, register: string}> $tests
  *
  * @return array{float, float} registration ms, dispatch ms
+ *
+ * @throws InvalidArgumentException
  */
 function runCompeteOnce(string $router, array $tests): array
 {

@@ -23,10 +23,12 @@ use Matecat\Jagua\Tests\Mocks\StaticHandlerTrait;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\IgnoreDeprecations;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use InvalidArgumentException;
 use ReflectionMethod;
 use Throwable;
 use TypeError;
+use WeakReference;
 
 /**
  * A lazy callback, [SomeClass::class, 'method'], is a route callback whose class is given by name,
@@ -102,6 +104,40 @@ class LazyCallbackTest extends AbstractJaguaTestCase
 
         $this->assertDispatch('show:42', 200, '/users/42');
         $this->assertSame(1, UserController::$instances);
+    }
+
+    /**
+     * The lazy callback keeps what it learned about the method, never the instance.
+     *
+     * @throws Throwable
+     */
+    public function testEveryCallOfANonStaticMethodBuildsANewInstance(): void
+    {
+        $this->router->respond('GET', '/users/[i:id]', [UserController::class, 'show']);
+
+        $this->assertDispatch('show:1', 200, '/users/1');
+        $this->assertDispatch('show:2', 200, '/users/2');
+        $this->assertSame(2, UserController::$instances);
+    }
+
+    /**
+     * A lazy callback that failed is checked again on the next call, so a class that exists by then runs.
+     * In its own process: the alias, once made, stays for the rest of the process.
+     *
+     * @throws Throwable
+     */
+    #[RunInSeparateProcess]
+    public function testALazyCallbackThatFailedIsCheckedAgain(): void
+    {
+        $later = __NAMESPACE__ . '\\Mocks\\DefinedLaterController';
+        $this->router->respond('GET', '/users', [$later, 'list']);
+        $this->catchErrors();
+
+        $this->dispatchAndReturnOutput(MockRequestFactory::create('/users'));
+        $this->assertCount(1, $this->caught);
+
+        class_alias(UserController::class, $later);
+        $this->assertSame('static:/users', $this->dispatchAndReturnOutput(MockRequestFactory::create('/users')));
     }
 
     /**
@@ -202,7 +238,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
      */
     public function testTheRouteCallbackCanBeCalledWithoutTheRouter(): void
     {
-        $route = $this->router->respond('GET', '/named', [UserController::class, 'named']);
+        $this->router->respond('GET', '/named', [UserController::class, 'named']);
+        $route = $this->lastRoute();
 
         $this->assertSame('returned', ($route->callback)());
     }
@@ -213,23 +250,85 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     public function testACallWithoutTheRouterUsesTheFactoryOfTheRegisteringRouter(): void
     {
         $this->router->setLazyCallbackFactory(fn(string $class, string $method, array $args): string => 'registering');
-        $route = $this->router->respond('GET', '/named', [UserController::class, 'named']);
+        $this->router->respond('GET', '/named', [UserController::class, 'named']);
+        $route = $this->lastRoute();
 
         $this->assertSame('registering', ($route->callback)());
     }
 
     /**
-     * Router declares strict_types: the method gets its args as from a call written in Router
+     * A Router with a lazy route is freed as soon as the app drops it: the route callback does not hold the
+     * Router, so no reference cycle waits for the cycle collector (late, in a long-running worker)
      *
      * @throws Throwable
      */
-    public function testALazyCallbackKeepsTheStrictTypesOfTheRouter(): void
+    public function testARouterWithALazyRouteIsFreedWithoutTheCycleCollector(): void
     {
-        $route = $this->router->respond('GET', '/doubled', [UserController::class, 'doubled']);
+        $router = new Router();
+        $router->respond('GET', '/named', [UserController::class, 'named']);
+        $weak = WeakReference::create($router);
 
-        $this->expectException(TypeError::class);
+        $wasEnabled = gc_enabled();
+        gc_disable();
+        try {
+            unset($router);
+            $this->assertNull($weak->get());
+        } finally {
+            if ($wasEnabled) {
+                gc_enable();
+            }
+        }
+    }
 
-        ($route->callback)('5');
+    /**
+     * A route callback kept after its Router was freed still runs, through the default factory
+     *
+     * @throws Throwable
+     */
+    public function testACallbackKeptAfterItsRouterWasFreedStillRuns(): void
+    {
+        $router = new Router();
+        $router->setLazyCallbackFactory(fn(string $class, string $method, array $args): string => 'registering');
+        $router->respond('GET', '/named', [UserController::class, 'named']);
+        $route = $this->lastRoute($router);
+        unset($router);
+        gc_collect_cycles();
+
+        $this->assertSame('returned', ($route->callback)());
+    }
+
+    /**
+     * Router declares strict_types: the method gets its args as from a call written in Router, on the first call,
+     * which checks the method, and on a later call, which reuses the check
+     *
+     * @throws Throwable
+     */
+    #[DataProvider('typedMethods')]
+    public function testALazyCallbackKeepsTheStrictTypesOfTheRouter(string $method, int $expected): void
+    {
+        $this->router->respond('GET', '/typed', [UserController::class, $method]);
+        $route = $this->lastRoute();
+
+        for ($call = 1; $call <= 2; $call++) {
+            try {
+                ($route->callback)('5');
+                $this->fail("Call $call must refuse a string for an int.");
+            } catch (TypeError) {
+                // The coercion a call from a file without strict_types would make did not happen
+            }
+            $this->assertSame($expected, ($route->callback)(5));
+        }
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function typedMethods(): array
+    {
+        return [
+            'static' => ['doubled', 10],
+            'non-static' => ['tripled', 15],
+        ];
     }
 
     /**
@@ -358,7 +457,7 @@ class LazyCallbackTest extends AbstractJaguaTestCase
     /**
      * @throws Throwable
      */
-    public function testTheFactoryGetsTheClassTheMethodAndTheSevenCallbackArgs(): void
+    public function testTheFactoryGetsTheClassTheMethodAndTheFiveCallbackArgs(): void
     {
         $calls = [];
         $this->setRecordingFactory($calls);
@@ -370,14 +469,12 @@ class LazyCallbackTest extends AbstractJaguaTestCase
         [$class, $method, $args] = $calls[0];
         $this->assertSame(UserController::class, $class);
         $this->assertSame('show', $method);
-        $this->assertCount(7, $args);
+        $this->assertCount(5, $args);
         $this->assertInstanceOf(Request::class, $args[0]);
         $this->assertSame($this->router->response(), $args[1]);
         $this->assertSame($this->router->service(), $args[2]);
         $this->assertSame($this->router->app(), $args[3]);
         $this->assertSame($this->router, $args[4]);
-        $this->assertInstanceOf(RouteCollection::class, $args[5]);
-        $this->assertIsArray($args[6]);
         $this->assertSame(0, UserController::$instances);
     }
 
@@ -596,7 +693,8 @@ class LazyCallbackTest extends AbstractJaguaTestCase
      */
     public function testTheRouteCallbackOfALazyCallbackIsCallable(): void
     {
-        $route = $this->router->respond('GET', '/users', [UserController::class, 'list']);
+        $this->router->respond('GET', '/users', [UserController::class, 'list']);
+        $route = $this->lastRoute();
 
         $this->assertIsCallable($route->callback);
         $this->assertNotInstanceOf(AbstractResponse::class, $route->callback);
