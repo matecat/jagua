@@ -85,7 +85,8 @@ PHP does not check the class name in a `catch`: a `catch (UnhandledException $e)
 
 With a router that runs inside a route of another router, the exceptions of the inner one reach the outer one with
 their type: an HTTP exception goes to the outer `onHttpError()` handlers, and a `skipThis()` or `skipRemaining()` called
-in an inner `onHttpError()` handler or `afterDispatch()` callback acts on the outer routes.
+in an inner `onHttpError()` handler or `afterDispatch()` callback acts on the outer routes. A call in an inner
+`onError()` handler already did.
 
 ### `onError()` takes a callable only
 
