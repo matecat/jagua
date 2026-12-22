@@ -204,8 +204,10 @@ class MutationCoverageTest extends AbstractJaguaTestCase
      */
     public function testErrorCallbackLocksTheResponse(): void
     {
-        $this->router->onError(function (): void {
+        $this->router->onError(function (): bool {
             echo 'handled';
+
+            return true;
         });
         $this->router->respond(callback: function (): void {
             throw new Exception('boom');

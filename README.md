@@ -249,6 +249,8 @@ $router->respond(path: '/report/latest', callback: function ($request, $response
 $router->onError(function ($router, $err_msg) {
     $router->service()->flash($err_msg);
     $router->service()->back();
+
+    return true; // handled: without it, the exception leaves dispatch() after this handler
 });
 
 // $app stores lazy services, e.g. if you don't want to

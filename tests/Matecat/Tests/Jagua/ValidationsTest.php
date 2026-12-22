@@ -61,13 +61,15 @@ class ValidationsTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         parent::tearDown();
     }
 
-    public function errorHandler(mixed $response, mixed $message, mixed $type, mixed $exception): void
+    public function errorHandler(mixed $response, mixed $message, mixed $type, mixed $exception): bool
     {
         if (!empty($message) && $message != 'Validation failed') {
             echo $message;
         } else {
             echo 'fail';
         }
+
+        return true;
     }
 
     protected function validator(?string $string, ?string $error_message = null): Validator

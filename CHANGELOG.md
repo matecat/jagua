@@ -7,6 +7,12 @@
 - The `$callback` parameter of `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()`
   is now `callable|array|string|null`. A `Router` subclass that overrides one of them must add `string` to the type:
   until then PHP stops with a fatal error. See UPGRADING.md.
+- An `onError()` handler must return `true` when it handled the exception. With any other value the exception leaves
+  `dispatch()` or `handle()` after the handler, as it does without a handler. Before, an exception counted as handled
+  when the handler did not throw. A redirect target, such as `onError('/error-page')`, needs no change. See
+  UPGRADING.md.
+- The response code is 500 when the `onError()` handler starts, unless the response is locked. Before, a handler that
+  set no code sent a 200, or the code the route or the HTTP error had set.
 
 ### Features
 

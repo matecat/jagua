@@ -990,9 +990,9 @@ class Router implements LoggerAwareInterface
      * @param AbstractResponse|null $response The response to give to each callback; a new Response by default
      *
      * @return AbstractResponse The response of the request: the one given, or the one a route returned
-     * @throws Throwable A RouteCacheException as it is. Otherwise what an error handler rethrows; with no
-     *                   error handler, a RoutePathCompilationException as it is and anything else as an
-     *                   UnhandledException.
+     * @throws Throwable A RouteCacheException as it is. Otherwise what the error handler throws; with no
+     *                   error handler, or one that does not return true, a RoutePathCompilationException as
+     *                   it is and anything else as an UnhandledException.
      */
     public function handle(Request $request, ?AbstractResponse $response = null): AbstractResponse
     {
@@ -1302,8 +1302,10 @@ class Router implements LoggerAwareInterface
      * Sets the error callback
      *
      * It replaces the one set before: only the callback set last runs. It gets ($router, $message,
-     * $exception_class, $throwable). A string that is not callable when an error comes is a redirect target:
-     * the response redirects there.
+     * $exception_class, $throwable), on a response whose code is 500 unless it is locked. It must return true
+     * when it handled the exception: with any other value the exception leaves dispatch() or handle() after the
+     * callback. A string that is not callable when an error comes is a redirect target: the response redirects
+     * there, and the exception is handled.
      *
      * @param callable|string $callback The callable function to run when an error comes
      *

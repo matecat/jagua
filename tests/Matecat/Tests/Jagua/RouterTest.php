@@ -812,13 +812,91 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
     }
 
     /**
+     * @throws Throwable
+     */
+    #[DataProvider('waysToRunTheRoutes')]
+    public function testAnErrorTheHandlerDoesNotHandleLeavesTheRouter(string $method): void
+    {
+        $error = new RuntimeException('failed');
+        $seen = null;
+        $this->router->onError(function (Router $router, string $message, string $class, Throwable $e) use (&$seen) {
+            $seen = $e;
+        });
+        $this->router->respond(callback: fn() => throw $error);
+
+        try {
+            $this->router->$method(MockRequestFactory::create('/'));
+            $this->fail($method . '() did not throw');
+        } catch (UnhandledException $e) {
+            $this->assertSame($error, $e->getPrevious());
+        }
+
+        $this->assertSame($error, $seen);
+        $this->assertSame(500, $this->router->response()->code());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function waysToRunTheRoutes(): array
+    {
+        return ['dispatch()' => ['dispatch'], 'handle()' => ['handle']];
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAnAfterDispatchErrorLeavesUnlessTheHandlerReturnsTrue(): void
+    {
+        $handled = true;
+        $this->router->onError(function () use (&$handled): bool {
+            return $handled;
+        });
+        $this->router->get('/', fn() => 'route');
+        $this->router->afterDispatch(fn() => throw new RuntimeException('after failed'));
+
+        $this->assertSame(500, $this->router->handle(MockRequestFactory::create('/'))->code());
+
+        $handled = false;
+        $this->expectException(UnhandledException::class);
+        $this->expectExceptionMessage('after failed');
+        $this->router->handle(MockRequestFactory::create('/'));
+    }
+
+    /**
+     * json() sends the response at once: the client has the answer when the exception leaves
+     *
+     * @throws Throwable
+     */
+    public function testAnAnswerSentByAHandlerThatDoesNotReturnTrueStaysSent(): void
+    {
+        $this->router->onError(function (Router $router, string $message): void {
+            $router->response()->code(503)->json(['error' => $message]);
+        });
+        $this->router->respond(callback: fn() => throw new RuntimeException('failed'));
+
+        $this->expectOutputString('{"error":"failed"}');
+        try {
+            $this->router->dispatch(MockRequestFactory::create('/'));
+            $this->fail('dispatch() did not throw');
+        } catch (UnhandledException $e) {
+            $this->assertSame('failed', $e->getMessage());
+        }
+
+        $this->assertSame(503, $this->router->response()->code());
+        $this->assertTrue($this->router->response()->isSent());
+    }
+
+    /**
      * Registers an onError() handler that echoes the message, and an onHttpError() handler that throws.
      * @throws InvalidCallableException
      */
     private function registerAThrowingHttpErrorHandler(): void
     {
-        $this->router->onError(function (Router $router, string $message): void {
+        $this->router->onError(function (Router $router, string $message): bool {
             echo 'onError: ' . $message;
+
+            return true;
         });
         $this->router->onHttpError(function (int $code): void {
             throw new RuntimeException('handler failed on ' . $code);
@@ -837,7 +915,7 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $output = $this->dispatchAndReturnOutput(MockRequestFactory::create('/missing'));
 
         $this->assertSame('onError: handler failed on 404', $output);
-        $this->assertSame(404, $this->router->response()->code());
+        $this->assertSame(500, $this->router->response()->code());
         $this->assertTrue($this->router->response()->isLocked());
     }
 
@@ -1141,8 +1219,10 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             $response->chunk('piece;');
             throw new RuntimeException('failed');
         });
-        $this->router->onError(function (Router $router): void {
+        $this->router->onError(function (Router $router): bool {
             $router->response()->unlock()->body('error;');
+
+            return true;
         });
 
         $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_REPLACE);
@@ -1462,8 +1542,10 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
             return $replacement;
         });
         $errors = [];
-        $this->router->onError(function (Router $router, string $message, string $class) use (&$errors): void {
+        $this->router->onError(function (Router $router, string $message, string $class) use (&$errors): bool {
             $errors[] = $class;
+
+            return true;
         });
 
         $returned = $this->router->dispatch(null, null, false, Router::DISPATCH_CAPTURE_AND_RETURN);
@@ -1811,8 +1893,10 @@ class RouterTest extends \Matecat\Jagua\Tests\AbstractJaguaTestCase
         $caught = [];
         $this->router->onError(static function (Router $router, string $message, string $class, Throwable $e) use (
             &$caught
-        ): void {
+        ): bool {
             $caught[] = $e;
+
+            return true;
         });
 
         $this->dispatchAndReturnOutput(MockRequestFactory::create('/a'));

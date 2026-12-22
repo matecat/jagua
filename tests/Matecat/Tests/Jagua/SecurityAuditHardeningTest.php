@@ -439,8 +439,10 @@ class SecurityAuditHardeningTest extends AbstractJaguaTestCase
      */
     public function testHeadCaptureAndReturnAfterAnErrorHandlerReturnsEmptyOutput(): void
     {
-        $this->router->onError(function (): void {
+        $this->router->onError(function (): bool {
             echo 'handled';
+
+            return true;
         });
         $this->router->respond('GET', '/page', function (): void {
             throw new RuntimeException('boom');

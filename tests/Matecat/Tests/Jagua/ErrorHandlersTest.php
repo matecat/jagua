@@ -21,8 +21,10 @@ use Matecat\Jagua\Response;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\ServiceProvider;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use stdClass;
 use Throwable;
 
 final class ErrorHandlersTest extends TestCase
@@ -66,18 +68,24 @@ final class ErrorHandlersTest extends TestCase
     /**
      * @throws Throwable
      */
-    public function testAnErrorWithNoHandlerThrowsUnhandledExceptionAndMarksTheResponseAs500(): void
+    private function assertLeavesAsUnhandled(RuntimeException $error): void
     {
-        $error = new RuntimeException('failed', 7);
-
         try {
             $this->raise($error);
             $this->fail('error() should throw');
         } catch (UnhandledException $e) {
-            $this->assertSame('failed', $e->getMessage());
-            $this->assertSame(7, $e->getCode());
+            $this->assertSame($error->getMessage(), $e->getMessage());
+            $this->assertSame($error->getCode(), $e->getCode());
             $this->assertSame($error, $e->getPrevious());
         }
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAnErrorWithNoHandlerThrowsUnhandledExceptionAndMarksTheResponseAs500(): void
+    {
+        $this->assertLeavesAsUnhandled(new RuntimeException('failed', 7));
 
         $this->assertSame(500, $this->response->code());
     }
@@ -126,6 +134,8 @@ final class ErrorHandlersTest extends TestCase
         });
         $this->handlers->onError(function (Router $router, string $message, string $class, Throwable $t) use (&$calls) {
             $calls[] = [$router, $message, $class, $t];
+
+            return true;
         });
         $error = new RuntimeException('failed');
 
@@ -133,6 +143,91 @@ final class ErrorHandlersTest extends TestCase
 
         $this->assertSame([[$this->router, 'failed', RuntimeException::class, $error]], $calls);
         $this->assertTrue($this->response->isLocked());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    #[DataProvider('resultsThatDoNotHandleTheError')]
+    public function testTheErrorLeavesUnlessTheHandlerReturnsTrue(mixed $result): void
+    {
+        $this->handlers->onError(function () use ($result): mixed {
+            $this->response->code(503);
+
+            return $result;
+        });
+        $this->assertLeavesAsUnhandled(new RuntimeException('failed', 7));
+
+        $this->assertSame(500, $this->response->code());
+        $this->assertFalse($this->response->isLocked());
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function resultsThatDoNotHandleTheError(): array
+    {
+        return [
+            'null' => [null],
+            'false' => [false],
+            'the integer 1' => [1],
+            'the string true' => ['true'],
+            'an object' => [new stdClass()],
+        ];
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testAHandledErrorIsA500UnlessTheHandlerSetsACode(): void
+    {
+        $this->handlers->onError(fn(): bool => true);
+        $this->raise();
+        $this->assertSame(500, $this->response->code());
+        $this->assertTrue($this->response->isLocked());
+
+        $response = new Response();
+        $this->handlers->onError(function () use ($response): bool {
+            $response->code(503);
+
+            return true;
+        });
+        $this->raise(response: $response);
+        $this->assertSame(503, $response->code());
+        $this->assertTrue($response->isLocked());
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testARoutePathCompilationErrorThatIsNotHandledLeavesAsItIs(): void
+    {
+        $this->handlers->onError(fn() => null);
+        $error = RoutePathCompilationException::createFromRoute(new Route(fn() => null, '/a'));
+
+        $this->expectExceptionObject($error);
+        $this->raise($error);
+    }
+
+    /**
+     * @throws Throwable
+     */
+    public function testALockedResponseKeepsItsCode(): void
+    {
+        $locked = (new Response('', 403))->lock();
+
+        $this->handlers->onError(fn(): bool => true);
+        $this->raise(response: $locked);
+        $this->assertSame(403, $locked->code());
+
+        $this->handlers->onError(fn() => null);
+        try {
+            $this->raise(response: $locked);
+            $this->fail('error() should throw');
+        } catch (UnhandledException $e) {
+            $this->assertSame('failed', $e->getMessage());
+        }
+        $this->assertSame(403, $locked->code());
     }
 
     /**
@@ -158,13 +253,13 @@ final class ErrorHandlersTest extends TestCase
         $function = 'jagua_error_handlers_test_late_function';
         $this->handlers->onError($function);
         if (!function_exists($function)) {
-            eval('function ' . $function . '(): void { $GLOBALS["jagua_late_called"] = true; }');
+            eval('function ' . $function . '(): bool { return $GLOBALS["jagua_late_called"] = true; }');
         }
 
         $this->raise();
 
         $this->assertTrue($GLOBALS['jagua_late_called']);
-        $this->assertSame(200, $this->response->code());
+        $this->assertSame(500, $this->response->code());
     }
 
     /**

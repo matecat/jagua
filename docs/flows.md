@@ -75,7 +75,7 @@ flowchart LR
     C -- "skipThis()" --> N3["It did not answer:<br/>the next route runs"]
     C -- "skipRemaining()" --> N4["The loop stops,<br/>no route answered"]
     C -- "throws an HttpException" --> N5["onHttpError() handlers,<br/>then after dispatch"]
-    C -- "throws anything else" --> N6["onError() handlers,<br/>then after dispatch"]
+    C -- "throws anything else" --> N6["onError() handler: true: then after dispatch;<br/>else the exception leaves"]
     N6 -- "no handler, or it rethrows" --> N7["The exception leaves<br/>dispatch() or handle()"]
 ```
 
