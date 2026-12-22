@@ -407,16 +407,19 @@ class Router implements LoggerAwareInterface
      *
      * OPcache memory belongs to the PHP-FPM pool: from the CLI this drops only the CLI's own copy. Call it from
      * a request served by the pool, or reload PHP-FPM. It raises no PHP error: a missing file counts as removed,
-     * and a file it cannot remove (a script that runs as another user than the pool) returns false.
+     * and a file it cannot remove (a script that runs as another user than the pool) returns false. When
+     * opcache.restrict_api keeps the calling script out, OPcache keeps its copy: it still returns true, since the
+     * file is gone, and logs a warning, since the pool may serve the old routes until PHP-FPM reloads.
      *
-     * @param string $file The cache file given to useRouteCache()
+     * @param string               $file   The cache file given to useRouteCache()
+     * @param LoggerInterface|null $logger Gets the OPcache warning; error_log() by default
      *
      * @return bool Whether the file is gone
      * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
      */
-    public static function clearRouteCache(string $file): bool
+    public static function clearRouteCache(string $file, ?LoggerInterface $logger = null): bool
     {
-        return RouteCache::delete($file);
+        return RouteCache::delete($file, $logger);
     }
 
     /**
@@ -964,7 +967,9 @@ class Router implements LoggerAwareInterface
      * error handlers or the error handlers, then the after dispatch callbacks. It opens no output buffer:
      * what a callback writes with echo or chunk() goes to the output at once, and a caller that wants it
      * opens its own buffer. The response never streams: chunk() writes the pieces of the body and sends
-     * no header. An exception that leaves it marks the response as a 500, unless a route locked it.
+     * no header. An exception that leaves it marks the response as a 500, unless a route locked it. A callback
+     * that calls send() or file() sends the response itself, and under PHP-FPM that ends the request:
+     * handle() cannot stop it.
      *
      * @param Request               $request  The request to give to each callback
      * @param AbstractResponse|null $response The response to give to each callback; a new Response by default

@@ -157,7 +157,9 @@ final class ErrorHandlersTest extends TestCase
     {
         $function = 'jagua_error_handlers_test_late_function';
         $this->handlers->onError($function);
-        eval('function ' . $function . '(): void { $GLOBALS["jagua_late_called"] = true; }');
+        if (!function_exists($function)) {
+            eval('function ' . $function . '(): void { $GLOBALS["jagua_late_called"] = true; }');
+        }
 
         $this->raise();
 

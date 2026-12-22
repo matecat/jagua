@@ -18,3 +18,6 @@ $autoloader = require(__DIR__ . '/../vendor/autoload.php');
 
 // Load our functions bootstrap
 require(__DIR__ . '/functions-bootstrap.php');
+
+// The opcache_invalidate() stand-in of the route cache namespace
+require(__DIR__ . '/opcache-stub.php');

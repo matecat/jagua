@@ -473,6 +473,12 @@ deleted file until the reload. `clearRouteCache()` run from the CLI deletes
 the file but drops it only from the CLI's own OPcache: reload the web server after it. A hotfix that
 removes a route, and does none of these, keeps serving that route.
 
+`clearRouteCache()` returns `true` when the file is gone, which does not mean the pool dropped its copy.
+When `opcache.restrict_api` keeps the calling script out, OPcache keeps its copy: the call logs a
+warning to the logger it gets (`error_log()` by default), and only a reload drops the old routes. A
+request in flight during a clear can also write the old table again. Prefer a new file name; else
+clear again once the old workers have drained.
+
 When a route file runs with a file written for other routes, Jagua throws
 `RouteCacheStaleException` at the `respond()` call that differs, or at the first `match()` when the
 route file made fewer calls. The message names both routes and says to delete the file.
@@ -501,7 +507,9 @@ the other HTTP method helpers. `respond()` returns nothing, because a skipped ro
   else goes before `useRouteCache()`, because a skipped route file does not run it: functions or
   classes it declares, `app()->register()`, `service()` validators, `define()`, headers.
 - A route registered after the first `match()` is not in the file. Jagua deletes the file and logs a
-  notice, so such an app writes the file again on every request and gets no gain from it.
+  notice, so such an app writes the file again on every request and gets no gain from it. Requests that
+  run between the first `match()` writing the file and the late `respond()` removing it can load it,
+  and for them the late route answers 404.
 
 ### Setup calls
 
@@ -544,10 +552,20 @@ cache. `dispatch()` and `getPathFor()` do not call it.
   environment value, the URI) is frozen by whoever sends the first request, often a health check.
   The cache may then serve routes meant for others. Use one cache file per variant, with the variant
   taken from an allowlist, never from a raw header such as `Host`.
-- The cache needs OPcache. Without it PHP compiles the file on every request (about 1.8 ms for 1000
-  routes), which is slower than registering the routes.
+- The cache needs OPcache to pay off at scale. Without it PHP parses and compiles the cache file on every
+  request, and that cost grows with the number of routes faster than registering them does. The gain is
+  large with few routes and shrinks as they grow: it disappears at about 500 routes, and past that the
+  cache is slower than registering the routes. Measured with OPcache off, for a full request:
+
+  | Routes | Without the cache | With the cache |
+  |-------:|------------------:|---------------:|
+  |     10 |            150 us |          25 us |
+  |    100 |            278 us |         152 us |
+  |    500 |            732 us |         729 us |
+  |   1000 |           1292 us |        1492 us |
+  |   2000 |           2594 us |        3089 us |
 - OPcache caches a new file only once it is older than `opcache.file_update_protection` (2 seconds by
-  default), so the first requests after a deploy may compile it.
+  default), so the first requests after a deploy may parse and compile it.
 - In worker mode (RoadRunner, Swoole, FrankenPHP) the `Router` is built once, and the cache brings
   nothing.
 
@@ -593,12 +611,13 @@ $router->
     with($namespace, $routes)                       // Add the routes of a callable or of a file under a namespace
     match($uri, $method)                            // Return the MatchResult of a request: middleware, routes, params; runs nothing
     dispatch($request = null, $response = null, $send_response = true, $capture = Router::DISPATCH_NO_CAPTURE) // Run the matching routes
-    handle($request, $response = null)              // Run the matching routes and return the response; sends nothing
+    handle($request, $response = null)              // Run the matching routes and return the response; sends nothing,
+                                                    // unless a callback calls send() or file()
     routes()                                        // Return the route collection, named routes keyed by name
     getPathFor($route_name, $params = null, $flatten_regex = true) // Build the path of a named route
     useRouteCache($file)                            // Load the route cache file; true: skip the route file (see Route cache)
     routeCacheState()                               // What the route cache did: a RouteCacheState case
-    Router::clearRouteCache($file)                  // Delete the route cache file; false when it is still there
+    Router::clearRouteCache($file, $logger = null)  // Delete the route cache file; false when it is still there
     setLogger($logger)                              // The PSR-3 logger for the route cache warnings and notices
     request()                                       // Return the request
     response()                                      // Return the response

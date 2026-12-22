@@ -35,6 +35,7 @@ use Matecat\Jagua\Routes\RouteCacheState;
 use Matecat\Jagua\Routes\RouteRegexCompiler;
 use Matecat\Jagua\Tests\Mocks\InvokableController;
 use Matecat\Jagua\Tests\Mocks\MockRequestFactory;
+use Matecat\Jagua\Tests\Mocks\OpcacheStub;
 use Matecat\Jagua\Tests\Mocks\RecordingLogger;
 use Matecat\Jagua\Tests\Mocks\UserController;
 use Matecat\Jagua\Tests\Support\MateCatRouteTable;
@@ -82,6 +83,7 @@ class RouteCacheTest extends TestCase
             }
         }
         rmdir($this->dir);
+        OpcacheStub::$restricted = null;
         parent::tearDown();
     }
 
@@ -613,6 +615,128 @@ class RouteCacheTest extends TestCase
     }
 
     /**
+     * The warning OPcache raises when opcache.restrict_api keeps the calling script out
+     */
+    private const string RESTRICTED = 'Zend OPcache API is restricted by "restrict_api" configuration directive';
+
+    /**
+     * The line RouteCache logs when OPcache keeps its copy of the file
+     */
+    private const string STALE_COPY = 'Jagua route cache: OPcache keeps its copy of {file}, so the pool may serve '
+        . 'the old routes until PHP-FPM reloads: {reason}';
+
+    /**
+     * clearRouteCache() removes the file, but a restrictive opcache.restrict_api keeps the pool on its copy: a warning
+     *
+     * @throws Throwable
+     */
+    public function testClearRouteCacheWarnsWhenOpcacheKeepsItsCopy(): void
+    {
+        file_put_contents($this->file, '<?php return [];');
+        $logger = new RecordingLogger();
+        OpcacheStub::$restricted = self::RESTRICTED;
+
+        $this->assertTrue(Router::clearRouteCache($this->file, $logger));
+
+        $this->assertFileDoesNotExist($this->file);
+        $this->assertSame(
+            [[
+                'level' => LogLevel::WARNING,
+                'message' => self::STALE_COPY,
+                'context' => ['file' => $this->file, 'reason' => self::RESTRICTED],
+            ]],
+            $logger->records
+        );
+    }
+
+    /**
+     * With no logger, clearRouteCache() sends the warning to error_log()
+     *
+     * @throws Throwable
+     */
+    public function testClearRouteCacheWithNoLoggerWarnsThroughErrorLog(): void
+    {
+        $this->logToFile();
+        file_put_contents($this->file, '<?php return [];');
+        OpcacheStub::$restricted = self::RESTRICTED;
+
+        $this->assertTrue(Router::clearRouteCache($this->file));
+
+        $lines = $this->logLines();
+        $this->assertCount(1, $lines);
+        $this->assertStringContainsString('OPcache keeps its copy of ' . $this->file, $lines[0]);
+        $this->assertStringContainsString(self::RESTRICTED, $lines[0]);
+    }
+
+    /**
+     * clearRouteCache() logs nothing when OPcache drops its copy
+     *
+     * @throws Throwable
+     */
+    public function testClearRouteCacheLogsNothingWhenOpcacheDropsItsCopy(): void
+    {
+        file_put_contents($this->file, '<?php return [];');
+        $logger = new RecordingLogger();
+
+        $this->assertTrue(Router::clearRouteCache($this->file, $logger));
+
+        $this->assertSame([], $logger->records);
+    }
+
+    /**
+     * A written file that OPcache keeps its old copy of: the file is written, and the app logger gets a warning
+     *
+     * @throws Throwable
+     */
+    public function testLoggerGetsTheStaleCopyOfAWrite(): void
+    {
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        OpcacheStub::$restricted = self::RESTRICTED;
+
+        $router->match('/a', 'GET');
+
+        $this->assertFileExists($this->file);
+        $this->assertSame(
+            [[
+                'level' => LogLevel::WARNING,
+                'message' => self::STALE_COPY,
+                'context' => ['file' => $this->file, 'reason' => self::RESTRICTED],
+            ]],
+            $logger->records
+        );
+    }
+
+    /**
+     * A file removed for a late route that OPcache keeps its copy of: the warning, then the removal notice
+     *
+     * @throws Throwable
+     */
+    public function testLoggerGetsTheStaleCopyOfARemoval(): void
+    {
+        $logger = new RecordingLogger();
+        $router = new Router();
+        $router->setLogger($logger);
+        $router->useRouteCache($this->file);
+        $router->respond('GET', '/a', [UserController::class, 'show']);
+        $router->match('/a', 'GET');
+        OpcacheStub::$restricted = self::RESTRICTED;
+
+        $router->respond('GET', '/b', [UserController::class, 'show']);
+
+        $this->assertFileDoesNotExist($this->file);
+        $this->assertSame(
+            [LogLevel::WARNING, LogLevel::NOTICE],
+            array_column($logger->records, 'level')
+        );
+        $this->assertSame(self::STALE_COPY, $logger->records[0]['message']);
+        $this->assertSame(['file' => $this->file, 'reason' => self::RESTRICTED], $logger->records[0]['context']);
+    }
+
+    /**
      * A respond() that threw while recording (the app caught it) leaves a partial table: no write, one warning
      *
      * @throws Throwable
@@ -856,12 +980,15 @@ class RouteCacheTest extends TestCase
         $router->match('/a', 'GET');
         $weak = WeakReference::create($router);
 
+        $wasEnabled = gc_enabled();
         gc_disable();
         try {
             unset($router);
             $this->assertNull($weak->get());
         } finally {
-            gc_enable();
+            if ($wasEnabled) {
+                gc_enable();
+            }
         }
     }
 
@@ -2414,12 +2541,15 @@ class RouteCacheTest extends TestCase
         $router->match('/a', 'GET');
         $weak = WeakReference::create($router);
 
+        $wasEnabled = gc_enabled();
         gc_disable();
         try {
             unset($router);
             $this->assertNull($weak->get());
         } finally {
-            gc_enable();
+            if ($wasEnabled) {
+                gc_enable();
+            }
         }
     }
 

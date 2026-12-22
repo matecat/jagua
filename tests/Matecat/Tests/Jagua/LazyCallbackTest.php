@@ -268,12 +268,15 @@ class LazyCallbackTest extends AbstractJaguaTestCase
         $router->respond('GET', '/named', [UserController::class, 'named']);
         $weak = WeakReference::create($router);
 
+        $wasEnabled = gc_enabled();
         gc_disable();
         try {
             unset($router);
             $this->assertNull($weak->get());
         } finally {
-            gc_enable();
+            if ($wasEnabled) {
+                gc_enable();
+            }
         }
     }
 

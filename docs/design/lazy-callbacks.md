@@ -68,9 +68,9 @@ public function setLazyCallbackFactory(?callable $factory): static
 ```
 
 The factory is called as `$factory(string $class, string $method, array $args)`, where `$args` is the list of
-the seven callback args (`$request`, `$response`, `$service`, `$app`, `$router`, `$matched`,
-`$methodsMatched`). What it returns is handled as a callback's return value: an `AbstractResponse` replaces
-the response, anything else is appended to the body. `null` restores the default factory.
+the five callback args (`$request`, `$response`, `$service`, `$app`, `$router`). What it returns is handled as
+a callback's return value: an `AbstractResponse` replaces the response, anything else is appended to the body.
+`null` restores the default factory.
 
 The factory is read when the route runs, not when it is registered, so `setLazyCallbackFactory()` can be called
 before or after `respond()`.

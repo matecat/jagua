@@ -37,6 +37,8 @@ final class ReadOnlyDataCollection implements ReadableDataCollectionInterface
     /**
      * Builds the collection
      *
+     * The array must hold no PHP reference: an element bound with & still follows later writes to its variable.
+     *
      * @param array<array-key, mixed> $values The values of the collection, fixed from now on
      */
     public function __construct(public readonly array $values = [])
@@ -48,6 +50,8 @@ final class ReadOnlyDataCollection implements ReadableDataCollectionInterface
      *
      * The collection cannot change, so one empty instance serves every caller, and an empty array costs no
      * allocation.
+     *
+     * The array must hold no PHP reference: an element bound with & still follows later writes to its variable.
      *
      * @param array<array-key, mixed> $values The values of the collection, fixed from now on
      *

@@ -65,6 +65,12 @@ final class RouteCache implements LoggerAwareInterface
     public const int FORMAT = 2;
 
     /**
+     * The warning logged when OPcache keeps its copy of the file (opcache.restrict_api keeps the script out)
+     */
+    private const string STALE_COPY = 'Jagua route cache: OPcache keeps its copy of {file}, so the pool may serve '
+        . 'the old routes until PHP-FPM reloads: {reason}';
+
+    /**
      * The keys of an entry: what respond() got (method, path, namespace, source, name), then what the route
      * factory built (output: the full path of the Route; builtName: its name). record() writes them and
      * Router reads them, both through these constants. regex is the compiled regex of the Route, which close()
@@ -535,7 +541,7 @@ final class RouteCache implements LoggerAwareInterface
                 // The file lacks this route: an app that registers routes after the first match() records on
                 // every request (correct, uncached) instead of serving a table without the route
                 $this->phase = RouteCachePhase::Closed;
-                $reason = self::remove($this->file);
+                $reason = self::remove($this->file, $this->logger ??= new ErrorLogLogger());
                 if ($reason === null) {
                     $this->log(
                         LogLevel::NOTICE,
@@ -711,7 +717,7 @@ final class RouteCache implements LoggerAwareInterface
 
             return false;
         }
-        self::invalidate($file);
+        self::dropFromOpcache($file, $this->logger ??= new ErrorLogLogger());
 
         return true;
     }
@@ -759,15 +765,17 @@ final class RouteCache implements LoggerAwareInterface
      * Removes a cache file, and drops it from OPcache, with no PHP error
      *
      * @param string $file The cache file: an absolute path, as the constructor takes
+     * @param LoggerInterface|null $logger Gets a warning when OPcache keeps its copy; error_log() by default
      *
-     * @return bool Whether the file is gone: true for a file that was already missing
+     * @return bool Whether the file is gone: true for a file that was already missing, even when OPcache keeps
+     *              its copy
      * @throws InvalidArgumentException When the path is not absolute or holds a NUL byte
      */
-    public static function delete(string $file): bool
+    public static function delete(string $file, ?LoggerInterface $logger = null): bool
     {
         self::assertPath($file);
 
-        return self::remove($file) === null;
+        return self::remove($file, $logger ?? new ErrorLogLogger()) === null;
     }
 
     /**
@@ -778,16 +786,17 @@ final class RouteCache implements LoggerAwareInterface
      * though the file is still there.
      *
      * @param string $file The file
+     * @param LoggerInterface $logger Gets a warning when OPcache keeps its copy
      *
      * @return string|null Why the file is still there, or null when it is gone (it was missing too)
      */
-    private static function remove(string $file): ?string
+    private static function remove(string $file, LoggerInterface $logger): ?string
     {
         $dir = dirname($file);
         [$removed, $error] = self::silently(
             static fn(): bool => unlink($file) || (!file_exists($file) && (is_dir($dir . '/.') || !is_dir($dir)))
         );
-        self::invalidate($file);
+        self::dropFromOpcache($file, $logger);
 
         return $removed ? null : ($error ?? 'unknown reason');
     }
@@ -817,9 +826,28 @@ final class RouteCache implements LoggerAwareInterface
      */
     private function log(string $level, string $message, array $context = []): void
     {
-        $context = ['file' => $this->file] + $context;
+        self::logTo($this->logger ??= new ErrorLogLogger(), $this->file, $level, $message, $context);
+    }
+
+    /**
+     * Logs a line about a cache file to $logger, with the file as {file}: see log()
+     *
+     * @param LoggerInterface $logger The logger
+     * @param string $file The cache file
+     * @param LogLevel::WARNING|LogLevel::NOTICE $level The level
+     * @param string $message The line, with {placeholders}
+     * @param array<string, string> $context The values of the placeholders besides {file}
+     */
+    private static function logTo(
+        LoggerInterface $logger,
+        string $file,
+        string $level,
+        string $message,
+        array $context = []
+    ): void {
+        $context = ['file' => $file] + $context;
         try {
-            self::emit($this->logger ??= new ErrorLogLogger(), $level, $message, $context);
+            self::emit($logger, $level, $message, $context);
         } catch (Throwable $e) {
             $context['error'] = self::describe($e);
             self::emit(new ErrorLogLogger(), $level, $message . ' (the app logger threw: {error})', $context);
@@ -854,15 +882,21 @@ final class RouteCache implements LoggerAwareInterface
     /**
      * Drops a file from OPcache, so that the next include reads it again from disk
      *
-     * OPcache memory belongs to the PHP-FPM pool: from the CLI this drops only the CLI's own copy.
+     * OPcache memory belongs to the PHP-FPM pool: from the CLI this drops only the CLI's own copy. When
+     * opcache.restrict_api keeps this script out, OPcache keeps its copy and warns: $logger gets the warning, since
+     * the pool may serve the old routes until it reloads.
      *
      * @param string $file The cache file
+     * @param LoggerInterface $logger Gets a warning when OPcache keeps its copy
      */
-    private static function invalidate(string $file): void
+    private static function dropFromOpcache(string $file, LoggerInterface $logger): void
     {
-        if (function_exists('opcache_invalidate')) {
-            // It warns when opcache.restrict_api keeps this script out
-            self::silently(static fn(): bool => opcache_invalidate($file, true));
+        if (!function_exists('opcache_invalidate')) {
+            return;
+        }
+        [, $error] = self::silently(static fn(): bool => opcache_invalidate($file, true));
+        if ($error !== null) {
+            self::logTo($logger, $file, LogLevel::WARNING, self::STALE_COPY, ['reason' => $error]);
         }
     }
 
