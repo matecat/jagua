@@ -2,6 +2,9 @@
 
 ## 4.0.2 (2026-12-22)
 
+The first stable 4.x release. It breaks code that ran on 4.0.1, which a patch release must not do, so 4.0.1 was
+withdrawn on the day it came out.
+
 ### Breaking
 
 - The `$callback` parameter of `respond()`, `get()`, `post()`, `put()`, `delete()`, `patch()`, `options()` and `head()`
@@ -40,11 +43,11 @@
 - An unhandled exception whose code is a string, such as the SQLSTATE of a `PDOException`, leaves as an
   `UnhandledException` with the code 0; `getPrevious()` has the original. Before, a `TypeError` replaced it.
 
-## 4.0.1 (2026-12-22)
+## 4.0.1 (2026-12-22, withdrawn)
 
+- Withdrawn: install 4.0.2.
 - Same code as 4.0.0. Packagist kept an earlier `v4.0.0` tag that pointed to 4.0.0-alpha1 and refuses to move a
-  version to another commit, so 4.0.0 cannot be installed from Packagist. Install 4.0.1; the 4.0.0 notes below
-  describe it.
+  version to another commit, so 4.0.0 cannot be installed from Packagist. The 4.0.0 notes below describe it.
 
 ## 4.0.0 (2026-12-22)
 
