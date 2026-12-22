@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## 4.0.2 (unreleased)
+## 4.0.2 (2026-12-22)
 
 ### Breaking
 
