@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 4.0.1 (2026-12-22)
+
+- Same code as 4.0.0. Packagist kept an earlier `v4.0.0` tag that pointed to 4.0.0-alpha1 and refuses to move a
+  version to another commit, so 4.0.0 cannot be installed from Packagist. Install 4.0.1; the 4.0.0 notes below
+  describe it.
+
 ## 4.0.0 (2026-12-22)
 
 ### Security
