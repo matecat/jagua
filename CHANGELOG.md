@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 4.0.2 (unreleased)
+
+### Bug fixes
+
+- A response header set to a list, such as `$response->header('Set-Cookie', ['a=1', 'b=2'])`, is sent as one header
+  line per value, also by a chunked response. Before, PHP sent the string `Array` and raised a warning.
+
 ## 4.0.1 (2026-12-22)
 
 - Same code as 4.0.0. Packagist kept an earlier `v4.0.0` tag that pointed to 4.0.0-alpha1 and refuses to move a
