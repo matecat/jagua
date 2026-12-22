@@ -37,6 +37,8 @@
 
 - A response header set to a list, such as `$response->header('Set-Cookie', ['a=1', 'b=2'])`, is sent as one header
   line per value, also by a chunked response. Before, PHP sent the string `Array` and raised a warning.
+- An unhandled exception whose code is a string, such as the SQLSTATE of a `PDOException`, leaves as an
+  `UnhandledException` with the code 0; `getPrevious()` has the original. Before, a `TypeError` replaced it.
 
 ## 4.0.1 (2026-12-22)
 

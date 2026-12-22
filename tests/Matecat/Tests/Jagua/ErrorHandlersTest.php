@@ -21,6 +21,7 @@ use Matecat\Jagua\Response;
 use Matecat\Jagua\Router;
 use Matecat\Jagua\Routes\Route;
 use Matecat\Jagua\ServiceProvider;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -88,6 +89,28 @@ final class ErrorHandlersTest extends TestCase
         $this->assertLeavesAsUnhandled(new RuntimeException('failed', 7));
 
         $this->assertSame(500, $this->response->code());
+    }
+
+    /**
+     * A PDOException has the SQLSTATE as its code, a string such as '42S02'
+     *
+     * @throws Throwable
+     */
+    public function testAnErrorWithACodeThatIsNotAnIntegerLeavesWithTheCode0(): void
+    {
+        $error = new class ('no such table') extends PDOException {
+            /** @var int|string */
+            protected $code = '42S02';
+        };
+
+        try {
+            $this->raise($error);
+            $this->fail('error() should throw');
+        } catch (UnhandledException $e) {
+            $this->assertSame('no such table', $e->getMessage());
+            $this->assertSame(0, $e->getCode());
+            $this->assertSame($error, $e->getPrevious());
+        }
     }
 
     /**

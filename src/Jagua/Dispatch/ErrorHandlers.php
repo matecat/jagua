@@ -103,7 +103,9 @@ final class ErrorHandlers
             if ($throwable instanceof RoutePathCompilationException) {
                 throw $throwable;
             }
-            throw new UnhandledException($throwable->getMessage(), $throwable->getCode(), $throwable);
+            // An exception takes only an integer code, and the code of a PDOException is a string (SQLSTATE)
+            $code = $throwable->getCode();
+            throw new UnhandledException($throwable->getMessage(), is_int($code) ? $code : 0, $throwable);
         } catch (Throwable $e) {
             // Every exception leaving here, including one thrown by an error handler (a handler may
             // rethrow on purpose, to hand the error to an outer handler), marks the response as a 500
